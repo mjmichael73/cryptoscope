@@ -2,13 +2,13 @@
 
 Status reviewed on **November 15, 2026** against the checked-in source and deployment configuration. Checkboxes describe repository evidence, not production verification. No test suites or deployments were run for this review.
 
-**Update, November 26, 2026:** alert-service tenant enforcement is implemented and covered by route tests, ingestion dedupe now represents successful publication and is covered by a publish-failure retry test, the gateway allows `Idempotency-Key` in CORS preflight with a preflight test, and SSE now uses tenant-bound short-lived stream tokens with per-series fan-out and isolation tests (see the annotated entries below). The remaining findings and priorities are unchanged.
+**Update, November 26, 2026:** alert-service tenant enforcement is implemented and covered by route tests, ingestion dedupe now represents successful publication and is covered by a publish-failure retry test, the gateway allows `Idempotency-Key` in CORS preflight with a preflight test, and SSE now uses tenant-bound short-lived stream tokens with per-series fan-out and isolation tests, and gateway candle export serves real CSV and JSON downloads (see the annotated entries below). The staging overlay no longer enables the auth bypass: the gateway accepts `DEV_MODE=true` only in an explicitly development environment, and staging runs with `DEV_MODE=false` and `CRYPTOSCOPE_ENV=staging`, so it requires Keycloak like production. Local setup documentation now points at the existing `.env.example`, which already carries the shared PostgreSQL DSN; the external `shared-services-network` and shared PostgreSQL service remain prerequisites. The remaining findings and priorities are unchanged.
 
 ## Current capability
 
 The repository contains application paths for polling Binance/Coinbase, producing Kafka ticks, creating interval candles, querying candle and symbol coverage, managing watchlists and alert rules, evaluating alert triggers, sending optional notifications, and presenting the data through a React SPA. The gateway supports Keycloak JWT validation, rate limiting, tenant propagation, and a tenant-bound SSE candle stream authorized by short-lived stream tokens. The local Compose file relies on external PostgreSQL/network setup and is not a self-contained stack.
 
-Kubernetes and Swarm deployment definitions exist, but their presence does not establish a complete or secure production deployment. Kubernetes base manifests expect external infrastructure/secrets, the staging overlay enables auth bypass, and the Swarm file wires external services and secrets. Resolve the findings below before exposing a multi-tenant deployment.
+Kubernetes and Swarm deployment definitions exist, but their presence does not establish a complete or secure production deployment. Kubernetes base manifests expect external infrastructure/secrets, the staging overlay now runs with gateway authentication enabled, and the Swarm file wires external services and secrets. Resolve the findings below before exposing a multi-tenant deployment.
 
 ## Prioritized confirmed bugs
 
@@ -52,9 +52,13 @@ These were found by static inspection. The documentation change records them; it
 
 **Resolution:** implement the gateway response serialization and content headers for both formats, or proxy to the query-service export route; test downloaded CSV and JSON responses.
 
+**Resolved November 26, 2026:** `/v1/candles/export` now serializes the query-service candles itself. `format=csv` (the default) returns `text/csv; charset=utf-8` with the `open_time_ms,open_time,open,high,low,close,volume` header matching the query-service export, `format=json` returns a flat JSON array with an ISO-8601 `open_time`, and both set `Content-Disposition` with a sanitized `<symbol>_<interval>_candles.<format>` filename. An unknown format returns `400`. Gateway tests cover CSV and JSON downloads, the empty-result shapes, tenant-scoped query arguments, and the unsupported-format rejection.
+
 ## Other correctness and reliability work
 
-- **P2 — Clean-checkout Compose startup is not self-contained.** `docker-compose.yml` requires `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `MONGO_ROOT_USERNAME`, `MONGO_ROOT_PASSWORD`, and `POSTGRES_DSN`, references an external `shared-services-network`, and assumes PostgreSQL is already running there. The repository has no `.env.example` and does not define a Postgres service in this Compose file. Either include PostgreSQL and an example local environment/network setup, or provision/document the shared dependency as an explicit prerequisite. Ensure first-run instructions work from a clean checkout.
+- **P2 — Clean-checkout Compose startup is not self-contained.** `docker-compose.yml` requires `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `MONGO_ROOT_USERNAME`, `MONGO_ROOT_PASSWORD`, and `POSTGRES_DSN`, references an external `shared-services-network`, and assumes PostgreSQL is already running there. The repository now ships `.env.example`, but it does not define a Postgres service in this Compose file. Either include PostgreSQL and an example local environment/network setup, or provision/document the shared dependency as an explicit prerequisite. Ensure first-run instructions work from a clean checkout.
+
+**Partially addressed November 26, 2026:** the existing `.env.example` is now referenced by the setup docs and satisfies the Compose file's required values (verified with `docker compose config`). The external `shared-services-network` and the shared PostgreSQL instance remain deliberate prerequisites; the Compose file intentionally does not provide PostgreSQL, so first-run setup still requires those shared services and the `.env` values. Runtime startup against the shared instance was verified with `make seed` and the candle export endpoint.
 - **P2 — Failed exchange fetches can look like empty successful batches.** `services/ingest-service/internal/source/coinbase.go` skips per-product errors and returns nil error; Binance may return a successful empty result when requested symbols are absent. Add structured per-source failure/coverage metrics and make empty or partial data visible to operators. Confirm desired retry policy.
 - **P2 — Malformed tick messages are acknowledged after being dropped.** `services/stream-processor/internal/etl/etl.go` logs malformed JSON and returns nil, allowing the consumer to commit the message. Decide whether to quarantine to a dead-letter topic or intentionally discard with a counter and alert.
 - **P2 — Coinbase USD prices are labeled as USDT symbols.** `toProduct` maps `BTCUSDT` to Coinbase `BTC-USD`, but the resulting USD price is published with the original `BTCUSDT` symbol and combined with Binance USDT prices. This mixes quote currencies in candle aggregation. Normalize symbols by quote currency, convert explicitly, or keep source-specific series.
@@ -68,7 +72,7 @@ These were found by static inspection. The documentation change records them; it
 - [x] Include `Idempotency-Key` in production CORS allow headers and validate browser preflight. (November 26, 2026)
 - [x] Bind SSE connections to the authenticated tenant and requested series with a short-lived stream token. (November 26, 2026)
 - [ ] Review internal service exposure and require authentication/network policy at the service boundary where traffic can bypass the gateway.
-- [ ] Remove or clearly gate the staging `DEV_MODE=true` overlay before any shared or externally reachable staging environment.
+- [x] Remove or clearly gate the staging `DEV_MODE=true` overlay before any shared or externally reachable staging environment. (November 26, 2026)
 
 ### 2. Data integrity
 

@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"crypto/tls"
+	"encoding/csv"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	cryptov1 "github.com/mojimich2015/cryptoscope/proto/cryptoscope/v1"
 	"github.com/mojimich2015/cryptoscope/services/api-gateway/internal/config"
 )
 
@@ -325,6 +327,145 @@ func TestNewRedisClient(t *testing.T) {
 
 func newSlog(buf *strings.Builder) *slog.Logger {
 	return slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+}
+
+func newExportTestGateway(query QueryService) *Gateway {
+	cfg := &config.Config{
+		DevMode:     true,
+		CommandHTTP: "http://localhost:18002",
+		AlertHTTP:   "http://localhost:18003",
+	}
+	return New(query, cfg, testLogger(), nil, nil)
+}
+
+func TestExportCandlesCSVDeliversCSVDownload(t *testing.T) {
+	fake := &fakeQueryService{candles: map[string][]*cryptov1.Candle{
+		"tenant-1": {{OpenTime: 1_700_000_000_000, Open: 100, High: 110, Low: 90, Close: 105, Volume: 1.5}},
+	}}
+	gw := newExportTestGateway(fake)
+	defer gw.streamHub.Stop()
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/candles/export?symbol=BTCUSDT&interval=1m&format=csv", nil)
+	req.Header.Set("X-Tenant-Id", "tenant-1")
+	w := httptest.NewRecorder()
+	gw.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if got := w.Header().Get("Content-Type"); got != "text/csv; charset=utf-8" {
+		t.Fatalf("unexpected content type %q", got)
+	}
+	if got := w.Header().Get("Content-Disposition"); got != `attachment; filename="BTCUSDT_1m_candles.csv"` {
+		t.Fatalf("unexpected content disposition %q", got)
+	}
+
+	rows, err := csv.NewReader(strings.NewReader(w.Body.String())).ReadAll()
+	if err != nil {
+		t.Fatalf("parse csv: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("expected header plus one row, got %d rows: %v", len(rows), rows)
+	}
+	if got := strings.Join(rows[0], ","); got != "open_time_ms,open_time,open,high,low,close,volume" {
+		t.Fatalf("unexpected csv header %q", got)
+	}
+	if got := strings.Join(rows[1], ","); got != "1700000000000,2023-11-14T22:13:20.000Z,100,110,90,105,1.5" {
+		t.Fatalf("unexpected csv row %q", got)
+	}
+
+	calls := fake.recordedCalls()
+	if len(calls) != 1 || calls[0].tenant != "tenant-1" || calls[0].symbol != "BTCUSDT" || calls[0].interval != "1m" {
+		t.Fatalf("expected one tenant-scoped candle query, got %+v", calls)
+	}
+}
+
+func TestExportCandlesJSONDeliversJSONDownload(t *testing.T) {
+	fake := &fakeQueryService{candles: map[string][]*cryptov1.Candle{
+		"tenant-1": {{OpenTime: 1_700_000_000_000, Open: 42, High: 43, Low: 41, Close: 42.5, Volume: 7}},
+	}}
+	gw := newExportTestGateway(fake)
+	defer gw.streamHub.Stop()
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/candles/export?symbol=ETHUSDT&interval=1h&format=json", nil)
+	req.Header.Set("X-Tenant-Id", "tenant-1")
+	w := httptest.NewRecorder()
+	gw.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if got := w.Header().Get("Content-Type"); got != "application/json" {
+		t.Fatalf("unexpected content type %q", got)
+	}
+	if got := w.Header().Get("Content-Disposition"); got != `attachment; filename="ETHUSDT_1h_candles.json"` {
+		t.Fatalf("unexpected content disposition %q", got)
+	}
+
+	var payload []map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode json: %v", err)
+	}
+	if len(payload) != 1 {
+		t.Fatalf("expected one candle, got %d", len(payload))
+	}
+	if payload[0]["open_time_ms"] != float64(1_700_000_000_000) {
+		t.Fatalf("unexpected open_time_ms %v", payload[0]["open_time_ms"])
+	}
+	if payload[0]["close"] != 42.5 {
+		t.Fatalf("unexpected close %v", payload[0]["close"])
+	}
+	openTime, ok := payload[0]["open_time"].(string)
+	if !ok || !strings.Contains(openTime, "T") || !strings.HasSuffix(openTime, "Z") {
+		t.Fatalf("expected an ISO-8601 UTC open_time, got %v", payload[0]["open_time"])
+	}
+}
+
+func TestExportCandlesEmptyResultKeepsHeaderAndEmptyArray(t *testing.T) {
+	gw := newExportTestGateway(&fakeQueryService{})
+	defer gw.streamHub.Stop()
+
+	csvReq := httptest.NewRequest(http.MethodGet, "/v1/candles/export?symbol=BTCUSDT", nil)
+	csvReq.Header.Set("X-Tenant-Id", "tenant-1")
+	csvW := httptest.NewRecorder()
+	gw.ServeHTTP(csvW, csvReq)
+
+	if csvW.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", csvW.Code)
+	}
+	if got := csvW.Header().Get("Content-Type"); got != "text/csv; charset=utf-8" {
+		t.Fatalf("expected csv to be the default format, got content type %q", got)
+	}
+	rows, err := csv.NewReader(strings.NewReader(csvW.Body.String())).ReadAll()
+	if err != nil {
+		t.Fatalf("parse csv: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("expected a header-only csv, got %d rows", len(rows))
+	}
+
+	jsonReq := httptest.NewRequest(http.MethodGet, "/v1/candles/export?symbol=BTCUSDT&format=json", nil)
+	jsonReq.Header.Set("X-Tenant-Id", "tenant-1")
+	jsonW := httptest.NewRecorder()
+	gw.ServeHTTP(jsonW, jsonReq)
+
+	if got := strings.TrimSpace(jsonW.Body.String()); got != "[]" {
+		t.Fatalf("expected an empty json array, got %q", got)
+	}
+}
+
+func TestExportCandlesRejectsUnsupportedFormat(t *testing.T) {
+	gw := newExportTestGateway(&fakeQueryService{})
+	defer gw.streamHub.Stop()
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/candles/export?symbol=BTCUSDT&format=xlsx", nil)
+	req.Header.Set("X-Tenant-Id", "tenant-1")
+	w := httptest.NewRecorder()
+	gw.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	}
 }
 
 func newTestGateway() *Gateway {

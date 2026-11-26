@@ -21,9 +21,9 @@ See [roadmap](roadmap.md) for issue details and fixes to track.
 
 ## Development-only behavior
 
-`DEV_MODE=true` disables gateway JWT validation. The gateway accepts `X-Tenant-Id` or supplies `demo-tenant`. The frontend's local nginx proxy injects a fixed demo tenant UUID. These values are for the local Compose setup only. The Kubernetes staging overlay enables `DEV_MODE=true`; keep it private and change it before sharing or exposing the environment.
+`DEV_MODE=true` disables gateway JWT validation. The gateway accepts `X-Tenant-Id` or supplies `demo-tenant`. The frontend's local nginx proxy injects a fixed demo tenant UUID. These values are for the local Compose setup only. The gateway accepts `DEV_MODE=true` only when the environment is explicitly `development`, `dev`, `local`, or `test` (via `CRYPTOSCOPE_ENV`, `APP_ENV`, or `ENVIRONMENT`) and refuses to start otherwise, including when no environment is set. Compose sets `CRYPTOSCOPE_ENV=development`; the Kubernetes staging overlay labels the gateway `staging` and inherits `DEV_MODE=false`, so it requires Keycloak credentials like production.
 
-The repository contains demo credentials and Compose fallback credentials. Replace them for any shared deployment. The current checkout has no `.env.example`; do not assume one exists.
+The repository contains demo credentials and Compose fallback credentials, and `.env.example` lists them for local use. Replace them for any shared deployment.
 
 ## Other security considerations
 

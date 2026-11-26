@@ -22,15 +22,13 @@ import (
 func main() {
 	cfg := config.Load()
 	logger := logging.New("api-gateway", cfg.LogLevel)
-	environment := "development"
-	for _, key := range []string{"APP_ENV", "ENVIRONMENT", "CRYPTOSCOPE_ENV"} {
-		value := strings.TrimSpace(os.Getenv(key))
-		if strings.EqualFold(value, "production") {
-			environment = "production"
-			break
-		}
-		if value != "" && environment == "development" {
+	// An unset environment is not development: config validation requires an
+	// explicit development label before it accepts DEV_MODE=true.
+	environment := ""
+	for _, key := range []string{"CRYPTOSCOPE_ENV", "APP_ENV", "ENVIRONMENT"} {
+		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
 			environment = value
+			break
 		}
 	}
 	if err := cfg.Validate(environment); err != nil {

@@ -6,7 +6,7 @@ This document describes the checked-in deployment options and the external infra
 
 `docker-compose.prod.yml` is written for Docker Swarm. It deploys application and observability containers, mounts Swarm secrets, and expects Kafka, Redis, PostgreSQL, MongoDB, and ClickHouse endpoints to be supplied externally. Use `make swarm-secrets` after preparing the expected files under `./secrets/`, then `make swarm-deploy`. Swarm ignores Compose `depends_on`; configure restart behavior and operational checks accordingly.
 
-Kubernetes Kustomize manifests are under `deploy/k8s/`. The production overlay includes HPAs for gateway, query-service, and command-service; it requires metrics-server. The data services, ingress/TLS, secret operator, registry, and storage are not provisioned as a complete managed production environment by these manifests. Review the staging overlay carefully: it enables the gateway's development auth bypass.
+Kubernetes Kustomize manifests are under `deploy/k8s/`. The production overlay includes HPAs for gateway, query-service, and command-service; it requires metrics-server. The data services, ingress/TLS, secret operator, registry, and storage are not provisioned as a complete managed production environment by these manifests. The staging overlay requires Keycloak authentication like production; it sets `CRYPTOSCOPE_ENV=staging` and inherits `DEV_MODE=false`, and the gateway refuses to start with `DEV_MODE=true` outside an explicitly development environment.
 
 ## External dependencies
 

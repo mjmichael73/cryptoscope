@@ -4,7 +4,7 @@ Client routes are exposed by `api-gateway` at `http://localhost:8080`. In Docker
 
 ## Authentication and tenant identity
 
-When `DEV_MODE=false`, `/v1/*` routes require `Authorization: Bearer <Keycloak access token>`. The gateway validates RS256 signature, issuer, audience, expiration, and required `tenant_id` claim, then forwards tenant headers. When `DEV_MODE=true`, JWT checks are bypassed; local requests can provide `X-Tenant-Id` and otherwise use the gateway's `demo-tenant` fallback. The frontend local demo proxy uses the demo tenant UUID.
+When `DEV_MODE=false`, `/v1/*` routes require `Authorization: Bearer <Keycloak access token>`. The gateway validates RS256 signature, issuer, audience, expiration, and required `tenant_id` claim, then forwards tenant headers. When `DEV_MODE=true`, JWT checks are bypassed; local requests can provide `X-Tenant-Id` and otherwise use the gateway's `demo-tenant` fallback. The gateway only accepts `DEV_MODE=true` when the environment is explicitly development (`CRYPTOSCOPE_ENV`, `APP_ENV`, or `ENVIRONMENT` set to `development`, `dev`, `local`, or `test`). The frontend local demo proxy uses the demo tenant UUID.
 
 Do not use development identity behavior in a shared deployment. Alert-service routes require the gateway-forwarded tenant identity; direct calls must provide a UUID `X-Tenant-Id`, and the gateway's non-UUID `demo-tenant` fallback is rejected with `401`.
 
@@ -32,7 +32,7 @@ All routes below require gateway authentication outside development mode.
 | `GET /v1/indicators` | `symbol`, `type` required; `interval` defaults to `1m`; `period` parsed as integer | `{"points":[{"time_ms","value"}]}` |
 | `GET /v1/symbols` | — | `{"symbols":[...]}` |
 | `GET /v1/symbols/search` | `q` optional (max 100 characters); `limit` optional (1–200, default 50) | `{"symbols":[{"symbol","first_open_time_ms","last_open_time_ms","candle_count","intervals"}]}` |
-| `GET /v1/candles/export` | `symbol` required; `interval`, `from_ms`, `to_ms`, `format` optional | Currently returns JSON `{"candles":[...],"format":"..."}` for every requested format |
+| `GET /v1/candles/export` | `symbol` required; `interval`, `from_ms`, `to_ms` optional; `format` is `csv` (default) or `json` | A download: `text/csv; charset=utf-8` with header `open_time_ms,open_time,open,high,low,close,volume`, or `application/json` with an array of the same fields, plus `Content-Disposition: attachment; filename="<symbol>_<interval>_candles.<format>"`; an unknown format returns `400` |
 | `POST /v1/candles/stream-token` | `symbol` required; `interval` optional (defaults to `1m`; `1m`, `5m`, `1h`, `1d`) | `{"token": string, "expires_at": unix_ms, "expires_in": seconds}` |
 | `GET /v1/candles/stream` | `token` from `/v1/candles/stream-token` (or `Authorization: Bearer` for non-browser clients); `symbol` and `interval` optional, must match the token when supplied | SSE with `connected` and `candle` events scoped to the authenticated tenant and requested series |
 
@@ -40,7 +40,7 @@ The stream token is the preferred SSE authorization path. Each connection subscr
 
 Indicators accepted by query-service include `sma`, `ema`, `volatility`, `rsi`, `macd`, and `bollinger_bands`; behavior and parameters are implemented in `services/query-service/app/domain/indicators.py`. The gateway gRPC client surface passes only the indicator type and period, so do not assume all advanced indicator parameters are configurable through HTTP.
 
-The gateway's export route currently labels a response with the requested `format` but serializes JSON. Query-service's internal HTTP route implements CSV and JSON, but the gateway does not proxy to it. Treat export as JSON until this is fixed.
+The gateway export route reads through gRPC and serializes CSV or JSON itself rather than proxying to the query-service HTTP route; both implementations use the same CSV column order and JSON field names. CSV is the default when `format` is omitted, and any value other than `csv` or `json` is rejected with `400`.
 
 ## Watchlists and alert rules
 

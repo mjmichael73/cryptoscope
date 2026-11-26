@@ -52,6 +52,19 @@ func TestValidateRejectsDevModeInProduction(t *testing.T) {
 	}
 }
 
+func TestValidateAllowsDevModeOnlyInExplicitDevelopmentEnvironments(t *testing.T) {
+	for _, env := range []string{"development", "Development", "dev", "local", "test"} {
+		if err := (Config{DevMode: true}).Validate(env); err != nil {
+			t.Errorf("Validate(%q) rejected DEV_MODE in a development environment: %v", env, err)
+		}
+	}
+	for _, env := range []string{"", "staging", "qa", "prod", "production", "Production"} {
+		if err := (Config{DevMode: true}).Validate(env); err == nil {
+			t.Errorf("Validate(%q) accepted DEV_MODE outside a development environment", env)
+		}
+	}
+}
+
 func TestValidateRejectsInvalidJWKSURL(t *testing.T) {
 	cfg := Config{JWKSURL: "/jwks", Issuer: "http://keycloak/realm", Audience: "api"}
 	if err := cfg.Validate("production"); err == nil {

@@ -2,7 +2,7 @@
 
 ## Local Docker Compose
 
-Docker Compose v2 is required. This checkout has no `.env.example`. Before `make up`, set `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `MONGO_ROOT_USERNAME`, `MONGO_ROOT_PASSWORD`, and `POSTGRES_DSN` in `.env`. The Compose file also expects the external Docker network `shared-services-network` and a PostgreSQL instance reachable on that network; PostgreSQL is not a service in this Compose file. Inspect `docker-compose.yml` before exposing ports or sharing the environment.
+Docker Compose v2 is required. The Compose file uses the external Docker network `shared-services-network` and the shared PostgreSQL instance reachable on it; PostgreSQL is not a service in this Compose file. Copy `.env.example` to `.env`; it already contains the shared `POSTGRES_DSN` and the local data-store credentials, so adjust only values that differ for your machine. Inspect `docker-compose.yml` before exposing ports or sharing the environment.
 
 ```sh
 make up       # apply PostgreSQL migrations, then build and start the complete stack
@@ -47,11 +47,11 @@ Check the Compose file for exact published ports and credentials before relying 
 
 ## Kubernetes
 
-Kustomize assets are under `deploy/k8s/base` with `staging` and `production` overlays. Build/apply through `make k8s-build`, `make k8s-deploy K8S_OVERLAY=overlays/staging`, or `make k8s-deploy K8S_OVERLAY=overlays/production`. These manifests are deployment templates, not a turnkey cluster: supply the required secrets, data stores, ingress/TLS, image registry, DNS, and metrics-server for HPAs. The staging overlay explicitly sets `DEV_MODE=true` and must remain isolated.
+Kustomize assets are under `deploy/k8s/base` with `staging` and `production` overlays. Build/apply through `make k8s-build`, `make k8s-deploy K8S_OVERLAY=overlays/staging`, or `make k8s-deploy K8S_OVERLAY=overlays/production`. These manifests are deployment templates, not a turnkey cluster: supply the required secrets, data stores, ingress/TLS, image registry, DNS, and metrics-server for HPAs. The staging overlay labels the gateway with `CRYPTOSCOPE_ENV=staging` and inherits the base `DEV_MODE=false`, so staging requires Keycloak credentials and refuses to start with the auth bypass enabled.
 
 ## Production configuration checklist
 
-- Set `CRYPTOSCOPE_ENV=production` and `DEV_MODE=false` where supported.
+- Set `CRYPTOSCOPE_ENV=production` and `DEV_MODE=false` where supported. The gateway accepts `DEV_MODE=true` only when the environment is explicitly development (`development`, `dev`, `local`, or `test`).
 - Configure Keycloak JWKS URL, issuer, and audience on the gateway.
 - Set explicit HTTPS `CORS_ALLOWED_ORIGINS` on the gateway. The CORS allow headers include `Idempotency-Key`, so browser writes from those origins pass preflight.
 - Provide Kafka SASL_SSL credentials and CA trust as mounted files for Kafka clients.

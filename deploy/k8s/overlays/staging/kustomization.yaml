@@ -8,7 +8,7 @@ resources:
 
 namePrefix: staging-
 
-# Staging overrides: minimal replicas, DEV_MODE enabled, relaxed limits
+# Staging overrides: minimal replicas, Keycloak auth required, relaxed limits
 patches:
   # Scale down to minimal replicas for staging
   - target:
@@ -77,7 +77,11 @@ patches:
       spec:
         replicas: 1
 
-  # Enable DEV_MODE for staging (no Keycloak required)
+  # Staging authenticates like production: it labels the gateway as staging and
+  # inherits DEV_MODE=false from the base, and the gateway refuses to start when
+  # DEV_MODE=true is set outside an explicit development environment. Supply
+  # KEYCLOAK_JWKS_URL, KEYCLOAK_ISSUER, and KEYCLOAK_AUDIENCE through
+  # cryptoscope-secrets before deploying.
   - target:
       kind: Deployment
       name: api-gateway
@@ -92,8 +96,8 @@ patches:
             containers:
               - name: api-gateway
                 env:
-                  - name: DEV_MODE
-                    value: "true"
+                  - name: CRYPTOSCOPE_ENV
+                    value: "staging"
                   - name: LOG_LEVEL
                     value: "debug"
                   - name: RATE_LIMIT_REQUESTS_PER_MINUTE

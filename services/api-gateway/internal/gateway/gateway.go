@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -235,7 +236,7 @@ func (g *Gateway) exportCandles(w http.ResponseWriter, r *http.Request) {
 	interval := r.URL.Query().Get("interval")
 	fromMs, _ := strconv.ParseInt(r.URL.Query().Get("from_ms"), 10, 64)
 	toMs, _ := strconv.ParseInt(r.URL.Query().Get("to_ms"), 10, 64)
-	format := r.URL.Query().Get("format")
+	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
 
 	if symbol == "" {
 		writeError(w, http.StatusBadRequest, "symbol is required")
@@ -253,6 +254,10 @@ func (g *Gateway) exportCandles(w http.ResponseWriter, r *http.Request) {
 	if format == "" {
 		format = "csv"
 	}
+	if format != "csv" && format != "json" {
+		writeError(w, http.StatusBadRequest, "format must be csv or json")
+		return
+	}
 
 	candles, err := g.query.GetCandles(r.Context(), tenantID, symbol, interval, fromMs, toMs)
 	if err != nil {
@@ -261,7 +266,31 @@ func (g *Gateway) exportCandles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"candles": candleResponses(candles), "format": format})
+	filename := safeExportFilenamePart(symbol) + "_" + safeExportFilenamePart(interval) + "_candles." + format
+	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+
+	if format == "json" {
+		writeJSON(w, http.StatusOK, exportCandleResponses(candles))
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	writer := csv.NewWriter(w)
+	if err := writer.Write([]string{"open_time_ms", "open_time", "open", "high", "low", "close", "volume"}); err != nil {
+		g.logger.Warn("write candle export header failed", "error", err)
+		return
+	}
+	for _, candle := range candles {
+		if err := writer.Write(exportCandleRow(candle)); err != nil {
+			g.logger.Warn("write candle export row failed", "error", err)
+			return
+		}
+	}
+	writer.Flush()
+	if err := writer.Error(); err != nil {
+		g.logger.Warn("flush candle export failed", "error", err)
+	}
 }
 
 // createStreamToken exchanges an authenticated request for a short-lived,
@@ -379,6 +408,66 @@ func candleResponses(candles []*cryptov1.Candle) []candleResponse {
 		})
 	}
 	return responses
+}
+
+// exportCandleResponse is the JSON download shape for /v1/candles/export. It
+// mirrors the query-service export: a flat array with an ISO-8601 open_time.
+type exportCandleResponse struct {
+	OpenTimeMs int64   `json:"open_time_ms"`
+	OpenTime   string  `json:"open_time"`
+	Open       float64 `json:"open"`
+	High       float64 `json:"high"`
+	Low        float64 `json:"low"`
+	Close      float64 `json:"close"`
+	Volume     float64 `json:"volume"`
+}
+
+func exportCandleResponses(candles []*cryptov1.Candle) []exportCandleResponse {
+	responses := make([]exportCandleResponse, 0, len(candles))
+	for _, candle := range candles {
+		responses = append(responses, exportCandleResponse{
+			OpenTimeMs: candle.OpenTime,
+			OpenTime:   time.UnixMilli(candle.OpenTime).UTC().Format("2006-01-02T15:04:05.000Z07:00"),
+			Open:       candle.Open,
+			High:       candle.High,
+			Low:        candle.Low,
+			Close:      candle.Close,
+			Volume:     candle.Volume,
+		})
+	}
+	return responses
+}
+
+// exportCandleRow renders one candle for CSV. Columns match the query-service
+// export: open_time_ms, open_time, open, high, low, close, volume.
+func exportCandleRow(candle *cryptov1.Candle) []string {
+	return []string{
+		strconv.FormatInt(candle.OpenTime, 10),
+		time.UnixMilli(candle.OpenTime).UTC().Format("2006-01-02T15:04:05.000Z07:00"),
+		strconv.FormatFloat(candle.Open, 'f', -1, 64),
+		strconv.FormatFloat(candle.High, 'f', -1, 64),
+		strconv.FormatFloat(candle.Low, 'f', -1, 64),
+		strconv.FormatFloat(candle.Close, 'f', -1, 64),
+		strconv.FormatFloat(candle.Volume, 'f', -1, 64),
+	}
+}
+
+// safeExportFilenamePart keeps download filenames to characters that are safe
+// inside a quoted Content-Disposition filename, replacing anything else.
+func safeExportFilenamePart(value string) string {
+	var b strings.Builder
+	for _, r := range value {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	if b.Len() == 0 {
+		return "candles"
+	}
+	return b.String()
 }
 
 type indicatorResponse struct {

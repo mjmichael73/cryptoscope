@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-Docker Engine and Docker Compose v2. `make up-all` and the host frontend targets also require Node.js and npm. The repository does not include `.env.example`; Compose requires five environment values plus an external Docker network and PostgreSQL service. See [deployment](../DEPLOYMENT.md) before the first run.
+Docker Engine and Docker Compose v2. `make up-all` and the host frontend targets also require Node.js and npm. `.env.example` lists the environment values Compose needs, but the external `shared-services-network` and shared PostgreSQL service remain prerequisites. See [deployment](../DEPLOYMENT.md) before the first run.
 
 ## Start the application
 
@@ -35,7 +35,7 @@ For gRPC contract edits, update `.proto` files and run `make proto`. For command
 
 ## Local API identity
 
-The gateway's local `DEV_MODE=true` bypasses JWT checks. Direct calls can supply `X-Tenant-Id`; the frontend development proxy supplies the fixed seeded demo UUID. The gateway's own fallback string (`demo-tenant`) differs from that UUID, so use the seeded proxy/header value for command-service writes backed by PostgreSQL and for alert-service reads and mutations, which reject a non-UUID tenant identity with `401`.
+The gateway's local `DEV_MODE=true` bypasses JWT checks; Compose also sets `CRYPTOSCOPE_ENV=development`, because the gateway rejects the bypass under any other environment label, including an unset one. Direct calls can supply `X-Tenant-Id`; the frontend development proxy supplies the fixed seeded demo UUID. The gateway's own fallback string (`demo-tenant`) differs from that UUID, so use the seeded proxy/header value for command-service writes backed by PostgreSQL and for alert-service reads and mutations, which reject a non-UUID tenant identity with `401`.
 
 Never copy development credentials or auth bypass settings into an externally reachable environment. Review [security](../SECURITY.md) and [roadmap](../roadmap.md) before changing tenant-sensitive code.
 

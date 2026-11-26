@@ -18,9 +18,9 @@ Kafka topics default to `market.ticks.raw`, `domain.events`, and `alerts.trigger
 
 ## Run locally
 
-Docker Compose is the supported development environment. Docker Compose v2 is required. The checkout has no `.env.example`, and the Compose file expects an existing external `shared-services-network`, a PostgreSQL service reachable there, and several required `.env` values. The stack is therefore not self-contained on a clean machine; see [deployment prerequisites](docs/DEPLOYMENT.md).
+Docker Compose is the supported development environment, and Docker Compose v2 is required. The Compose file expects the external Docker network `shared-services-network` and the shared PostgreSQL instance reachable on it, so the stack is not self-contained on a clean machine. Copy `.env.example` to `.env` before the commands below; it already contains the shared PostgreSQL DSN and the local data-store credentials. The `shared-services-network` and shared PostgreSQL service must exist; see [local setup](docs/DEPLOYMENT.md#local-docker-compose).
 
-Before the commands below, provide `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `MONGO_ROOT_USERNAME`, `MONGO_ROOT_PASSWORD`, and `POSTGRES_DSN` in `.env`, and ensure the `shared-services-network` plus the shared PostgreSQL service exist. Then run:
+Then run:
 
 ```sh
 make up                 # apply PostgreSQL migrations, then start the full stack
@@ -34,7 +34,7 @@ The UI is served at `http://localhost:5173`, the API gateway at `http://localhos
 
 `make up` applies command-service Alembic migrations before starting the stack. The command-service also runs migrations on its own startup when launched directly through Docker Compose.
 
-`make up-all` starts backend containers and then runs the Vite development server on the host; it requires Node.js/npm in addition to Docker. `make seed` requires a running gateway and uses the local dev tenant headers. For API calls, the development gateway accepts `X-Tenant-Id` while `DEV_MODE=true`.
+`make up-all` starts backend containers and then runs the Vite development server on the host; it requires Node.js/npm in addition to Docker. `make seed` requires a running gateway and uses the local dev tenant headers. For API calls, the development gateway accepts `X-Tenant-Id` while `DEV_MODE=true`; Compose pairs that with `CRYPTOSCOPE_ENV=development`, since the bypass is rejected under any other environment label.
 
 ## Useful commands
 

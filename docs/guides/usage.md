@@ -62,4 +62,4 @@ The UI uses alert-service routes for rule and trigger history, acknowledgment, a
 
 ## Export and live updates
 
-`GET /v1/candles/export?symbol=BTCUSDT&format=csv` currently returns JSON with a `format` field, not a CSV download. The SSE endpoint also does not yet serve the requesting tenant/symbol and cannot use the frontend's Bearer token with the native `EventSource` flow. These paths are documented as current limitations in the [API reference](../API.md).
+`GET /v1/candles/export?symbol=BTCUSDT&format=csv` returns a CSV attachment (`open_time_ms,open_time,open,high,low,close,volume`); `format=json` returns the same candles as a JSON array. The SSE endpoint uses a short-lived stream token from `POST /v1/candles/stream-token` and is scoped to the authenticated tenant, symbol, and interval. See the [API reference](../API.md) for the full contract.

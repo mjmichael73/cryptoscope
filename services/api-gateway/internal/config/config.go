@@ -82,10 +82,12 @@ func Load() Config {
 }
 
 // Validate rejects configurations that could disable authentication or make
-// JWT verification impossible. Development mode is only permitted outside
-// explicitly production environments.
+// JWT verification impossible. Development mode is only permitted when the
+// environment is explicitly a development one, so staging, production, and an
+// unset environment all fail closed if the auth bypass is left enabled.
 func (c Config) Validate(environment string) error {
-	production := strings.EqualFold(strings.TrimSpace(environment), "production")
+	env := strings.ToLower(strings.TrimSpace(environment))
+	production := env == "production"
 	if production {
 		if !c.RedisPasswordFile || strings.TrimSpace(c.RedisPassword) == "" {
 			return fmt.Errorf("REDIS_PASSWORD_FILE is required in production")
@@ -94,8 +96,8 @@ func (c Config) Validate(environment string) error {
 			return fmt.Errorf("REDIS_TLS_ENABLED must be true in production")
 		}
 	}
-	if production && c.DevMode {
-		return fmt.Errorf("DEV_MODE must be disabled in production")
+	if c.DevMode && !isDevelopmentEnvironment(env) {
+		return fmt.Errorf("DEV_MODE is only allowed when CRYPTOSCOPE_ENV is development (got %q)", env)
 	}
 	if production {
 		if err := validateProductionCORSOrigins(c.CORSAllowedOrigins); err != nil {
@@ -127,6 +129,14 @@ func (c Config) Validate(environment string) error {
 		return fmt.Errorf("KEYCLOAK_ISSUER must be an absolute HTTP(S) URL")
 	}
 	return nil
+}
+
+func isDevelopmentEnvironment(env string) bool {
+	switch env {
+	case "development", "dev", "local", "test":
+		return true
+	}
+	return false
 }
 
 func validateProductionCORSOrigins(origins []string) error {
