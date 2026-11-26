@@ -6,7 +6,9 @@ Date: 2026-05-27
 
 Accepted
 
-Implementation note (November 15, 2026): ingestion currently records the Redis dedupe key before publishing to Kafka. A publish failure can therefore suppress a retry until the key expires (24 hours in the service configuration). This violates the intended retry guarantee; see [roadmap](../roadmap.md).
+Implementation note (November 15, 2026): ingestion recorded the Redis dedupe key before publishing to Kafka. A publish failure could therefore suppress a retry until the key expired (24 hours in the service configuration). This violated the intended retry guarantee; see [roadmap](../roadmap.md).
+
+Update (November 26, 2026): resolved. Ingestion now reserves the key while publishing, confirms it only after Kafka accepts the tick, and releases the reservation on publish failure, with a retry-path test. The consequences below describe the original gap.
 
 ## Context
 
@@ -24,7 +26,7 @@ duplicates.
 
 ## Consequences
 
-This approach is intended to tolerate retries and redeliveries. Its current
-ingestion ordering has a failure window between dedupe reservation and Kafka
-publication, so it does not yet guarantee retry safety. Close that gap with a
-pending/completed state or another durable publication protocol.
+This approach is intended to tolerate retries and redeliveries. The original
+ingestion ordering had a failure window between dedupe reservation and Kafka
+publication, which the claim/confirm/release protocol now closes (see the
+update note above).

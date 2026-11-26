@@ -2,7 +2,7 @@
 
 Status reviewed on **November 15, 2026** against the checked-in source and deployment configuration. Checkboxes describe repository evidence, not production verification. No test suites or deployments were run for this review.
 
-**Update, November 26, 2026:** alert-service tenant enforcement is implemented and covered by route tests, and the gateway now allows `Idempotency-Key` in CORS preflight with a preflight test (see the annotated entries below). The remaining findings and priorities are unchanged.
+**Update, November 26, 2026:** alert-service tenant enforcement is implemented and covered by route tests, ingestion dedupe now represents successful publication and is covered by a publish-failure retry test, and the gateway now allows `Idempotency-Key` in CORS preflight with a preflight test (see the annotated entries below). The remaining findings and priorities are unchanged.
 
 ## Current capability
 
@@ -22,11 +22,13 @@ These were found by static inspection. The documentation change records them; it
 
 **Resolved November 26, 2026:** `app/api/deps.py` resolves the tenant from the gateway-forwarded `X-Tenant-Id` header and rejects a missing or non-UUID identity with `401` (tenant columns are UUIDs). All list/detail/acknowledge/clear routes scope by that identity, the public `tenant_id` query filter is gone, and another tenant's rule or trigger yields `404`. `tests/test_routes.py` covers list, detail, acknowledge, and clear across tenants. Because the header is trusted, keep the service reachable only through the gateway; that boundary requirement remains open under delivery priority 1.
 
-### P1 — Failed Kafka publish can permanently suppress an ingested tick
+### P1 — Failed Kafka publish can permanently suppress an ingested tick (resolved November 26, 2026)
 
-`services/ingest-service/internal/pipeline/pipeline.go` calls `Deduper.FirstSeen` before publishing. `libs/go/idempotency/idempotency.go` commits the key immediately with `SETNX`; ingestion configures a 24-hour TTL. If Kafka publish fails, a later scheduler retry sees the key and skips the tick even though it was never published.
+`services/ingest-service/internal/pipeline/pipeline.go` called `Deduper.FirstSeen` before publishing. `libs/go/idempotency/idempotency.go` committed the key immediately with `SETNX`; ingestion configures a 24-hour TTL. If Kafka publish failed, a later scheduler retry saw the key and skipped the tick even though it was never published.
 
 **Resolution:** make dedupe state represent successful publication, use a claim/complete or pending-state protocol, or use a transactional/outbox approach. Preserve concurrent duplicate protection and cover the publish-failure retry path.
+
+**Resolved November 26, 2026:** the store now uses a token-guarded claim/confirm/release protocol. `Claim` reserves the key with `SETNX` for a 30-second in-flight window and rejects concurrent claimants; `Confirm` marks it completed for the configured 24-hour TTL only while the claim token still owns it; `Release` deletes only that token's reservation. The pipeline confirms after a successful Kafka publish and releases the claim on publish failure, so the next poll republishes the tick instead of skipping it. Confirm and release compare the token inside Lua scripts, so a stale worker cannot overwrite or delete a newer reservation. `TestProcessPublishFailureDoesNotSuppressRetry` covers failure, retry, and post-success dedupe.
 
 ### P1 — SSE does not serve the requesting tenant or market series
 
@@ -67,7 +69,7 @@ These were found by static inspection. The documentation change records them; it
 
 ### 2. Data integrity
 
-- [ ] Correct ingestion dedupe ordering so publish failures remain retryable.
+- [x] Correct ingestion dedupe ordering so publish failures remain retryable. (November 26, 2026)
 - [ ] Decide and implement dead-letter handling for malformed processor messages.
 - [ ] Prevent mixed USD/USDT source values from entering the same candle series.
 - [ ] Add explicit partial-source/empty-poll observability.

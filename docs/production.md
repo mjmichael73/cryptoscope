@@ -46,7 +46,7 @@ Configure `DEV_MODE=false`, `KEYCLOAK_JWKS_URL`, `KEYCLOAK_ISSUER`, `KEYCLOAK_AU
 
 Scale Kafka consumers with partition counts and consumer replicas in mind. The repository's production overlay does not autoscale ingest, stream-processor, or alert-service. The gateway and query/command services have CPU-based HPAs. Validate ClickHouse merge behavior and queries at expected volume, Kafka replay and retention, MongoDB retention, Postgres backup/restore, and Redis persistence/failover.
 
-Ingestion dedupe is stored before Kafka publish; a failed publish can suppress a retry for up to 24 hours. Current source logic also maps Coinbase USD quotes into USDT-labeled symbols. Correct these data integrity issues before depending on historical candles or alerts.
+Ingestion claims its dedupe key before Kafka publish and confirms it only after the broker accepts the tick; a failed publish releases the claim so the next poll retries. Completed keys are retained for 24 hours. Current source logic also maps Coinbase USD quotes into USDT-labeled symbols; correct that before depending on historical candles or alerts.
 
 ## Operations still to define
 

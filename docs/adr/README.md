@@ -10,5 +10,5 @@ These records preserve the reasons behind selected design choices. They are hist
 | [0004](0004-use-cqrs.md) | Separate command and query paths | Accepted; implementation has exceptions |
 | [0005](0005-choose-data-stores-per-workload.md) | Choose storage by data shape | Accepted; actual schemas noted in current docs |
 | [0006](0006-multitenancy-row-level.md) | Use row-level tenant identifiers | Accepted; enforcement gaps are tracked |
-| [0007](0007-idempotency.md) | Use dedupe and idempotency keys | Accepted; ingestion failure semantics need correction |
+| [0007](0007-idempotency.md) | Use dedupe and idempotency keys | Accepted; ingestion retry gap resolved November 26, 2026 |
 | [0008](0008-observability-opentelemetry.md) | Use OpenTelemetry and correlated telemetry | Accepted; actual log backend is Loki configuration |
