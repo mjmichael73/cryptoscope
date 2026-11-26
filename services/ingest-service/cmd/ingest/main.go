@@ -21,6 +21,7 @@ import (
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/config"
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/pipeline"
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/source"
+	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/telemetry"
 )
 
 func main() {
@@ -68,6 +69,10 @@ func main() {
 	}()
 	defer metricsServer.Close()
 
+	// Fetch coverage metrics let operators distinguish an empty poll from a
+	// poll where every requested symbol failed.
+	recorder := telemetry.New(metricsServer.Registry)
+
 	redisOptions := &redis.Options{
 		Addr:     cfg.RedisAddr,
 		Password: cfg.RedisPassword,
@@ -91,7 +96,7 @@ func main() {
 		source.NewCoinbase(cfg.CoinbaseBaseURL),
 	}
 
-	scheduler := pipeline.NewScheduler(sources, cfg.Symbols, cfg.PollInterval, proc, logger)
+	scheduler := pipeline.NewScheduler(sources, cfg.Symbols, cfg.PollInterval, proc, recorder, logger)
 
 	logger.Info("ingest service starting",
 		"symbols", cfg.Symbols,

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - No application code was changed and test suites were not run as part of this review.
 
 ### Added
+- Ingest-service poll coverage reporting: each provider poll returns a `FetchResult` with the ticks it priced plus a reasoned miss (`not_listed`, `unparsable_price`, `unsupported_symbol`, `request_failed`) for every requested symbol it could not price; the scheduler warns on empty and partial batches with the missing symbols, and the metrics server exports `cryptoscope_ingest_fetch_total{source,outcome}`, `cryptoscope_ingest_ticks_fetched_total{source}`, `cryptoscope_ingest_missing_symbols_total{source,symbol}`, and `cryptoscope_ingest_last_success_timestamp_seconds{source}`
 - Stream-processor dead-letter handling: unparseable tick payloads are published to `KAFKA_TOPIC_TICKS_DLQ` (`market.ticks.dlq` by default) with their source topic, partition, offset, key, parse error, and original bytes, and the source offset is committed only after that copy is durable
 - Keycloak OIDC login with PKCE, a local demo account, authenticated frontend routes, and token refresh
 - Tenant-scoped watchlist list/read/update/delete and alert-rule deletion endpoints, plus a demo tenant migration
@@ -28,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `StreamHub` polls each active tenant/symbol/interval subscription once and delivers candles only to clients subscribed to that series
 
 ### Fixed
+- Ingest polls can no longer look like a healthy empty batch when a provider failed or omitted every requested symbol: Coinbase per-product failures and unsupported symbols, Binance unlisted and unparsable symbols, and empty provider responses are now reported as misses and counted, with `last_success_timestamp_seconds` advancing only on polls that actually returned a tick
 - Coinbase ticks no longer blend USD quotes into USDT candle series: a request for `BTCUSDT` is still fetched as the `BTC-USD` product, but the tick is published as `BTCUSD`, so USD and USDT candles aggregate separately instead of corrupting the same bar
 - Downstream services no longer trust gateway tenant headers from any caller: the gateway presents a shared `INTERNAL_AUTH_TOKEN` on proxied HTTP requests and gRPC calls, query/command/alert services reject requests without it (leaving `/healthz` open), clients cannot smuggle their own `X-Internal-Auth` value, production requires a mounted token secret of at least 16 characters, Compose binds the internal ports to loopback only, and the Swarm/Kubernetes secret wiring distributes the token
 - Corrected local setup documentation to reference the existing `.env.example` and the shared `shared-services-network`/PostgreSQL prerequisites instead of claiming that no environment template exists

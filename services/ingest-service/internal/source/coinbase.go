@@ -43,21 +43,32 @@ type coinbaseTicker struct {
 // Fetch queries the ticker endpoint for each symbol one product at a time.
 // The returned tick is labelled with the product's own symbol (BTCUSD for
 // BTC-USD), not the requested USDT symbol.
-func (c *Coinbase) Fetch(ctx context.Context, symbols []string) ([]domain.Tick, error) {
-	out := make([]domain.Tick, 0, len(symbols))
+//
+// A single failed product must not fail the whole batch, so per-symbol
+// failures are returned as misses rather than dropped silently.
+func (c *Coinbase) Fetch(ctx context.Context, symbols []string) (FetchResult, error) {
+	result := FetchResult{Ticks: make([]domain.Tick, 0, len(symbols))}
+	seen := make(map[string]struct{}, len(symbols))
 	for _, symbol := range symbols {
+		if _, ok := seen[symbol]; ok {
+			continue
+		}
+		seen[symbol] = struct{}{}
+
 		product := toProduct(symbol)
 		if product == "" {
+			result.Misses = append(result.Misses, SymbolMiss{Symbol: symbol, Reason: ReasonUnsupportedSymbol})
 			continue
 		}
 		tick, err := c.fetchOne(ctx, product)
 		if err != nil {
 			// A single failed product should not fail the whole batch.
+			result.Misses = append(result.Misses, SymbolMiss{Symbol: symbol, Reason: ReasonRequestFailed})
 			continue
 		}
-		out = append(out, tick)
+		result.Ticks = append(result.Ticks, tick)
 	}
-	return out, nil
+	return result, nil
 }
 
 func (c *Coinbase) fetchOne(ctx context.Context, product string) (domain.Tick, error) {

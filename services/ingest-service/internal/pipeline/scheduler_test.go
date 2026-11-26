@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -11,32 +12,54 @@ import (
 
 type fakeSource struct {
 	name    string
-	fetchFn func(ctx context.Context, symbols []string) ([]domain.Tick, error)
+	fetchFn func(ctx context.Context, symbols []string) (source.FetchResult, error)
 }
 
 func (f *fakeSource) Name() string { return f.name }
 
-func (f *fakeSource) Fetch(ctx context.Context, symbols []string) ([]domain.Tick, error) {
+func (f *fakeSource) Fetch(ctx context.Context, symbols []string) (source.FetchResult, error) {
 	if f.fetchFn != nil {
 		return f.fetchFn(ctx, symbols)
 	}
-	return nil, nil
+	return source.FetchResult{}, nil
+}
+
+type fetchRecord struct {
+	source    string
+	requested int
+	fetched   int
+	missing   []string
+	err       error
+}
+
+type fakeMetrics struct {
+	records []fetchRecord
+}
+
+func (f *fakeMetrics) RecordFetch(sourceName string, requested, fetched int, missing []string, err error) {
+	f.records = append(f.records, fetchRecord{
+		source:    sourceName,
+		requested: requested,
+		fetched:   fetched,
+		missing:   missing,
+		err:       err,
+	})
 }
 
 func TestSchedulerPollOnceFetchesAndProcesses(t *testing.T) {
 	src := &fakeSource{
 		name: "test-source",
-		fetchFn: func(ctx context.Context, symbols []string) ([]domain.Tick, error) {
-			return []domain.Tick{
+		fetchFn: func(ctx context.Context, symbols []string) (source.FetchResult, error) {
+			return source.FetchResult{Ticks: []domain.Tick{
 				{Symbol: "BTCUSDT", Price: 50000, Source: "test-source", TsMillis: 1000},
-			}, nil
+			}}, nil
 		},
 	}
 	pub := &fakePublisher{}
 	deduper := &fakeDeduper{seen: map[string]bool{}}
 	p := New(deduper, pub, testLogger())
 
-	s := NewScheduler([]source.Source{src}, []string{"BTCUSDT"}, 10*time.Millisecond, p, testLogger())
+	s := NewScheduler([]source.Source{src}, []string{"BTCUSDT"}, 10*time.Millisecond, p, nil, testLogger())
 
 	s.pollOnce(context.Background())
 	if len(pub.published) != 1 {
@@ -47,21 +70,21 @@ func TestSchedulerPollOnceFetchesAndProcesses(t *testing.T) {
 func TestSchedulerPollOnceMultipleSources(t *testing.T) {
 	src1 := &fakeSource{
 		name: "src1",
-		fetchFn: func(ctx context.Context, symbols []string) ([]domain.Tick, error) {
-			return []domain.Tick{{Symbol: "BTCUSDT", Price: 50000, Source: "src1", TsMillis: 1000}}, nil
+		fetchFn: func(ctx context.Context, symbols []string) (source.FetchResult, error) {
+			return source.FetchResult{Ticks: []domain.Tick{{Symbol: "BTCUSDT", Price: 50000, Source: "src1", TsMillis: 1000}}}, nil
 		},
 	}
 	src2 := &fakeSource{
 		name: "src2",
-		fetchFn: func(ctx context.Context, symbols []string) ([]domain.Tick, error) {
-			return []domain.Tick{{Symbol: "ETHUSDT", Price: 3000, Source: "src2", TsMillis: 1000}}, nil
+		fetchFn: func(ctx context.Context, symbols []string) (source.FetchResult, error) {
+			return source.FetchResult{Ticks: []domain.Tick{{Symbol: "ETHUSDT", Price: 3000, Source: "src2", TsMillis: 1000}}}, nil
 		},
 	}
 	pub := &fakePublisher{}
 	deduper := &fakeDeduper{seen: map[string]bool{}}
 	p := New(deduper, pub, testLogger())
 
-	s := NewScheduler([]source.Source{src1, src2}, []string{"BTCUSDT", "ETHUSDT"}, 10*time.Millisecond, p, testLogger())
+	s := NewScheduler([]source.Source{src1, src2}, []string{"BTCUSDT", "ETHUSDT"}, 10*time.Millisecond, p, nil, testLogger())
 
 	s.pollOnce(context.Background())
 	if len(pub.published) != 2 {
@@ -72,15 +95,15 @@ func TestSchedulerPollOnceMultipleSources(t *testing.T) {
 func TestSchedulerPollOnceEmptyFetch(t *testing.T) {
 	src := &fakeSource{
 		name: "empty-source",
-		fetchFn: func(ctx context.Context, symbols []string) ([]domain.Tick, error) {
-			return nil, nil
+		fetchFn: func(ctx context.Context, symbols []string) (source.FetchResult, error) {
+			return source.FetchResult{}, nil
 		},
 	}
 	pub := &fakePublisher{}
 	deduper := &fakeDeduper{seen: map[string]bool{}}
 	p := New(deduper, pub, testLogger())
 
-	s := NewScheduler([]source.Source{src}, []string{"BTCUSDT"}, 10*time.Millisecond, p, testLogger())
+	s := NewScheduler([]source.Source{src}, []string{"BTCUSDT"}, 10*time.Millisecond, p, nil, testLogger())
 
 	s.pollOnce(context.Background())
 	if len(pub.published) != 0 {
@@ -91,15 +114,15 @@ func TestSchedulerPollOnceEmptyFetch(t *testing.T) {
 func TestSchedulerRunRespectsContextCancel(t *testing.T) {
 	src := &fakeSource{
 		name: "test-source",
-		fetchFn: func(ctx context.Context, symbols []string) ([]domain.Tick, error) {
-			return []domain.Tick{{Symbol: "BTCUSDT", Price: 50000, Source: "test-source", TsMillis: 1000}}, nil
+		fetchFn: func(ctx context.Context, symbols []string) (source.FetchResult, error) {
+			return source.FetchResult{Ticks: []domain.Tick{{Symbol: "BTCUSDT", Price: 50000, Source: "test-source", TsMillis: 1000}}}, nil
 		},
 	}
 	pub := &fakePublisher{}
 	deduper := &fakeDeduper{seen: map[string]bool{}}
 	p := New(deduper, pub, testLogger())
 
-	s := NewScheduler([]source.Source{src}, []string{"BTCUSDT"}, time.Hour, p, testLogger())
+	s := NewScheduler([]source.Source{src}, []string{"BTCUSDT"}, time.Hour, p, nil, testLogger())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -107,5 +130,64 @@ func TestSchedulerRunRespectsContextCancel(t *testing.T) {
 	err := s.Run(ctx)
 	if err == nil {
 		t.Fatal("expected error after context cancel")
+	}
+}
+
+func TestSchedulerRecordsFetchCoverage(t *testing.T) {
+	src := &fakeSource{
+		name: "binance",
+		fetchFn: func(ctx context.Context, symbols []string) (source.FetchResult, error) {
+			return source.FetchResult{
+				Ticks: []domain.Tick{{Symbol: "BTCUSDT", Price: 50000, Source: "binance", TsMillis: 1000}},
+				Misses: []source.SymbolMiss{
+					{Symbol: "ETHUSDT", Reason: source.ReasonNotListed},
+				},
+			}, nil
+		},
+	}
+	metrics := &fakeMetrics{}
+	p := New(&fakeDeduper{seen: map[string]bool{}}, &fakePublisher{}, testLogger())
+
+	s := NewScheduler([]source.Source{src}, []string{"BTCUSDT", "ETHUSDT"}, time.Second, p, metrics, testLogger())
+	s.pollOnce(context.Background())
+
+	if len(metrics.records) != 1 {
+		t.Fatalf("expected one fetch record, got %+v", metrics.records)
+	}
+	got := metrics.records[0]
+	if got.source != "binance" || got.requested != 2 || got.fetched != 1 {
+		t.Fatalf("unexpected fetch record: %+v", got)
+	}
+	if len(got.missing) != 1 || got.missing[0] != "ETHUSDT" {
+		t.Fatalf("expected ETHUSDT to be recorded as missing, got %+v", got.missing)
+	}
+	if got.err != nil {
+		t.Fatalf("expected a nil error for a partial poll, got %v", got.err)
+	}
+}
+
+func TestSchedulerRecordsFetchError(t *testing.T) {
+	fetchErr := errors.New("provider unavailable")
+	src := &fakeSource{
+		name: "coinbase",
+		fetchFn: func(ctx context.Context, symbols []string) (source.FetchResult, error) {
+			return source.FetchResult{}, fetchErr
+		},
+	}
+	metrics := &fakeMetrics{}
+	p := New(&fakeDeduper{seen: map[string]bool{}}, &fakePublisher{}, testLogger())
+
+	s := NewScheduler([]source.Source{src}, []string{"BTCUSDT"}, time.Second, p, metrics, testLogger())
+	s.pollOnce(context.Background())
+
+	if len(metrics.records) != 1 {
+		t.Fatalf("expected one fetch record, got %+v", metrics.records)
+	}
+	got := metrics.records[0]
+	if got.err == nil {
+		t.Fatal("expected the fetch error to be recorded")
+	}
+	if got.fetched != 0 || got.requested != 1 {
+		t.Fatalf("unexpected counts: %+v", got)
 	}
 }

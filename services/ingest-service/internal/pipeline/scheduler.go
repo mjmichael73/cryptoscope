@@ -2,11 +2,18 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/source"
 )
+
+// FetcherMetrics records what each provider poll returned. It is satisfied by
+// *telemetry.Recorder and may be nil when metrics are not wired.
+type FetcherMetrics interface {
+	RecordFetch(source string, requested, fetched int, missing []string, err error)
+}
 
 // Scheduler polls each source on a fixed interval and feeds the results into
 // the pipeline. It is the top level loop of the service.
@@ -15,16 +22,18 @@ type Scheduler struct {
 	symbols  []string
 	interval time.Duration
 	pipeline *Pipeline
+	metrics  FetcherMetrics
 	logger   *slog.Logger
 }
 
-// NewScheduler builds a Scheduler.
-func NewScheduler(sources []source.Source, symbols []string, interval time.Duration, pipeline *Pipeline, logger *slog.Logger) *Scheduler {
+// NewScheduler builds a Scheduler. metrics may be nil.
+func NewScheduler(sources []source.Source, symbols []string, interval time.Duration, pipeline *Pipeline, metrics FetcherMetrics, logger *slog.Logger) *Scheduler {
 	return &Scheduler{
 		sources:  sources,
 		symbols:  symbols,
 		interval: interval,
 		pipeline: pipeline,
+		metrics:  metrics,
 		logger:   logger,
 	}
 }
@@ -47,20 +56,66 @@ func (s *Scheduler) Run(ctx context.Context) error {
 }
 
 func (s *Scheduler) pollOnce(ctx context.Context) {
+	requested := len(s.symbols)
 	for _, src := range s.sources {
-		ticks, err := src.Fetch(ctx, s.symbols)
+		result, err := src.Fetch(ctx, s.symbols)
 		if err != nil {
 			s.logger.Warn("source fetch failed",
 				slog.String("source", src.Name()),
+				slog.Int("requested", requested),
 				slog.String("error", err.Error()),
 			)
+			s.recordFetch(src.Name(), requested, 0, nil, err)
 			continue
 		}
-		if _, err := s.pipeline.Process(ctx, ticks); err != nil {
+
+		s.recordFetch(src.Name(), requested, len(result.Ticks), result.MissingSymbols(), nil)
+		s.logCoverage(src.Name(), requested, result)
+
+		if _, err := s.pipeline.Process(ctx, result.Ticks); err != nil {
 			s.logger.Error("pipeline process failed",
 				slog.String("source", src.Name()),
 				slog.String("error", err.Error()),
 			)
 		}
 	}
+}
+
+// logCoverage makes a short or empty batch distinguishable from a healthy one.
+// A poll that returns fewer ticks than configured is warned about with the
+// symbols and reasons, so an operator can see which series went dark.
+func (s *Scheduler) logCoverage(sourceName string, requested int, result source.FetchResult) {
+	switch {
+	case len(result.Ticks) == 0:
+		s.logger.Warn("source returned no ticks",
+			slog.String("source", sourceName),
+			slog.Int("requested", requested),
+			slog.Any("misses", describeMisses(result.Misses)),
+		)
+	case len(result.Misses) > 0:
+		s.logger.Warn("source returned partial coverage",
+			slog.String("source", sourceName),
+			slog.Int("requested", requested),
+			slog.Int("fetched", len(result.Ticks)),
+			slog.Any("misses", describeMisses(result.Misses)),
+		)
+	}
+}
+
+func (s *Scheduler) recordFetch(sourceName string, requested, fetched int, missing []string, err error) {
+	if s.metrics == nil {
+		return
+	}
+	s.metrics.RecordFetch(sourceName, requested, fetched, missing, err)
+}
+
+func describeMisses(misses []source.SymbolMiss) []string {
+	if len(misses) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(misses))
+	for _, miss := range misses {
+		out = append(out, fmt.Sprintf("%s(%s)", miss.Symbol, miss.Reason))
+	}
+	return out
 }
