@@ -1,36 +1,48 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/mojimich2015/cryptoscope/libs/go/ratelimit"
 	cryptov1 "github.com/mojimich2015/cryptoscope/proto/cryptoscope/v1"
 	"github.com/mojimich2015/cryptoscope/services/api-gateway/internal/auth"
-	"github.com/mojimich2015/cryptoscope/services/api-gateway/internal/client"
 	"github.com/mojimich2015/cryptoscope/services/api-gateway/internal/config"
 )
 
-type Gateway struct {
-	query      *client.QueryClient
-	command    *httputil.ReverseProxy
-	alert      *httputil.ReverseProxy
-	logger     *slog.Logger
-	mux        *chi.Mux
-	streamHub  *StreamHub
-	sseLimiter *SSEConnectionLimiter
+// QueryService is the query-service read surface the gateway depends on. It is
+// an interface so handlers and the stream hub can be tested with fakes.
+type QueryService interface {
+	GetCandles(ctx context.Context, tenantID, symbol, interval string, fromMs, toMs int64) ([]*cryptov1.Candle, error)
+	GetIndicator(ctx context.Context, tenantID, symbol, interval, indicatorType string, period int32) ([]*cryptov1.IndicatorPoint, error)
+	ListSymbols(ctx context.Context, tenantID string) ([]string, error)
+	SearchSymbols(ctx context.Context, tenantID, query string, limit int32) ([]*cryptov1.SymbolSummary, error)
 }
 
-func New(query *client.QueryClient, cfg *config.Config, logger *slog.Logger, limiter *ratelimit.Limiter, keystore *auth.CachingKeyStore) *Gateway {
+type Gateway struct {
+	query        QueryService
+	command      *httputil.ReverseProxy
+	alert        *httputil.ReverseProxy
+	logger       *slog.Logger
+	mux          *chi.Mux
+	streamHub    *StreamHub
+	sseLimiter   *SSEConnectionLimiter
+	streamTokens *StreamTokenIssuer
+}
+
+func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *ratelimit.Limiter, keystore *auth.CachingKeyStore) *Gateway {
 	g := &Gateway{
-		query:  query,
-		logger: logger,
+		query:        query,
+		logger:       logger,
+		streamTokens: NewStreamTokenIssuer(cfg.StreamTokenSecret, cfg.StreamTokenTTL, logger),
 	}
 
 	target, err := url.Parse(cfg.CommandHTTP)
@@ -95,8 +107,10 @@ func New(query *client.QueryClient, cfg *config.Config, logger *slog.Logger, lim
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Delete("/v1/triggers", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/triggers/{trigger_id}/ack", g.proxyToAlert)
 
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/candles/stream-token", g.createStreamToken)
+
 	g.sseLimiter = NewSSEConnectionLimiter(5, limiter, logger)
-	g.mux.With(authMW, g.sseLimiter.Middleware).Get("/v1/candles/stream", g.handleSSE)
+	g.mux.With(g.streamAuthMiddleware(authMW), g.sseLimiter.Middleware).Get("/v1/candles/stream", g.handleSSE)
 
 	g.streamHub = NewStreamHub(g, logger)
 
@@ -250,6 +264,41 @@ func (g *Gateway) exportCandles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"candles": candleResponses(candles), "format": format})
 }
 
+// createStreamToken exchanges an authenticated request for a short-lived,
+// tenant-bound token that an EventSource connection can carry in its URL.
+func (g *Gateway) createStreamToken(w http.ResponseWriter, r *http.Request) {
+	tenantID := r.Header.Get("X-Tenant-Id")
+	if tenantID == "" {
+		writeError(w, http.StatusUnauthorized, "tenant identity is required")
+		return
+	}
+
+	symbol, ok := normalizeStreamSymbol(r.URL.Query().Get("symbol"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "symbol is required and must be 3-24 uppercase alphanumeric characters")
+		return
+	}
+	interval, ok := normalizeStreamInterval(r.URL.Query().Get("interval"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, "unsupported interval")
+		return
+	}
+
+	token, expiresAt, err := g.streamTokens.Issue(tenantID, symbol, interval)
+	if err != nil {
+		g.logger.Error("issue stream token failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "could not issue stream token")
+		return
+	}
+
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"token":      token,
+		"expires_at": expiresAt.UnixMilli(),
+		"expires_in": int(g.streamTokens.TTL().Seconds()),
+	})
+}
+
 func (g *Gateway) proxyToCommand(w http.ResponseWriter, r *http.Request) {
 	g.command.ServeHTTP(w, r)
 }
@@ -266,6 +315,39 @@ func (g *Gateway) proxyToCommandHealth(w http.ResponseWriter, r *http.Request) {
 func (g *Gateway) proxyToAlertHealth(w http.ResponseWriter, r *http.Request) {
 	r.URL.Path = "/healthz"
 	g.alert.ServeHTTP(w, r)
+}
+
+var streamIntervals = map[string]struct{}{
+	"1m": {},
+	"5m": {},
+	"1h": {},
+	"1d": {},
+}
+
+// normalizeStreamSymbol accepts the exchange-style symbols carried in candle
+// data and rejects anything that could not name a series.
+func normalizeStreamSymbol(raw string) (string, bool) {
+	symbol := strings.ToUpper(strings.TrimSpace(raw))
+	if len(symbol) < 3 || len(symbol) > 24 {
+		return "", false
+	}
+	for _, r := range symbol {
+		if (r < 'A' || r > 'Z') && (r < '0' || r > '9') {
+			return "", false
+		}
+	}
+	return symbol, true
+}
+
+func normalizeStreamInterval(raw string) (string, bool) {
+	interval := strings.ToLower(strings.TrimSpace(raw))
+	if interval == "" {
+		interval = "1m"
+	}
+	if _, ok := streamIntervals[interval]; !ok {
+		return "", false
+	}
+	return interval, true
 }
 
 func nonil[T any](s []T) []T {

@@ -24,6 +24,13 @@
 - Ingestion currently marks Redis dedupe keys before Kafka publication; after a publish failure, a tick can be skipped for up to 24 hours. See [roadmap](roadmap.md).
 - Coinbase USD values are currently emitted under USDT symbol names, so source prices may be combined incorrectly.
 
+## Live candle stream is disconnected
+
+- A stream request without a valid `token` or Bearer authorization returns `401`; the frontend mints a new stream token on every connection attempt, so repeated `401`s usually mean the session cannot refresh or `STREAM_TOKEN_SECRET` differs between gateway replicas.
+- Stream tokens expire after `STREAM_TOKEN_TTL_SECONDS` (default 60) and are bound to the requested symbol and interval. Fetching a token for one series and connecting with another returns `401`.
+- Cross-origin streams rely on `CORS_ALLOWED_ORIGINS`; the stream route no longer sends a wildcard origin.
+- Stream tokens travel in the query string. Do not log query parameters at the edge.
+
 ## Alert triggers are missing
 
 - Confirm command-service saved the rule with an active status and expected interval/comparator.

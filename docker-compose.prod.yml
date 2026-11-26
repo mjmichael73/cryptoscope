@@ -263,6 +263,7 @@ services:
       KEYCLOAK_JWKS_URL: ${KEYCLOAK_JWKS_URL:?Set KEYCLOAK_JWKS_URL in .env}
       KEYCLOAK_ISSUER: ${KEYCLOAK_ISSUER:?Set KEYCLOAK_ISSUER in .env}
       KEYCLOAK_AUDIENCE: ${KEYCLOAK_AUDIENCE:?Set KEYCLOAK_AUDIENCE in .env}
+      STREAM_TOKEN_SECRET_FILE: /run/secrets/stream_token_secret
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?Set CORS_ALLOWED_ORIGINS to the exact HTTPS origins in .env}
       RATE_LIMIT_REQUESTS_PER_MINUTE: ${RATE_LIMIT_REQUESTS_PER_MINUTE:-120}
       RATE_LIMIT_BURST: ${RATE_LIMIT_BURST:-40}
@@ -270,6 +271,7 @@ services:
       <<: *otel
     secrets:
       - redis_password
+      - stream_token_secret
     ports:
       - target: 8080
         published: 8080
@@ -465,6 +467,8 @@ secrets:
   kafka_sasl_password:
     external: true
   kafka_ca:
+    external: true
+  stream_token_secret:
     external: true
 
 # A plain network definition (no explicit driver): `docker stack deploy`

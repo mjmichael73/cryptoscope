@@ -36,6 +36,12 @@ type Config struct {
 
 	CORSAllowedOrigins []string
 
+	// StreamTokenSecret signs short-lived SSE stream tokens. It must be shared
+	// by every gateway replica so a token minted by one replica verifies on
+	// another.
+	StreamTokenSecret string
+	StreamTokenTTL    time.Duration
+
 	OTLPEndpoint  string
 	OTLPNamespace string
 }
@@ -67,6 +73,9 @@ func Load() Config {
 
 		CORSAllowedOrigins: parseCORSOrigins(shared.Getenv("CORS_ALLOWED_ORIGINS", "")),
 
+		StreamTokenSecret: loadOptionalSecret("STREAM_TOKEN_SECRET", ""),
+		StreamTokenTTL:    shared.GetenvDuration("STREAM_TOKEN_TTL_SECONDS", 60),
+
 		OTLPEndpoint:  shared.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317"),
 		OTLPNamespace: shared.Getenv("OTEL_SERVICE_NAMESPACE", "cryptoscope"),
 	}
@@ -91,6 +100,9 @@ func (c Config) Validate(environment string) error {
 	if production {
 		if err := validateProductionCORSOrigins(c.CORSAllowedOrigins); err != nil {
 			return err
+		}
+		if len(strings.TrimSpace(c.StreamTokenSecret)) < 16 {
+			return fmt.Errorf("STREAM_TOKEN_SECRET must be at least 16 characters in production so every replica can verify stream tokens")
 		}
 	}
 	if c.DevMode {
@@ -142,6 +154,25 @@ func ParseBoolEnv(value string) bool {
 
 func (c *Config) RateLimitRefresh() time.Duration {
 	return time.Duration(60/c.RateLimitPerMinute) * time.Second
+}
+
+// loadOptionalSecret reads the secret from <key>_FILE when configured and
+// otherwise from the environment. Unlike shared.GetenvSecret it does not
+// require a file in production: deployments may supply the value through a
+// platform secret reference, and Config.Validate rejects an empty value there.
+func loadOptionalSecret(key, fallback string) string {
+	if path := strings.TrimSpace(os.Getenv(key + "_FILE")); path != "" {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			panic(fmt.Errorf("read secret file for %s: %w", key, err))
+		}
+		value := strings.TrimRight(string(b), "\r\n")
+		if value == "" {
+			panic(fmt.Errorf("secret file for %s is empty", key))
+		}
+		return value
+	}
+	return shared.Getenv(key, fallback)
 }
 
 func parseCORSOrigins(raw string) []string {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { client } from "../api/client";
 import type { Candle } from "../types";
 
 const GATEWAY = "/api";
@@ -7,6 +8,10 @@ const GATEWAY = "/api";
  * Hook that connects to the SSE candle stream and returns the latest candles
  * as they arrive. Merges incoming candles with any already-loaded candles,
  * deduplicating by open_time_ms.
+ *
+ * Browser EventSource connections cannot send an Authorization header, so each
+ * connection first exchanges the session's bearer token for a short-lived
+ * stream token bound to the selected symbol and interval.
  */
 export function useCandleStream(
   symbol: string,
@@ -30,10 +35,32 @@ export function useCandleStream(
     let attempt = 0;
     let disposed = false;
 
-    const connect = () => {
+    function scheduleReconnect() {
+      if (disposed) return;
+      setConnected(false);
+      const baseDelay = Math.min(1000 * 2 ** attempt, 30_000);
+      const jitteredDelay = Math.round(baseDelay * (0.8 + Math.random() * 0.4));
+      const delay = Math.min(30_000, jitteredDelay);
+      attempt += 1;
+      setReconnects((count) => count + 1);
+      reconnectTimer = setTimeout(connect, delay);
+    }
+
+    async function connect() {
       if (disposed) return;
       reconnectTimer = undefined;
-      const current = new EventSource(`${GATEWAY}/v1/candles/stream`);
+
+      let token: string;
+      try {
+        ({ token } = await client.createStreamToken(symbol, interval));
+      } catch {
+        scheduleReconnect();
+        return;
+      }
+      if (disposed) return;
+
+      const params = new URLSearchParams({ token, symbol, interval });
+      const current = new EventSource(`${GATEWAY}/v1/candles/stream?${params}`);
       source = current;
 
       current.addEventListener('connected', () => {
@@ -74,18 +101,12 @@ export function useCandleStream(
       current.onerror = () => {
         if (disposed || source !== current || reconnectTimer !== undefined) return;
         current.close();
-        setConnected(false);
-        const baseDelay = Math.min(1000 * 2 ** attempt, 30_000);
-        const jitteredDelay = Math.round(baseDelay * (0.8 + Math.random() * 0.4));
-        const delay = Math.min(30_000, jitteredDelay);
-        attempt += 1;
-        setReconnects((count) => count + 1);
-        reconnectTimer = setTimeout(connect, delay);
+        scheduleReconnect();
       };
-    };
+    }
 
     setReconnects(0);
-    connect();
+    void connect();
     return () => {
       disposed = true;
       if (reconnectTimer !== undefined) clearTimeout(reconnectTimer);

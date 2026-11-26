@@ -267,7 +267,7 @@ k8s-logs-staging: ## Tail logs from staging pods
 # ── Docker Swarm deployment ──────────────────────────────────────────
 
 SWARM_STACK := cryptoscope
-SWARM_SECRETS := postgres_dsn redis_password mongo_uri clickhouse_user clickhouse_password kafka_sasl_username kafka_sasl_password kafka_ca
+SWARM_SECRETS := postgres_dsn redis_password mongo_uri clickhouse_user clickhouse_password kafka_sasl_username kafka_sasl_password kafka_ca stream_token_secret
 
 .PHONY: swarm-secrets
 swarm-secrets: ## Create Docker secrets from ./secrets/ files (idempotent)

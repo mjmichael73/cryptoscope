@@ -107,6 +107,14 @@ export const client = {
     return api(`/v1/indicators?${p}`);
   },
 
+  createStreamToken(
+    symbol: string,
+    interval: string,
+  ): Promise<{ token: string; expires_in: number }> {
+    const p = new URLSearchParams({ symbol, interval });
+    return api(`/v1/candles/stream-token?${p}`, { method: 'POST' });
+  },
+
   createWatchlist(name: string, symbols: string[]): Promise<{ id: string }> {
     return api('/v1/watchlists', {
       method: 'POST',

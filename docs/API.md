@@ -10,6 +10,8 @@ Do not use development identity behavior in a shared deployment. Alert-service r
 
 Create operations on watchlists and alert rules require `Idempotency-Key` at command-service. The frontend generates this header for non-GET requests, and the gateway lists `Idempotency-Key` in `Access-Control-Allow-Headers` so cross-origin browser writes pass preflight when the origin is in `CORS_ALLOWED_ORIGINS`.
 
+Browser `EventSource` connections cannot send an `Authorization` header. The frontend therefore exchanges its bearer token for a short-lived stream token at `POST /v1/candles/stream-token` and passes that token to the SSE route. A stream token is signed by the gateway, expires after 60 seconds by default (`STREAM_TOKEN_TTL_SECONDS`), and is bound to one tenant, symbol, and interval. Do not log stream URLs: the token is in the query string.
+
 ## Gateway health
 
 | Method and path | Behavior |
@@ -31,7 +33,10 @@ All routes below require gateway authentication outside development mode.
 | `GET /v1/symbols` | — | `{"symbols":[...]}` |
 | `GET /v1/symbols/search` | `q` optional (max 100 characters); `limit` optional (1–200, default 50) | `{"symbols":[{"symbol","first_open_time_ms","last_open_time_ms","candle_count","intervals"}]}` |
 | `GET /v1/candles/export` | `symbol` required; `interval`, `from_ms`, `to_ms`, `format` optional | Currently returns JSON `{"candles":[...],"format":"..."}` for every requested format |
-| `GET /v1/candles/stream` | SSE connection | `connected` and `candle` events; current implementation does not apply the requested symbol/interval/tenant and has production authentication limitations (see roadmap) |
+| `POST /v1/candles/stream-token` | `symbol` required; `interval` optional (defaults to `1m`; `1m`, `5m`, `1h`, `1d`) | `{"token": string, "expires_at": unix_ms, "expires_in": seconds}` |
+| `GET /v1/candles/stream` | `token` from `/v1/candles/stream-token` (or `Authorization: Bearer` for non-browser clients); `symbol` and `interval` optional, must match the token when supplied | SSE with `connected` and `candle` events scoped to the authenticated tenant and requested series |
+
+The stream token is the preferred SSE authorization path. Each connection subscribes to exactly one tenant/symbol/interval series; `candle` events include `open_time_ms`, OHLCV, `symbol`, and `interval`, and the hub never delivers another tenant's or series' candles. The stream route no longer emits a wildcard CORS origin; cross-origin browser connections rely on `CORS_ALLOWED_ORIGINS`.
 
 Indicators accepted by query-service include `sma`, `ema`, `volatility`, `rsi`, `macd`, and `bollinger_bands`; behavior and parameters are implemented in `services/query-service/app/domain/indicators.py`. The gateway gRPC client surface passes only the indicator type and period, so do not assume all advanced indicator parameters are configurable through HTTP.
 

@@ -197,8 +197,10 @@ func TestSSEMiddlewareUsesTenantIDAsKey(t *testing.T) {
 	l := NewSSEConnectionLimiter(1, nil, newTestSSELogger())
 
 	block := make(chan struct{})
+	entered := make(chan struct{}, 2)
 	blocking := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
+		entered <- struct{}{}
 		<-block
 	})
 	handler := l.Middleware(blocking)
@@ -212,7 +214,7 @@ func TestSSEMiddlewareUsesTenantIDAsKey(t *testing.T) {
 		handler.ServeHTTP(httptest.NewRecorder(), req1)
 		close(done1)
 	}()
-	time.Sleep(20 * time.Millisecond)
+	<-entered
 
 	// tenant-2 on the same IP should succeed (different key) — but the
 	// handler also blocks, so run it in a goroutine.
@@ -225,7 +227,7 @@ func TestSSEMiddlewareUsesTenantIDAsKey(t *testing.T) {
 		handler.ServeHTTP(rr2, req2)
 		close(done2)
 	}()
-	time.Sleep(20 * time.Millisecond)
+	<-entered
 
 	if rr2.Code != http.StatusOK {
 		t.Fatalf("different tenant should be allowed, got %d", rr2.Code)

@@ -60,6 +60,11 @@ spec:
                 secretKeyRef:
                   name: cryptoscope-secrets
                   key: KEYCLOAK_AUDIENCE
+            - name: STREAM_TOKEN_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: cryptoscope-secrets
+                  key: STREAM_TOKEN_SECRET
             - name: RATE_LIMIT_REQUESTS_PER_MINUTE
               value: "120"
             - name: RATE_LIMIT_BURST

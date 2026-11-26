@@ -19,7 +19,7 @@ Browser ── HTTP/SSE ── api-gateway ──┬─ gRPC ── query-servic
                                      └─ HTTP ── alert-service ──── PostgreSQL
 ```
 
-The gateway is the client edge. In non-development mode it validates Keycloak RS256 JWTs, takes the tenant ID from the validated `tenant_id` claim, and forwards tenant headers to downstream services. Development mode bypasses JWT validation and supplies the fixed `demo-tenant` identity when none is provided; the demo UI uses a seeded demo tenant UUID through the local proxy. These development paths are not equivalent identity models.
+The gateway is the client edge. In non-development mode it validates Keycloak RS256 JWTs, takes the tenant ID from the validated `tenant_id` claim, and forwards tenant headers to downstream services. Browser SSE connections cannot send headers, so the frontend exchanges its bearer token for a short-lived, tenant/series-bound stream token; the gateway's stream hub polls each subscribed series once and delivers candles only to that series' clients. Development mode bypasses JWT validation and supplies the fixed `demo-tenant` identity when none is provided; the demo UI uses a seeded demo tenant UUID through the local proxy. These development paths are not equivalent identity models.
 
 ## Service responsibilities
 

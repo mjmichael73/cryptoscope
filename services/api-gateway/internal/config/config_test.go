@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"testing"
+	"time"
 )
 
 func TestLoadDefaults(t *testing.T) {
@@ -24,6 +25,9 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if cfg.RateLimitBurst != 40 {
 		t.Fatalf("expected 40, got %d", cfg.RateLimitBurst)
+	}
+	if cfg.StreamTokenTTL != 60*time.Second {
+		t.Fatalf("expected 60s stream token TTL, got %v", cfg.StreamTokenTTL)
 	}
 }
 
@@ -64,6 +68,7 @@ func TestValidateRedisProductionRequirements(t *testing.T) {
 		Issuer:             "https://keycloak.example/realm",
 		Audience:           "cryptoscope",
 		CORSAllowedOrigins: []string{"https://app.example.com"},
+		StreamTokenSecret:  "shared-stream-token-secret",
 	}
 	cfg.RedisPasswordFile = false
 	if err := cfg.Validate("production"); err == nil {
@@ -83,6 +88,7 @@ func TestValidateProductionCORSOrigins(t *testing.T) {
 		JWKSURL:           "https://keycloak.example/keys",
 		Issuer:            "https://keycloak.example/realm",
 		Audience:          "cryptoscope",
+		StreamTokenSecret: "shared-stream-token-secret",
 	}
 	tests := []struct {
 		name    string
@@ -108,6 +114,38 @@ func TestValidateProductionCORSOrigins(t *testing.T) {
 				t.Fatalf("Validate(production) error = %v, wantErr %t", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestValidateRequiresSharedStreamTokenSecretInProduction(t *testing.T) {
+	base := Config{
+		RedisPassword:      "secret",
+		RedisPasswordFile:  true,
+		RedisTLS:           true,
+		JWKSURL:            "https://keycloak.example/keys",
+		Issuer:             "https://keycloak.example/realm",
+		Audience:           "cryptoscope",
+		CORSAllowedOrigins: []string{"https://app.example.com"},
+	}
+
+	cfg := base
+	if err := cfg.Validate("production"); err == nil {
+		t.Fatal("expected production to require a stream token secret")
+	}
+
+	cfg.StreamTokenSecret = "too-short"
+	if err := cfg.Validate("production"); err == nil {
+		t.Fatal("expected a short stream token secret to be rejected")
+	}
+
+	cfg.StreamTokenSecret = "shared-stream-token-secret"
+	if err := cfg.Validate("production"); err != nil {
+		t.Fatalf("expected a shared stream token secret to validate, got %v", err)
+	}
+
+	// Development may run with an instance-local generated key.
+	if err := (Config{JWKSURL: base.JWKSURL, Issuer: base.Issuer, Audience: base.Audience}).Validate("development"); err != nil {
+		t.Fatalf("expected development to allow an unset stream token secret, got %v", err)
 	}
 }
 

@@ -2,11 +2,11 @@
 
 Status reviewed on **November 15, 2026** against the checked-in source and deployment configuration. Checkboxes describe repository evidence, not production verification. No test suites or deployments were run for this review.
 
-**Update, November 26, 2026:** alert-service tenant enforcement is implemented and covered by route tests, ingestion dedupe now represents successful publication and is covered by a publish-failure retry test, and the gateway now allows `Idempotency-Key` in CORS preflight with a preflight test (see the annotated entries below). The remaining findings and priorities are unchanged.
+**Update, November 26, 2026:** alert-service tenant enforcement is implemented and covered by route tests, ingestion dedupe now represents successful publication and is covered by a publish-failure retry test, the gateway allows `Idempotency-Key` in CORS preflight with a preflight test, and SSE now uses tenant-bound short-lived stream tokens with per-series fan-out and isolation tests (see the annotated entries below). The remaining findings and priorities are unchanged.
 
 ## Current capability
 
-The repository contains application paths for polling Binance/Coinbase, producing Kafka ticks, creating interval candles, querying candle and symbol coverage, managing watchlists and alert rules, evaluating alert triggers, sending optional notifications, and presenting the data through a React SPA. The gateway supports Keycloak JWT validation, rate limiting, tenant propagation, and an SSE endpoint whose current implementation is incomplete. The local Compose file relies on external PostgreSQL/network setup and is not a self-contained stack.
+The repository contains application paths for polling Binance/Coinbase, producing Kafka ticks, creating interval candles, querying candle and symbol coverage, managing watchlists and alert rules, evaluating alert triggers, sending optional notifications, and presenting the data through a React SPA. The gateway supports Keycloak JWT validation, rate limiting, tenant propagation, and a tenant-bound SSE candle stream authorized by short-lived stream tokens. The local Compose file relies on external PostgreSQL/network setup and is not a self-contained stack.
 
 Kubernetes and Swarm deployment definitions exist, but their presence does not establish a complete or secure production deployment. Kubernetes base manifests expect external infrastructure/secrets, the staging overlay enables auth bypass, and the Swarm file wires external services and secrets. Resolve the findings below before exposing a multi-tenant deployment.
 
@@ -30,11 +30,13 @@ These were found by static inspection. The documentation change records them; it
 
 **Resolved November 26, 2026:** the store now uses a token-guarded claim/confirm/release protocol. `Claim` reserves the key with `SETNX` for a 30-second in-flight window and rejects concurrent claimants; `Confirm` marks it completed for the configured 24-hour TTL only while the claim token still owns it; `Release` deletes only that token's reservation. The pipeline confirms after a successful Kafka publish and releases the claim on publish failure, so the next poll republishes the tick instead of skipping it. Confirm and release compare the token inside Lua scripts, so a stale worker cannot overwrite or delete a newer reservation. `TestProcessPublishFailureDoesNotSuppressRetry` covers failure, retry, and post-success dedupe.
 
-### P1 — SSE does not serve the requesting tenant or market series
+### P1 — SSE does not serve the requesting tenant or market series (resolved November 26, 2026)
 
-`services/api-gateway/internal/gateway/stream.go` polls ClickHouse with an empty tenant ID and hardcodes `BTCUSDT`; it does not read the authenticated tenant, requested symbol, or requested interval. The frontend opens the stream without query parameters and expects updates for its selected symbol and interval. In addition, browser `EventSource` cannot attach the Bearer token stored by the frontend, so the authenticated production gateway rejects the connection. The stream is therefore unusable for ordinary production sessions and does not match the client’s selected series.
+`services/api-gateway/internal/gateway/stream.go` polled ClickHouse with an empty tenant ID, hardcoded `BTCUSDT` and three intervals, and broadcast every candle to every connected client. It did not read the authenticated tenant, requested symbol, or requested interval. In addition, browser `EventSource` cannot attach the Bearer token stored by the frontend, so the authenticated production gateway rejected the connection.
 
 **Resolution:** define a tenant-bound stream request contract, authorize it using a transport that supports credentials (or a short-lived stream token), query only the authenticated tenant and requested series, and cover reconnect and isolation behavior.
+
+**Resolved November 26, 2026:** the gateway now issues HMAC-SHA256 stream tokens at `POST /v1/candles/stream-token`; each token is bound to one tenant, symbol, and interval and expires after `STREAM_TOKEN_TTL_SECONDS` (default 60). `GET /v1/candles/stream` accepts the token in its query string (or a Bearer header for non-browser clients), rejects mismatched series and expired tokens with `401`, and takes tenant identity from the token rather than request headers. `StreamHub` now polls each distinct tenant/symbol/interval subscription once per tick and delivers candles only to clients subscribed to that series; the hardcoded `BTCUSDT` broadcast and wildcard CORS origin are gone. The frontend hook mints a fresh token per connection attempt, so reconnect backoff and token refresh work together. Go tests cover token tampering, expiry, series binding, route authentication, and cross-tenant fan-out; the frontend hook tests cover token URL construction and reconnection. Stream tokens still appear in query strings, so access logs must not record query parameters beyond the 60-second lifetime.
 
 ### P2 — Production browser writes fail CORS preflight (resolved November 26, 2026)
 
@@ -64,6 +66,7 @@ These were found by static inspection. The documentation change records them; it
 
 - [x] Enforce tenant scope on every alert-service read and mutation, with cross-tenant regression coverage. (November 26, 2026)
 - [x] Include `Idempotency-Key` in production CORS allow headers and validate browser preflight. (November 26, 2026)
+- [x] Bind SSE connections to the authenticated tenant and requested series with a short-lived stream token. (November 26, 2026)
 - [ ] Review internal service exposure and require authentication/network policy at the service boundary where traffic can bypass the gateway.
 - [ ] Remove or clearly gate the staging `DEV_MODE=true` overlay before any shared or externally reachable staging environment.
 
@@ -93,7 +96,7 @@ These were found by static inspection. The documentation change records them; it
 
 | Measure | Target | Current evidence |
 | --- | --- | --- |
-| Tenant data isolation | No cross-tenant reads or writes | Alert-service routes scope from the gateway-forwarded tenant with cross-tenant route tests; SSE tenant scoping and internal-service exposure remain open |
+| Tenant data isolation | No cross-tenant reads or writes | Alert-service routes scope from the gateway-forwarded tenant with cross-tenant route tests; SSE subscriptions are tenant- and series-bound with isolation tests; internal-service exposure remains open |
 | API p95 latency | Establish target after load test | Not measured in this review |
 | Availability objective | Define SLO and error budget | Not established |
 | Tests | Meaningful tests for critical paths | Go, Python, and frontend test targets exist; not run for this review |
