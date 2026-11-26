@@ -7,7 +7,7 @@ Cryptoscope is a multi-tenant cryptocurrency market analytics application. Go se
 | Component | Stack | Responsibility |
 | --- | --- | --- |
 | `ingest-service` | Go | Poll Binance and Coinbase and publish deduplicated ticks, labelled by their actual quote currency |
-| `stream-processor` | Go | Consume ticks, archive raw data in MongoDB, write candles to ClickHouse, and publish candle events |
+| `stream-processor` | Go | Consume ticks, archive raw data in MongoDB, write candles to ClickHouse, publish candle events, and dead-letter unparseable payloads |
 | `query-service` | Python/FastAPI + gRPC | Read candles, indicators, symbol coverage, and exports from ClickHouse |
 | `command-service` | Python/FastAPI | Own watchlists and alert-rule writes in PostgreSQL; publish domain events |
 | `alert-service` | Python/FastAPI | Evaluate candle events against rules, persist triggers, and send configured notifications |
@@ -59,7 +59,7 @@ The Makefile and [development guide](docs/guides/development.md) are the authori
 
 ## Known review findings
 
-The confirmed P1 and P2 findings from the November 15, 2026 review are resolved and tracked in [the roadmap](docs/roadmap.md): alert-service tenant scope and SSE tenant/series binding are enforced with cross-tenant tests, ingestion dedupe no longer suppresses failed publishes, the CORS preflight allows `Idempotency-Key`, `/v1/candles/export` honors CSV and JSON, the internal services authenticate the gateway with a shared token, and Coinbase USD quotes are published as their own `BTCUSD`-style series instead of being labeled with USDT symbols. Remaining open work is dead-letter handling for malformed ticks, source-failure observability, alert-window persistence, and production operations such as SLOs, load tests, and restore drills.
+The confirmed P1 and P2 findings from the November 15, 2026 review are resolved and tracked in [the roadmap](docs/roadmap.md): alert-service tenant scope and SSE tenant/series binding are enforced with cross-tenant tests, ingestion dedupe no longer suppresses failed publishes, the CORS preflight allows `Idempotency-Key`, `/v1/candles/export` honors CSV and JSON, the internal services authenticate the gateway with a shared token, and Coinbase USD quotes are published as their own `BTCUSD`-style series instead of being labeled with USDT symbols. Malformed ticks are copied to `market.ticks.dlq` before their source offset is committed. Remaining open work is source-failure observability, alert-window persistence, and production operations such as SLOs, load tests, and restore drills.
 
 ## Repository layout
 

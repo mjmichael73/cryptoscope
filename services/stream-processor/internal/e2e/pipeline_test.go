@@ -57,25 +57,39 @@ func (m *memEventPublisher) Publish(_ context.Context, _ string, value any) erro
 // Pipeline wiring helper
 // ---------------------------------------------------------------------------
 
+type memDeadLetterPublisher struct {
+	published []domain.DeadLetter
+}
+
+func (m *memDeadLetterPublisher) Publish(_ context.Context, _ string, value any) error {
+	if record, ok := value.(domain.DeadLetter); ok {
+		m.published = append(m.published, record)
+	}
+	return nil
+}
+
 type pipeline struct {
-	archive   *memArchive
-	candles   *memCandleStore
-	publisher *memEventPublisher
-	processor *etl.Processor
+	archive     *memArchive
+	candles     *memCandleStore
+	publisher   *memEventPublisher
+	deadLetters *memDeadLetterPublisher
+	processor   *etl.Processor
 }
 
 func newPipeline(intervals []string) *pipeline {
 	archive := &memArchive{}
 	candles := &memCandleStore{}
 	publisher := &memEventPublisher{}
+	deadLetters := &memDeadLetterPublisher{}
 	agg := aggregate.New(intervals)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	proc := etl.New(agg, archive, candles, publisher, "domain.events", "tenant-1", logger)
+	proc := etl.New(agg, archive, candles, publisher, deadLetters, "domain.events", "tenant-1", logger)
 	return &pipeline{
-		archive:   archive,
-		candles:   candles,
-		publisher: publisher,
-		processor: proc,
+		archive:     archive,
+		candles:     candles,
+		publisher:   publisher,
+		deadLetters: deadLetters,
+		processor:   proc,
 	}
 }
 
@@ -88,7 +102,7 @@ func (p *pipeline) sendTick(symbol string, price, volume float64, tsMillis int64
 		TsMillis: tsMillis,
 	}
 	b, _ := json.Marshal(tick)
-	return p.processor.Handle(context.Background(), b)
+	return p.processor.Handle(context.Background(), domain.Message{Topic: "market.ticks.raw", Key: symbol, Value: b})
 }
 
 func (p *pipeline) flush() error {
@@ -275,8 +289,11 @@ func TestE2E_MultipleIntervalsClosesAllOnBoundary(t *testing.T) {
 func TestE2E_MalformedTickIsSkipped(t *testing.T) {
 	p := newPipeline([]string{"1m"})
 
-	if err := p.processor.Handle(context.Background(), []byte("{bad json")); err != nil {
+	if err := p.processor.Handle(context.Background(), domain.Message{Topic: "market.ticks.raw", Partition: 0, Offset: 1, Value: []byte("{bad json")}); err != nil {
 		t.Fatalf("malformed tick should not error: %v", err)
+	}
+	if len(p.deadLetters.published) != 1 {
+		t.Fatalf("expected the malformed tick to be dead-lettered, got %d", len(p.deadLetters.published))
 	}
 
 	// Next tick processes fine.

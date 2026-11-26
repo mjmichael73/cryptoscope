@@ -58,7 +58,8 @@ Kustomize assets are under `deploy/k8s/base` with `staging` and `production` ove
 - Provide PostgreSQL, MongoDB, ClickHouse, and Redis endpoints and credentials. Components use `_FILE` settings selectively; inspect `docs/production.md` and each service config because not every secret is uniformly file-backed.
 - Set the same `INTERNAL_AUTH_TOKEN` (mounted as `INTERNAL_AUTH_TOKEN_FILE` in production) on the gateway and on query-service, command-service, and alert-service. The services reject requests that do not carry it, so resolve it before the gateway starts.
 - Configure durable storage, retention, backups, restore procedures, alerting, and restricted network access for internal service ports.
-- Resolve the remaining reliability issues in [the roadmap](roadmap.md), such as malformed-tick handling and alert-window persistence, before multi-tenant exposure.
+- Resolve the remaining reliability issues in [the roadmap](roadmap.md), such as source-failure observability and alert-window persistence, before multi-tenant exposure.
+- Provision `KAFKA_TOPIC_TICKS_DLQ` (default `market.ticks.dlq`) alongside the tick and event topics, with enough retention to inspect and replay malformed ticks.
 - Note that Coinbase supplies USD quotes: a requested `BTCUSDT` is ingested as the `BTCUSD` series, so USD and USDT candles are deliberately separate and not converted.
 
 Full environment variables and limitations are listed in [production deployment](production.md). Authentication and known gaps are covered in [security](SECURITY.md).

@@ -2,6 +2,8 @@
 
 Status reviewed on **November 15, 2026** against the checked-in source and deployment configuration. Checkboxes describe repository evidence, not production verification. No test suites or deployments were run for this review.
 
+**Update, November 27, 2026:** malformed tick payloads are no longer dropped silently. The stream processor copies them to `market.ticks.dlq` with their source topic, partition, offset, key, and parse error, and commits the source offset only after that copy is durable; a failed dead-letter publish leaves the message uncommitted for redelivery.
+
 **Update, November 27, 2026:** Coinbase ticks are now published under the quote they were priced in (`BTCUSD` for the `BTC-USD` product) instead of the requested `BTCUSDT` symbol, so USD and USDT quotes no longer blend into one candle series.
 
 **Update, November 27, 2026:** internal service authentication is implemented. The gateway presents a shared `INTERNAL_AUTH_TOKEN` on every request it proxies to the query (HTTP and gRPC), command, and alert services, and those services reject requests that do not carry it with `401`, so the tenant headers they trust can only arrive through the gateway. The token is required in production (mounted as a secret file, at least 16 characters), the Kubernetes secret and Deployment env wiring carry it, the Compose stack publishes the internal service ports on loopback only, and the existing Kubernetes NetworkPolicies already admit ingress only from the gateway and Prometheus. Details are in the annotated P1 entry below.
@@ -72,7 +74,9 @@ These were found by static inspection. The documentation change records them; it
 
 **Partially addressed November 26, 2026:** the existing `.env.example` is now referenced by the setup docs and satisfies the Compose file's required values (verified with `docker compose config`). The external `shared-services-network` and the shared PostgreSQL instance remain deliberate prerequisites; the Compose file intentionally does not provide PostgreSQL, so first-run setup still requires those shared services and the `.env` values. Runtime startup against the shared instance was verified with `make seed` and the candle export endpoint.
 - **P2 — Failed exchange fetches can look like empty successful batches.** `services/ingest-service/internal/source/coinbase.go` skips per-product errors and returns nil error; Binance may return a successful empty result when requested symbols are absent. Add structured per-source failure/coverage metrics and make empty or partial data visible to operators. Confirm desired retry policy.
-- **P2 — Malformed tick messages are acknowledged after being dropped.** `services/stream-processor/internal/etl/etl.go` logs malformed JSON and returns nil, allowing the consumer to commit the message. Decide whether to quarantine to a dead-letter topic or intentionally discard with a counter and alert.
+- **P2 — Malformed tick messages are acknowledged after being dropped (resolved November 27, 2026).** `services/stream-processor/internal/etl/etl.go` logged malformed JSON and returned nil, allowing the consumer to commit the message with no copy retained.
+
+  **Resolved November 27, 2026:** malformed payloads are published to `market.ticks.dlq` (configurable with `KAFKA_TOPIC_TICKS_DLQ`) as a dead-letter record carrying the source topic, partition, offset, key, parse error, failure time, and the original bytes as base64. The processor returns success only after that publish succeeds, so the consumer commits the source offset only once the copy is durable; a dead-letter publish failure returns an error and leaves the offset uncommitted for redelivery. The DLQ producer uses the same Kafka transport security as the rest of the processor. `TestHandleDeadLettersMalformedPayload`, `TestHandleReturnsErrorWhenDeadLetterPublishFails`, and the end-to-end malformed-tick test cover the path.
 - **P2 — Coinbase USD prices are labeled as USDT symbols (resolved November 27, 2026).** `toProduct` maps `BTCUSDT` to Coinbase `BTC-USD`, but the resulting USD price was published with the original `BTCUSDT` symbol and combined with Binance USDT prices. That mixed quote currencies in candle aggregation.
 
   **Resolved November 27, 2026:** the source now labels each tick with the quote it was actually priced in. `toProduct` still resolves the request to the Coinbase product, but `fetchOne` publishes the symbol derived from that product (`BTC-USD` becomes `BTCUSD`), so USD and USDT quotes aggregate into separate candle series instead of one blended bar. No conversion is applied; clients that want a USDT series read the Binance series, and symbol search now shows both. `TestCoinbaseFetchUsesThePricedQuoteSymbol` and `TestProductSymbol` cover the mapping.
@@ -91,7 +95,7 @@ These were found by static inspection. The documentation change records them; it
 ### 2. Data integrity
 
 - [x] Correct ingestion dedupe ordering so publish failures remain retryable. (November 26, 2026)
-- [ ] Decide and implement dead-letter handling for malformed processor messages.
+- [x] Decide and implement dead-letter handling for malformed processor messages. (November 27, 2026)
 - [x] Prevent mixed USD/USDT source values from entering the same candle series. (November 27, 2026)
 - [ ] Add explicit partial-source/empty-poll observability.
 - [ ] Define restart behavior for alert windows and preserve required history.

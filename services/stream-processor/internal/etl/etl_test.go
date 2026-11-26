@@ -1,11 +1,13 @@
 package etl
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/mojimich2015/cryptoscope/services/stream-processor/internal/aggregate"
@@ -42,6 +44,25 @@ func (f *fakeCandles) SaveCandles(_ context.Context, _ string, candles []domain.
 	return nil
 }
 
+type fakeDeadLetters struct {
+	keys      []string
+	published []domain.DeadLetter
+	err       error
+}
+
+func (f *fakeDeadLetters) Publish(_ context.Context, key string, value any) error {
+	if f.err != nil {
+		return f.err
+	}
+	record, ok := value.(domain.DeadLetter)
+	if !ok {
+		return nil
+	}
+	f.keys = append(f.keys, key)
+	f.published = append(f.published, record)
+	return nil
+}
+
 type fakePublisher struct {
 	published []domain.CandleUpdatedEvent
 	err       error
@@ -59,22 +80,26 @@ func (f *fakePublisher) Publish(_ context.Context, _ string, value any) error {
 }
 
 func newProcessor(archive *fakeArchive, candles *fakeCandles, publisher *fakePublisher) *Processor {
+	return newProcessorWithDeadLetters(archive, candles, publisher, &fakeDeadLetters{})
+}
+
+func newProcessorWithDeadLetters(archive *fakeArchive, candles *fakeCandles, publisher *fakePublisher, deadLetters *fakeDeadLetters) *Processor {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return New(aggregate.New([]string{"1m"}), archive, candles, publisher, "domain.events", "tenant-1", logger)
+	return New(aggregate.New([]string{"1m"}), archive, candles, publisher, deadLetters, "domain.events", "tenant-1", logger)
 }
 
 func newProcessorIntervals(archive *fakeArchive, candles *fakeCandles, publisher *fakePublisher, intervals []string) *Processor {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return New(aggregate.New(intervals), archive, candles, publisher, "domain.events", "tenant-1", logger)
+	return New(aggregate.New(intervals), archive, candles, publisher, &fakeDeadLetters{}, "domain.events", "tenant-1", logger)
 }
 
-func payload(t *testing.T, tick domain.Tick) []byte {
+func payload(t *testing.T, tick domain.Tick) domain.Message {
 	t.Helper()
 	b, err := json.Marshal(tick)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	return b
+	return domain.Message{Topic: "market.ticks.raw", Value: b}
 }
 
 // ---------------------------------------------------------------------------
@@ -106,11 +131,78 @@ func TestHandleDropsMalformedPayload(t *testing.T) {
 	candles := &fakeCandles{}
 	proc := newProcessor(archive, candles, &fakePublisher{})
 
-	if err := proc.Handle(context.Background(), []byte("{not json")); err != nil {
+	if err := proc.Handle(context.Background(), domain.Message{Topic: "market.ticks.raw", Value: []byte("{not json")}); err != nil {
 		t.Fatalf("malformed payload should not error, got %v", err)
 	}
 	if len(archive.saved) != 0 {
 		t.Fatalf("malformed payload should not be archived")
+	}
+}
+
+func TestHandleDeadLettersMalformedPayload(t *testing.T) {
+	archive := &fakeArchive{}
+	candles := &fakeCandles{}
+	deadLetters := &fakeDeadLetters{}
+	proc := newProcessorWithDeadLetters(archive, candles, &fakePublisher{}, deadLetters)
+
+	raw := []byte("{not json")
+	msg := domain.Message{Topic: "market.ticks.raw", Partition: 2, Offset: 77, Key: "BTCUSDT", Value: raw}
+	if err := proc.Handle(context.Background(), msg); err != nil {
+		t.Fatalf("dead-lettering a malformed payload should not error, got %v", err)
+	}
+	if len(deadLetters.published) != 1 {
+		t.Fatalf("expected 1 dead letter, got %d", len(deadLetters.published))
+	}
+	record := deadLetters.published[0]
+	if record.SourceTopic != msg.Topic || record.Partition != msg.Partition || record.Offset != msg.Offset {
+		t.Fatalf("dead letter lost source coordinates: %+v", record)
+	}
+	if record.Key != msg.Key {
+		t.Fatalf("expected key %s, got %s", msg.Key, record.Key)
+	}
+	if !bytes.Equal(record.Payload, raw) {
+		t.Fatalf("expected original payload to be preserved, got %q", record.Payload)
+	}
+	if record.Error == "" {
+		t.Fatal("expected the parse error on the dead letter")
+	}
+	if record.FailedAtMs == 0 {
+		t.Fatal("expected failed_at_ms to be set")
+	}
+	if len(archive.saved) != 0 || len(candles.saved) != 0 {
+		t.Fatal("malformed payload must not reach the stores")
+	}
+}
+
+func TestHandleReturnsErrorWhenDeadLetterPublishFails(t *testing.T) {
+	archive := &fakeArchive{}
+	deadLetters := &fakeDeadLetters{err: errors.New("kafka down")}
+	proc := newProcessorWithDeadLetters(archive, &fakeCandles{}, &fakePublisher{}, deadLetters)
+
+	err := proc.Handle(context.Background(), domain.Message{Value: []byte("{not json")})
+	if err == nil {
+		t.Fatal("expected an error so the message stays uncommitted when dead-lettering fails")
+	}
+	if !strings.Contains(err.Error(), "publish dead letter") {
+		t.Fatalf("expected the dead-letter failure to be reported, got %v", err)
+	}
+	if len(archive.saved) != 0 {
+		t.Fatal("malformed payload must not be archived")
+	}
+}
+
+func TestHandleDeadLetterKeyFallsBackToCoordinates(t *testing.T) {
+	deadLetters := &fakeDeadLetters{}
+	proc := newProcessorWithDeadLetters(&fakeArchive{}, &fakeCandles{}, &fakePublisher{}, deadLetters)
+
+	if err := proc.Handle(context.Background(), domain.Message{Topic: "market.ticks.raw", Partition: 1, Offset: 9, Value: []byte("nope")}); err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	if len(deadLetters.published) != 1 {
+		t.Fatalf("expected 1 dead letter, got %d", len(deadLetters.published))
+	}
+	if want := "market.ticks.raw:1:9"; deadLetters.keys[0] != want {
+		t.Fatalf("dead-letter key: want %s, got %s", want, deadLetters.keys[0])
 	}
 }
 
@@ -120,7 +212,7 @@ func TestHandleEmptyPayload(t *testing.T) {
 	proc := newProcessor(archive, candles, &fakePublisher{})
 
 	// Empty JSON object — valid but with zero values.
-	if err := proc.Handle(context.Background(), []byte(`{}`)); err != nil {
+	if err := proc.Handle(context.Background(), domain.Message{Value: []byte(`{}`)}); err != nil {
 		t.Fatalf("empty payload should not error, got %v", err)
 	}
 	if len(archive.saved) != 1 {
@@ -462,7 +554,7 @@ func TestHandleMalformedPayloadThenValid(t *testing.T) {
 	proc := newProcessor(archive, candles, &fakePublisher{})
 
 	// Malformed.
-	_ = proc.Handle(context.Background(), []byte("{bad"))
+	_ = proc.Handle(context.Background(), domain.Message{Value: []byte("{bad")})
 	// Valid.
 	if err := proc.Handle(context.Background(), payload(t, domain.Tick{Symbol: "BTCUSDT", Price: 100, Volume: 1, TsMillis: 0})); err != nil {
 		t.Fatalf("handle after malformed: %v", err)

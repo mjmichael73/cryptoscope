@@ -27,3 +27,11 @@ type CandleStore interface {
 type EventPublisher interface {
 	Publish(ctx context.Context, key string, value any) error
 }
+
+// DeadLetterPublisher emits a copy of input that could not be processed. It is
+// separate from EventPublisher so the malformed-traffic topic is configured
+// independently; a publish failure must reach the caller so the source record
+// is retried rather than lost.
+type DeadLetterPublisher interface {
+	Publish(ctx context.Context, key string, value any) error
+}

@@ -119,6 +119,7 @@ services:
       CRYPTOSCOPE_ENV: production
       KAFKA_BROKERS: ${KAFKA_BROKERS:?Set KAFKA_BROKERS to the SASL_SSL endpoints in .env}
       KAFKA_TOPIC_TICKS: ${KAFKA_TOPIC_TICKS:-market.ticks.raw}
+      KAFKA_TOPIC_TICKS_DLQ: ${KAFKA_TOPIC_TICKS_DLQ:-market.ticks.dlq}
       KAFKA_CONSUMER_GROUP: ${KAFKA_CONSUMER_GROUP:-cryptoscope}
       <<: [*kafka-sasl, *otel]
       MONGO_URI_FILE: /run/secrets/mongo_uri

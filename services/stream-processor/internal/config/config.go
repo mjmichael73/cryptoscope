@@ -7,10 +7,11 @@ import shared "github.com/mojimich2015/cryptoscope/libs/go/config"
 type Config struct {
 	LogLevel string
 
-	KafkaBrokers  []string
-	TicksTopic    string
-	ConsumerGroup string
-	EventsTopic   string
+	KafkaBrokers    []string
+	TicksTopic      string
+	DeadLetterTopic string
+	ConsumerGroup   string
+	EventsTopic     string
 
 	MongoURI string
 	MongoDB  string
@@ -33,10 +34,11 @@ func Load() Config {
 	return Config{
 		LogLevel: shared.Getenv("LOG_LEVEL", "info"),
 
-		KafkaBrokers:  shared.GetenvList("KAFKA_BROKERS", []string{"localhost:9092"}),
-		TicksTopic:    shared.Getenv("KAFKA_TOPIC_TICKS", "market.ticks.raw"),
-		ConsumerGroup: shared.Getenv("KAFKA_CONSUMER_GROUP", "cryptoscope") + "-processor",
-		EventsTopic:   shared.Getenv("KAFKA_TOPIC_EVENTS", "domain.events"),
+		KafkaBrokers:    shared.GetenvList("KAFKA_BROKERS", []string{"localhost:9092"}),
+		TicksTopic:      shared.Getenv("KAFKA_TOPIC_TICKS", "market.ticks.raw"),
+		DeadLetterTopic: shared.Getenv("KAFKA_TOPIC_TICKS_DLQ", "market.ticks.dlq"),
+		ConsumerGroup:   shared.Getenv("KAFKA_CONSUMER_GROUP", "cryptoscope") + "-processor",
+		EventsTopic:     shared.Getenv("KAFKA_TOPIC_EVENTS", "domain.events"),
 
 		MongoURI: shared.GetenvSecret("MONGO_URI", "mongodb://localhost:27017"),
 		MongoDB:  shared.Getenv("MONGO_DB", "cryptoscope"),

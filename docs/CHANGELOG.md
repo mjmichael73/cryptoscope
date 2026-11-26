@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - No application code was changed and test suites were not run as part of this review.
 
 ### Added
+- Stream-processor dead-letter handling: unparseable tick payloads are published to `KAFKA_TOPIC_TICKS_DLQ` (`market.ticks.dlq` by default) with their source topic, partition, offset, key, parse error, and original bytes, and the source offset is committed only after that copy is durable
 - Keycloak OIDC login with PKCE, a local demo account, authenticated frontend routes, and token refresh
 - Tenant-scoped watchlist list/read/update/delete and alert-rule deletion endpoints, plus a demo tenant migration
 - Alert-trigger history clearing and deleted-rule handling in the alert service

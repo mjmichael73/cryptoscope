@@ -211,9 +211,12 @@ func transportDialer(transport *kafka.Transport) *kafka.Dialer {
 
 // Message pairs the raw payload with the metadata a handler may need.
 type Message struct {
-	Key   string
-	Value []byte
-	raw   kafka.Message
+	Topic     string
+	Partition int
+	Offset    int64
+	Key       string
+	Value     []byte
+	raw       kafka.Message
 }
 
 // Fetch reads the next message without committing its offset. The caller
@@ -224,7 +227,14 @@ func (c *Consumer) Fetch(ctx context.Context) (Message, error) {
 	if err != nil {
 		return Message{}, err
 	}
-	return Message{Key: string(m.Key), Value: m.Value, raw: m}, nil
+	return Message{
+		Topic:     m.Topic,
+		Partition: m.Partition,
+		Offset:    m.Offset,
+		Key:       string(m.Key),
+		Value:     m.Value,
+		raw:       m,
+	}, nil
 }
 
 // Commit marks a message as handled.

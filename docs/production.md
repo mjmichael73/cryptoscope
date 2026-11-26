@@ -58,6 +58,6 @@ Ingestion claims its dedupe key before Kafka publish and confirms it only after 
 
 - SLOs, error budgets, paging thresholds, and ownership.
 - Backups and restore tests for every stateful dependency.
-- Kafka lag, ingestion freshness, failed source polls, dropped malformed messages, and SSE connection observability.
+- Kafka lag, ingestion freshness, failed source polls, dead-letter volume on `market.ticks.dlq`, and SSE connection observability. Set retention on the dead-letter topic long enough to investigate and replay failures; the processor only commits a malformed message after the copy is durable, so a broker outage stalls that partition rather than losing data.
 - Runbooks for key rotation, credential rotation, database recovery, broker outage, replay, and capacity incidents.
 - Load and fault-injection baselines.

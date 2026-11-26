@@ -18,6 +18,7 @@ import (
 	"github.com/mojimich2015/cryptoscope/libs/go/tracing"
 	"github.com/mojimich2015/cryptoscope/services/stream-processor/internal/aggregate"
 	"github.com/mojimich2015/cryptoscope/services/stream-processor/internal/config"
+	"github.com/mojimich2015/cryptoscope/services/stream-processor/internal/domain"
 	"github.com/mojimich2015/cryptoscope/services/stream-processor/internal/etl"
 	"github.com/mojimich2015/cryptoscope/services/stream-processor/internal/store"
 )
@@ -78,13 +79,17 @@ func main() {
 	producer := kafka.NewProducerWithTransport(cfg.KafkaBrokers, cfg.EventsTopic, kafkaTransport)
 	defer producer.Close()
 
-	proc := etl.New(aggregator, archive, candles, producer, cfg.EventsTopic, cfg.TenantID, logger)
+	deadLetters := kafka.NewProducerWithTransport(cfg.KafkaBrokers, cfg.DeadLetterTopic, kafkaTransport)
+	defer deadLetters.Close()
+
+	proc := etl.New(aggregator, archive, candles, producer, deadLetters, cfg.EventsTopic, cfg.TenantID, logger)
 
 	consumer := kafka.NewConsumerWithTransport(cfg.KafkaBrokers, cfg.TicksTopic, cfg.ConsumerGroup, kafkaTransport)
 	defer consumer.Close()
 
 	logger.Info("stream processor starting",
 		"topic", cfg.TicksTopic,
+		"dead_letter_topic", cfg.DeadLetterTopic,
 		"group", cfg.ConsumerGroup,
 		"intervals", cfg.Intervals,
 	)
@@ -108,7 +113,14 @@ func run(ctx context.Context, consumer *kafka.Consumer, proc *etl.Processor, log
 		if err != nil {
 			return err
 		}
-		if err := proc.Handle(ctx, msg.Value); err != nil {
+		message := domain.Message{
+			Topic:     msg.Topic,
+			Partition: msg.Partition,
+			Offset:    msg.Offset,
+			Key:       msg.Key,
+			Value:     msg.Value,
+		}
+		if err := proc.Handle(ctx, message); err != nil {
 			// Do not commit the offset so the message is retried on redelivery.
 			logger.Error("handling tick failed, will retry", "error", err)
 			continue

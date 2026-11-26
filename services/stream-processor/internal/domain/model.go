@@ -1,6 +1,29 @@
 // Package domain holds the value types the stream processor works with.
 package domain
 
+// Message is one raw record read from Kafka. It carries the original bytes and
+// the metadata needed to locate and replay the source record.
+type Message struct {
+	Topic     string
+	Partition int
+	Offset    int64
+	Key       string
+	Value     []byte
+}
+
+// DeadLetter is the record published when a consumed message cannot be
+// processed. The payload keeps the original bytes encoded as base64 in JSON so
+// the message can be inspected and replayed from the dead-letter topic.
+type DeadLetter struct {
+	SourceTopic string `json:"source_topic"`
+	Partition   int    `json:"partition"`
+	Offset      int64  `json:"offset"`
+	Key         string `json:"key"`
+	Error       string `json:"error"`
+	Payload     []byte `json:"payload"`
+	FailedAtMs  int64  `json:"failed_at_ms"`
+}
+
 // Tick mirrors the message produced by the ingest service. The processor only
 // reads ticks, so this is a lean copy of the fields it needs.
 type Tick struct {

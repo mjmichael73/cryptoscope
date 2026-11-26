@@ -29,6 +29,8 @@ spec:
               value: "kafka:9092"
             - name: KAFKA_TOPIC_TICKS
               value: "market.ticks.raw"
+            - name: KAFKA_TOPIC_TICKS_DLQ
+              value: "market.ticks.dlq"
             - name: KAFKA_TOPIC_EVENTS
               value: "domain.events"
             - name: KAFKA_CONSUMER_GROUP

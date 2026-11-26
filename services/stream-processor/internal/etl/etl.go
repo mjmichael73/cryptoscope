@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/mojimich2015/cryptoscope/services/stream-processor/internal/aggregate"
 	"github.com/mojimich2015/cryptoscope/services/stream-processor/internal/domain"
@@ -28,6 +29,7 @@ type Processor struct {
 	archive     store.RawArchive
 	candles     store.CandleStore
 	publisher   store.EventPublisher
+	deadLetters store.DeadLetterPublisher
 	eventsTopic string
 	tenantID    string
 	logger      *slog.Logger
@@ -36,25 +38,28 @@ type Processor struct {
 // New builds a Processor. The tenant id is passed in because, in this
 // single-tenant ingestion path, every tick belongs to the platform tenant;
 // per-tenant routing lives at the gateway.
-func New(agg *aggregate.Aggregator, archive store.RawArchive, candles store.CandleStore, publisher store.EventPublisher, eventsTopic string, tenantID string, logger *slog.Logger) *Processor {
+func New(agg *aggregate.Aggregator, archive store.RawArchive, candles store.CandleStore, publisher store.EventPublisher, deadLetters store.DeadLetterPublisher, eventsTopic string, tenantID string, logger *slog.Logger) *Processor {
 	return &Processor{
 		aggregator:  agg,
 		archive:     archive,
 		candles:     candles,
 		publisher:   publisher,
+		deadLetters: deadLetters,
 		eventsTopic: eventsTopic,
 		tenantID:    tenantID,
 		logger:      logger,
 	}
 }
 
-// Handle processes a single raw Kafka payload. It returns an error when the
-// work is not durable so the caller can avoid committing the offset.
-func (p *Processor) Handle(ctx context.Context, payload []byte) error {
+// Handle processes a single raw Kafka message. It returns an error when the
+// work is not durable so the caller can avoid committing the offset. A payload
+// that is not valid JSON cannot be retried into success, so a copy is written to
+// the dead-letter topic instead; if that copy cannot be written the error is
+// returned and the message stays uncommitted for redelivery.
+func (p *Processor) Handle(ctx context.Context, msg domain.Message) error {
 	var tick domain.Tick
-	if err := json.Unmarshal(payload, &tick); err != nil {
-		p.logger.Warn("dropping malformed tick", slog.String("error", err.Error()))
-		return nil
+	if err := json.Unmarshal(msg.Value, &tick); err != nil {
+		return p.deadLetter(ctx, msg, err)
 	}
 
 	if err := p.archive.SaveTick(ctx, p.tenantID, tick); err != nil {
@@ -71,6 +76,34 @@ func (p *Processor) Handle(ctx context.Context, payload []byte) error {
 	}
 
 	return p.publishEvents(ctx, closed)
+}
+
+// deadLetter publishes a copy of msg with the parse error and its source
+// coordinates. A failed publish is returned so the caller retries the record.
+func (p *Processor) deadLetter(ctx context.Context, msg domain.Message, cause error) error {
+	record := domain.DeadLetter{
+		SourceTopic: msg.Topic,
+		Partition:   msg.Partition,
+		Offset:      msg.Offset,
+		Key:         msg.Key,
+		Error:       cause.Error(),
+		Payload:     msg.Value,
+		FailedAtMs:  time.Now().UnixMilli(),
+	}
+	key := msg.Key
+	if key == "" {
+		key = fmt.Sprintf("%s:%d:%d", msg.Topic, msg.Partition, msg.Offset)
+	}
+	if err := p.deadLetters.Publish(ctx, key, record); err != nil {
+		return fmt.Errorf("publish dead letter for %s[%d]@%d: %w", msg.Topic, msg.Partition, msg.Offset, err)
+	}
+	p.logger.Warn("dead-lettered malformed tick",
+		slog.String("topic", msg.Topic),
+		slog.Int("partition", msg.Partition),
+		slog.Int64("offset", msg.Offset),
+		slog.String("error", cause.Error()),
+	)
+	return nil
 }
 
 // Flush persists any open candles. Call it on shutdown.
