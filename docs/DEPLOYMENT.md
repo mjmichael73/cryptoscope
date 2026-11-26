@@ -53,7 +53,7 @@ Kustomize assets are under `deploy/k8s/base` with `staging` and `production` ove
 
 - Set `CRYPTOSCOPE_ENV=production` and `DEV_MODE=false` where supported.
 - Configure Keycloak JWKS URL, issuer, and audience on the gateway.
-- Set explicit HTTPS `CORS_ALLOWED_ORIGINS` on the gateway. Current CORS code omits the frontend's `Idempotency-Key` request header; see the roadmap before using a separate browser origin.
+- Set explicit HTTPS `CORS_ALLOWED_ORIGINS` on the gateway. The CORS allow headers include `Idempotency-Key`, so browser writes from those origins pass preflight.
 - Provide Kafka SASL_SSL credentials and CA trust as mounted files for Kafka clients.
 - Provide PostgreSQL, MongoDB, ClickHouse, and Redis endpoints and credentials. Components use `_FILE` settings selectively; inspect `docs/production.md` and each service config because not every secret is uniformly file-backed.
 - Configure durable storage, retention, backups, restore procedures, alerting, and restricted network access for internal service ports.

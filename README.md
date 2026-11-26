@@ -59,7 +59,7 @@ The Makefile and [development guide](docs/guides/development.md) are the authori
 
 ## Known review findings
 
-The current review found cross-tenant authorization gaps in alert-service routes, an ingestion dedupe ordering issue that can drop ticks after Kafka publish failures, broken production SSE scoping/authentication, a production CORS allowlist that omits `Idempotency-Key`, and an export route that ignores CSV requests. Details and priorities are tracked in [the roadmap](docs/roadmap.md). These issues have been documented, not fixed, in this documentation-only change.
+The current review found broken production SSE scoping/authentication and an export route that ignores CSV requests. Earlier findings are tracked in [the roadmap](docs/roadmap.md): alert-service tenant scope is now enforced with cross-tenant route tests, the gateway CORS preflight allows `Idempotency-Key` with a preflight test, and ingestion dedupe ordering remains open.
 
 ## Repository layout
 

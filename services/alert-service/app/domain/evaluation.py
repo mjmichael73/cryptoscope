@@ -10,10 +10,10 @@ untriggered until enough closes exist (documented warm-up after a restart).
 
 from __future__ import annotations
 
+from cryptoscope_shared.indicators import rsi
+
 # A close observation: (candle open time in ms, close price).
 Close = tuple[int, float]
-
-from cryptoscope_shared.indicators import rsi
 
 RSI_PERIOD = 14
 

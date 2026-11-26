@@ -6,16 +6,15 @@ This is a code-informed inventory, not a certification or complete security audi
 
 - Outside development mode, the gateway validates RS256 JWT signatures using Keycloak JWKS and checks issuer, audience, expiry, and a required `tenant_id` claim.
 - The gateway derives tenant identity from verified JWT claims and forwards tenant headers to downstream services.
-- The gateway has Redis-backed rate limiting, configured security headers, and explicit origin matching when CORS origins are configured.
+- Alert-service routes derive their scope from the gateway-forwarded `X-Tenant-Id` instead of a caller-supplied filter, reject requests without a usable identity with `401`, apply a tenant predicate to every read, update, and delete, and report another tenant's records as `404`.
+- The gateway has Redis-backed rate limiting, configured security headers, and explicit origin matching when CORS origins are configured. Its CORS allow headers include `Idempotency-Key`, so browser writes from an allowed origin pass preflight.
 - Production configuration has validation for gateway dev bypass, Redis password/TLS, HTTPS CORS origins, and Kafka transport settings in relevant services.
 - Compose and Swarm configuration supports secret files/Swarm secrets for selected credentials.
 
 ## High-priority gaps
 
-1. **Alert tenant isolation is incomplete.** Alert-service list filters accept a caller-provided tenant ID; rule detail, trigger acknowledgment, and trigger deletion omit tenant predicates. A valid gateway token does not correct these route-level gaps. Do not expose these endpoints as a multi-tenant production API until fixed.
-2. **SSE is not usable with the frontend's production auth flow.** Browser `EventSource` does not send the stored Bearer token. The handler also queries an empty tenant and a hardcoded symbol, rather than the authenticated tenant and selected series.
-3. **Cross-origin write preflight omits `Idempotency-Key`.** This is the header sent by the frontend for writes, but it is absent from gateway's CORS allow-header list.
-4. **Internal services must not be publicly reachable.** Tenant headers are trusted by downstream APIs. Network policy and authentication should prevent untrusted direct access.
+1. **SSE is not usable with the frontend's production auth flow.** Browser `EventSource` does not send the stored Bearer token. The handler also queries an empty tenant and a hardcoded symbol, rather than the authenticated tenant and selected series.
+2. **Internal services must not be publicly reachable.** Tenant headers are trusted by downstream APIs. Alert-service authorization only holds if the trusted header comes from the gateway, so network policy and authentication must prevent untrusted direct access to the service port.
 
 See [roadmap](roadmap.md) for issue details and fixes to track.
 

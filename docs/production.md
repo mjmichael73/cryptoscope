@@ -40,7 +40,7 @@ Exact production validation differs by service. Set `CRYPTOSCOPE_ENV=production`
 
 Configure `DEV_MODE=false`, `KEYCLOAK_JWKS_URL`, `KEYCLOAK_ISSUER`, `KEYCLOAK_AUDIENCE`, and explicit HTTPS `CORS_ALLOWED_ORIGINS`. Production gateway validation rejects dev bypass and malformed/missing CORS origins. JWT tenant identity is forwarded as headers to internal services. Restrict those services so external callers cannot forge tenant headers by calling them directly.
 
-**Known blockers:** alert-service does not consistently enforce tenant identity on list/detail/ack/delete routes; SSE cannot attach the frontend's Bearer token and currently polls an empty tenant plus a hardcoded symbol; and cross-origin browser writes need `Idempotency-Key` in CORS allow headers. Resolve these before exposing the multi-tenant API. See [roadmap](roadmap.md) and [security](SECURITY.md).
+**Known blockers:** SSE cannot attach the frontend's Bearer token and currently polls an empty tenant plus a hardcoded symbol. Resolve this before exposing the multi-tenant API. See [roadmap](roadmap.md) and [security](SECURITY.md). Alert-service routes now scope every read and mutation to the tenant the gateway forwards, so that header is an authorization input: keep the service port off any network where callers can reach it directly.
 
 ## Scaling and data integrity
 

@@ -12,8 +12,9 @@
 - Confirm `api-gateway` is healthy with `curl http://localhost:8080/healthz`.
 - In local Compose, inspect the frontend nginx proxy and gateway service logs.
 - Local Compose enables development authentication behavior. A direct API call can send `X-Tenant-Id`; the frontend demo proxy uses the seeded demo UUID.
+- Alert-rule and trigger endpoints return `401` for the gateway's `demo-tenant` fallback because tenant IDs are UUIDs; send the seeded demo UUID instead.
 - If testing OIDC, check Keycloak at `http://localhost:8081`, configured frontend issuer/client values, and the demo password.
-- For a browser client on a separate origin, production CORS currently omits `Idempotency-Key`; write requests will fail preflight.
+- For a browser client on a separate origin, confirm the origin is listed in the gateway's `CORS_ALLOWED_ORIGINS`. The CORS allow headers include `Idempotency-Key`, so preflight should succeed for allowed origins.
 
 ## No candles appear
 
@@ -29,7 +30,7 @@
 - Confirm processor publishes candle events and alert-service consumes the same Kafka topic.
 - Percentage-change comparisons depend on process-local rolling price history; a restart causes a warm-up period.
 - Inspect PostgreSQL connectivity and alert-service logs. Notifications are disabled until a supported channel is configured.
-- Do not use alert tenant filters as an access control boundary; several alert routes currently lack tenant scoping.
+- Alert routes scope records to the gateway-forwarded tenant and ignore a caller-supplied `tenant_id`; a rule or trigger that belongs to another tenant appears as `404`.
 
 ## OIDC/JWT failures
 

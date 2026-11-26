@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Frontend API requests attach bearer tokens and idempotency keys to create requests
 
 ### Fixed
+- Gateway CORS preflight now allows the frontend's `Idempotency-Key` request header, so cross-origin browser writes from an allowed origin are no longer blocked, with a preflight test using the exact frontend headers
+- Alert-service list, rule detail, trigger acknowledgment, and trigger clearing now scope every query and delete to the tenant the gateway forwards; a caller-supplied `tenant_id` filter is no longer accepted, requests without a usable tenant identity are rejected with `401`, and another tenant's record returns `404`, with cross-tenant route tests
 - Reuse an `Idempotency-Key` across a token-refresh retry so an authenticated create retry cannot duplicate a resource
 
 ### Previous unreleased changes

@@ -4,4 +4,4 @@ Go HTTP edge for client REST and SSE. It validates Keycloak JWTs outside dev mod
 
 Local HTTP defaults to port 8080. Configuration is in `internal/config/config.go`; route wiring is in `internal/gateway/gateway.go`. The gateway's `/healthz` is a process check, not a full dependency readiness check.
 
-Known issues affecting browser writes, candle export, and SSE are documented in [the API reference](../../docs/API.md) and [roadmap](../../docs/roadmap.md). Run `make test-gateway` when validation is requested.
+Known issues affecting candle export and SSE are documented in [the API reference](../../docs/API.md) and [roadmap](../../docs/roadmap.md). Run `make test-gateway` when validation is requested.

@@ -100,6 +100,48 @@ func TestCORSOptionsRequest(t *testing.T) {
 	}
 }
 
+func TestCORSPreflightAllowsFrontendWriteHeaders(t *testing.T) {
+	// Mirrors the headers frontend/src/api/client.ts attaches to non-GET requests.
+	handler := CORSAllowedOrigins([]string{"https://app.example.com"})(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			t.Error("preflight request must not reach the downstream handler")
+			w.WriteHeader(http.StatusOK)
+		}),
+	)
+
+	req := httptest.NewRequest(http.MethodOptions, "/v1/alert-rules", nil)
+	req.Header.Set("Origin", "https://app.example.com")
+	req.Header.Set("Access-Control-Request-Method", "POST")
+	req.Header.Set("Access-Control-Request-Headers", "content-type,authorization,idempotency-key")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 for preflight, got %d", w.Code)
+	}
+	if got := w.Header().Get("Access-Control-Allow-Origin"); got != "https://app.example.com" {
+		t.Errorf("expected Access-Control-Allow-Origin https://app.example.com, got %q", got)
+	}
+
+	allowed := make(map[string]bool)
+	for _, header := range strings.Split(w.Header().Get("Access-Control-Allow-Headers"), ",") {
+		allowed[strings.ToLower(strings.TrimSpace(header))] = true
+	}
+	for _, header := range []string{"content-type", "authorization", "idempotency-key"} {
+		if !allowed[header] {
+			t.Errorf("expected Access-Control-Allow-Headers %q to include %q", w.Header().Get("Access-Control-Allow-Headers"), header)
+		}
+	}
+
+	allowedMethods := make(map[string]bool)
+	for _, method := range strings.Split(w.Header().Get("Access-Control-Allow-Methods"), ",") {
+		allowedMethods[strings.ToUpper(strings.TrimSpace(method))] = true
+	}
+	if !allowedMethods[http.MethodPost] {
+		t.Errorf("expected Access-Control-Allow-Methods %q to include POST", w.Header().Get("Access-Control-Allow-Methods"))
+	}
+}
+
 func TestCORSNoOriginsPassthrough(t *testing.T) {
 	handler := CORSAllowedOrigins(nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

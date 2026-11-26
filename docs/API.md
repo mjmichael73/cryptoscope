@@ -6,9 +6,9 @@ Client routes are exposed by `api-gateway` at `http://localhost:8080`. In Docker
 
 When `DEV_MODE=false`, `/v1/*` routes require `Authorization: Bearer <Keycloak access token>`. The gateway validates RS256 signature, issuer, audience, expiration, and required `tenant_id` claim, then forwards tenant headers. When `DEV_MODE=true`, JWT checks are bypassed; local requests can provide `X-Tenant-Id` and otherwise use the gateway's `demo-tenant` fallback. The frontend local demo proxy uses the demo tenant UUID.
 
-Do not use development identity behavior in a shared deployment. Alert-service routes currently have tenant authorization gaps described in [the roadmap](roadmap.md).
+Do not use development identity behavior in a shared deployment. Alert-service routes require the gateway-forwarded tenant identity; direct calls must provide a UUID `X-Tenant-Id`, and the gateway's non-UUID `demo-tenant` fallback is rejected with `401`.
 
-Create operations on watchlists and alert rules require `Idempotency-Key` at command-service. The frontend generates this header for non-GET requests. The production CORS middleware currently does not allow this header, so cross-origin browser writes fail preflight; same-origin frontend proxy requests are not subject to that restriction.
+Create operations on watchlists and alert rules require `Idempotency-Key` at command-service. The frontend generates this header for non-GET requests, and the gateway lists `Idempotency-Key` in `Access-Control-Allow-Headers` so cross-origin browser writes pass preflight when the origin is in `CORS_ALLOWED_ORIGINS`.
 
 ## Gateway health
 
@@ -62,17 +62,17 @@ These paths are proxied to alert-service:
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /v1/alert-rules` | List rules; current implementation accepts optional `tenant_id` query filter |
-| `GET /v1/alert-rules/{rule_id}` | Fetch a rule by ID |
-| `GET /v1/triggers` | List triggers; accepts optional `tenant_id` and `limit` (default 50) |
-| `POST /v1/triggers/{trigger_id}/ack` | Mark a trigger acknowledged |
-| `DELETE /v1/triggers?acknowledged_only=true` | Delete all triggers or acknowledged triggers only |
+| `GET /v1/alert-rules` | List the caller's rules |
+| `GET /v1/alert-rules/{rule_id}` | Fetch one of the caller's rules; another tenant's rule is `404` |
+| `GET /v1/triggers` | List the caller's triggers; accepts `limit` (default 50) |
+| `POST /v1/triggers/{trigger_id}/ack` | Acknowledge one of the caller's triggers; another tenant's trigger is `404` |
+| `DELETE /v1/triggers?acknowledged_only=true` | Delete the caller's triggers, or acknowledged ones only |
 
-**Security note:** the current alert-service list/detail/mutation routes do not consistently enforce the authenticated tenant. Do not treat optional `tenant_id` as authorization. See the P1 roadmap issue and do not expose these paths in a multi-tenant deployment until fixed.
+Scope comes from the identity the gateway forwards, never from a request parameter; a `tenant_id` query parameter is ignored. Alert-service routes return `401` when the forwarded tenant identity is missing or not a UUID.
 
 ## Errors and rate limits
 
-The gateway uses JSON `error` responses for its own validation and backend failures; FastAPI validation errors may use `detail`. Common statuses include `400` for gateway input checks, `401` for missing/invalid JWT, `404` for tenant-owned records not found in command-service, `409` for conflicts, `422` for FastAPI validation, `429` for rate limits, and `500` for backend failures. Exact mappings vary by route; consult the route implementation for edge cases.
+The gateway uses JSON `error` responses for its own validation and backend failures; FastAPI validation errors may use `detail`. Common statuses include `400` for gateway input checks, `401` for missing/invalid JWT, `404` for tenant-owned records not found in command-service or alert-service, `409` for conflicts, `422` for FastAPI validation, `429` for rate limits, and `500` for backend failures. Exact mappings vary by route; consult the route implementation for edge cases.
 
 The gateway applies a Redis-backed token bucket to `/v1/*`. Defaults are 120 requests per minute and burst 40. The limiter currently fails open if Redis errors or no limiter is supplied; production availability depends on Redis configuration.
 

@@ -7,46 +7,69 @@ from typing import Any, Self
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import Delete
+from sqlalchemy.sql.elements import (
+    BinaryExpression,
+    BindParameter,
+    BooleanClauseList,
+    False_,
+    Null,
+    True_,
+)
 
 from app.api.routes import router
+from app.infra.db import AlertRuleModel, AlertTriggerModel
+
+TENANT_A = "11111111-1111-1111-1111-111111111111"
+TENANT_B = "22222222-2222-2222-2222-222222222222"
 
 
-@pytest.fixture
-def app() -> FastAPI:
-    application = FastAPI()
-    application.include_router(router)
-    application.state.session_factory = FakeSessionFactory()
-    return application
+# ---------------------------------------------------------------------------
+# Fakes
+#
+# These evaluate the WHERE clause and DELETE target of the statement the route
+# builds, so a route that forgets a tenant predicate really does leak another
+# tenant's rows in these tests.
+# ---------------------------------------------------------------------------
 
 
-@pytest.fixture
-async def client(app: FastAPI) -> AsyncClient:
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        yield ac
+def _operand_value(operand: Any) -> Any:
+    if isinstance(operand, BindParameter):
+        return operand.value
+    if isinstance(operand, True_):
+        return True
+    if isinstance(operand, False_):
+        return False
+    if isinstance(operand, Null):
+        return None
+    return operand
 
 
-class FakeSessionFactory:
-    def __init__(self, rules: list[Any] | None = None, triggers: list[Any] | None = None) -> None:
-        self._rules = rules or []
-        self._triggers = triggers or []
+def _criteria(clause: Any) -> dict[str, Any]:
+    found: dict[str, Any] = {}
+    if clause is None:
+        return found
+    if isinstance(clause, BooleanClauseList):
+        for part in clause.clauses:
+            found.update(_criteria(part))
+        return found
+    if isinstance(clause, BinaryExpression):
+        name = getattr(clause.left, "name", None)
+        if isinstance(name, str):
+            found[name] = _operand_value(clause.right)
+    return found
 
-    def __call__(self) -> FakeSession:
-        return FakeSession(rules=self._rules, triggers=self._triggers)
 
-    async def __aenter__(self) -> FakeSession:
-        return self.__call__()
-
-    async def __aexit__(self, *args: object) -> None:
-        pass
+def _matches(row: Any, criteria: dict[str, Any]) -> bool:
+    return all(getattr(row, key, None) == value for key, value in criteria.items())
 
 
 class FakeResult:
-    def __init__(self, rows: list[Any]) -> None:
+    def __init__(self, rows: list[Any], rowcount: int | None = None) -> None:
         self._rows = rows
-        self.rowcount: int = len(rows)
+        self.rowcount = len(rows) if rowcount is None else rowcount
 
-    def scalars(self) -> FakeResult:
+    def scalars(self) -> Self:
         return self
 
     def all(self) -> list[Any]:
@@ -60,12 +83,21 @@ class FakeSession:
     def __init__(self, rules: list[Any], triggers: list[Any]) -> None:
         self._rules = rules
         self._triggers = triggers
-        self._added: list[Any] = []
 
     async def execute(self, query: Any) -> FakeResult:
-        if "alert_triggers" in str(query):
-            return FakeResult(self._triggers)
-        return FakeResult(self._rules)
+        if isinstance(query, Delete):
+            criteria = _criteria(query.whereclause)
+            if query.table.name == AlertTriggerModel.__tablename__:
+                rows = self._triggers
+                matched = [row for row in rows if _matches(row, criteria)]
+                rows[:] = [row for row in rows if not _matches(row, criteria)]
+                return FakeResult(matched, rowcount=len(matched))
+            raise AssertionError(f"unexpected delete target: {query.table.name}")
+
+        entity = query.column_descriptions[0]["entity"]
+        rows = self._rules if entity is AlertRuleModel else self._triggers
+        criteria = _criteria(query.whereclause)
+        return FakeResult([row for row in rows if _matches(row, criteria)])
 
     async def commit(self) -> None:
         pass
@@ -80,14 +112,146 @@ class FakeSession:
         pass
 
     def add(self, obj: Any) -> None:
-        self._added.append(obj)
+        pass
+
+
+class FakeSessionFactory:
+    def __init__(
+        self,
+        rules: list[Any] | None = None,
+        triggers: list[Any] | None = None,
+    ) -> None:
+        self.rules = rules if rules is not None else []
+        self.triggers = triggers if triggers is not None else []
+
+    def __call__(self) -> FakeSession:
+        return FakeSession(rules=self.rules, triggers=self.triggers)
+
+
+# ---------------------------------------------------------------------------
+# Fixtures
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def app() -> FastAPI:
+    application = FastAPI()
+    application.include_router(router)
+    application.state.session_factory = FakeSessionFactory()
+    return application
+
+
+@pytest.fixture
+async def client(app: FastAPI) -> AsyncClient:
+    transport = ASGITransport(app=app)
+    async with AsyncClient(
+        transport=transport,
+        base_url="http://test",
+        headers={"X-Tenant-Id": TENANT_A},
+    ) as ac:
+        yield ac
+
+
+@pytest.fixture
+def store(app: FastAPI) -> Any:
+    """Seed the fake tables and return the factory holding them."""
+
+    def seed(
+        rules: list[Any] | None = None, triggers: list[Any] | None = None
+    ) -> FakeSessionFactory:
+        factory = FakeSessionFactory(rules=list(rules or []), triggers=list(triggers or []))
+        app.state.session_factory = factory
+        return factory
+
+    return seed
+
+
+def _rule(**overrides: Any) -> SimpleNamespace:
+    defaults: dict[str, Any] = {
+        "id": "rule-1",
+        "tenant_id": TENANT_A,
+        "symbol": "BTCUSDT",
+        "comparator": "above",
+        "threshold": 50000.0,
+        "status": "active",
+        "created_at": datetime.now(UTC),
+        "updated_at": datetime.now(UTC),
+        "interval": "1m",
+        "window_seconds": None,
+        "cooldown_seconds": 300,
+    }
+    defaults.update(overrides)
+    return SimpleNamespace(**defaults)
+
+
+def _trigger(**overrides: Any) -> SimpleNamespace:
+    defaults: dict[str, Any] = {
+        "id": "trg-1",
+        "tenant_id": TENANT_A,
+        "rule_id": "rule-1",
+        "symbol": "BTCUSDT",
+        "comparator": "above",
+        "threshold": 50000.0,
+        "current_value": 51000.0,
+        "triggered_at": datetime.now(UTC),
+        "acknowledged": False,
+        "interval": "1m",
+        "window_seconds": None,
+    }
+    defaults.update(overrides)
+    return SimpleNamespace(**defaults)
+
+
+async def _client(app: FastAPI, headers: dict[str, str] | None = None) -> AsyncClient:
+    return AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=headers or {}
+    )
+
+
+# ---------------------------------------------------------------------------
+# Health and tenant identity
+# ---------------------------------------------------------------------------
 
 
 async def test_healthz(client: AsyncClient) -> None:
     resp = await client.get("/healthz")
     assert resp.status_code == 200
-    data = resp.json()
-    assert data["status"] == "ok"
+    assert resp.json()["status"] == "ok"
+
+
+async def test_healthz_does_not_require_tenant(app: FastAPI) -> None:
+    async with await _client(app) as ac:
+        resp = await ac.get("/healthz")
+    assert resp.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/v1/alert-rules"),
+        ("GET", "/v1/alert-rules/rule-1"),
+        ("GET", "/v1/triggers"),
+        ("POST", "/v1/triggers/trg-1/ack"),
+        ("DELETE", "/v1/triggers"),
+    ],
+)
+async def test_routes_reject_missing_tenant(
+    app: FastAPI, method: str, path: str
+) -> None:
+    async with await _client(app) as ac:
+        resp = await ac.request(method, path)
+    assert resp.status_code == 401
+
+
+async def test_routes_reject_unusable_tenant(app: FastAPI) -> None:
+    async with await _client(app, {"X-Tenant-Id": "demo-tenant"}) as ac:
+        resp = await ac.get("/v1/alert-rules")
+    assert resp.status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# Alert rules
+# ---------------------------------------------------------------------------
 
 
 async def test_list_alert_rules_empty(client: AsyncClient) -> None:
@@ -96,9 +260,43 @@ async def test_list_alert_rules_empty(client: AsyncClient) -> None:
     assert resp.json() == []
 
 
+async def test_list_alert_rules_returns_only_own_tenant(store: Any, client: AsyncClient) -> None:
+    store(rules=[_rule(id="rule-a"), _rule(id="rule-b", tenant_id=TENANT_B)])
+    resp = await client.get("/v1/alert-rules")
+    assert resp.status_code == 200
+    assert [rule["id"] for rule in resp.json()] == ["rule-a"]
+
+
+async def test_list_alert_rules_ignores_tenant_filter_param(
+    store: Any, client: AsyncClient
+) -> None:
+    store(rules=[_rule(id="rule-a"), _rule(id="rule-b", tenant_id=TENANT_B)])
+    resp = await client.get(f"/v1/alert-rules?tenant_id={TENANT_B}")
+    assert resp.status_code == 200
+    assert [rule["id"] for rule in resp.json()] == ["rule-a"]
+
+
+async def test_get_own_alert_rule(store: Any, client: AsyncClient) -> None:
+    store(rules=[_rule(id="rule-a")])
+    resp = await client.get("/v1/alert-rules/rule-a")
+    assert resp.status_code == 200
+    assert resp.json()["id"] == "rule-a"
+
+
+async def test_get_other_tenant_rule_returns_404(store: Any, client: AsyncClient) -> None:
+    store(rules=[_rule(id="rule-b", tenant_id=TENANT_B)])
+    resp = await client.get("/v1/alert-rules/rule-b")
+    assert resp.status_code == 404
+
+
 async def test_get_alert_rule_not_found(client: AsyncClient) -> None:
     resp = await client.get("/v1/alert-rules/non-existent")
     assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Triggers
+# ---------------------------------------------------------------------------
 
 
 async def test_list_triggers_empty(client: AsyncClient) -> None:
@@ -107,48 +305,38 @@ async def test_list_triggers_empty(client: AsyncClient) -> None:
     assert resp.json() == []
 
 
-# ---------------------------------------------------------------------------
-# Trigger acknowledgment
-# ---------------------------------------------------------------------------
+async def test_list_triggers_returns_only_own_tenant(store: Any, client: AsyncClient) -> None:
+    store(triggers=[_trigger(id="trg-a"), _trigger(id="trg-b", tenant_id=TENANT_B)])
+    resp = await client.get("/v1/triggers")
+    assert resp.status_code == 200
+    assert [trigger["id"] for trigger in resp.json()] == ["trg-a"]
 
 
-def _trigger(**overrides: Any) -> SimpleNamespace:
-    defaults = {
-        "id": "trg-1",
-        "tenant_id": "tenant-1",
-        "rule_id": "rule-1",
-        "symbol": "BTCUSDT",
-        "comparator": "above",
-        "threshold": 50000.0,
-        "current_value": 51000.0,
-        "interval": "1m",
-        "window_seconds": None,
-        "triggered_at": datetime.now(UTC),
-        "acknowledged": False,
-    }
-    defaults.update(overrides)
-    return SimpleNamespace(**defaults)
+async def test_list_triggers_ignores_tenant_filter_param(
+    store: Any, client: AsyncClient
+) -> None:
+    store(triggers=[_trigger(id="trg-a"), _trigger(id="trg-b", tenant_id=TENANT_B)])
+    resp = await client.get(f"/v1/triggers?tenant_id={TENANT_B}")
+    assert resp.status_code == 200
+    assert [trigger["id"] for trigger in resp.json()] == ["trg-a"]
 
 
-@pytest.fixture
-def app_with_trigger(app: FastAPI) -> FastAPI:
-    app.state.session_factory = FakeSessionFactory(triggers=[_trigger()])
-    return app
-
-
-@pytest.fixture
-async def client_with_trigger(app_with_trigger: FastAPI) -> AsyncClient:
-    transport = ASGITransport(app=app_with_trigger)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        yield ac
-
-
-async def test_ack_trigger_marks_acknowledged(client_with_trigger: AsyncClient) -> None:
-    resp = await client_with_trigger.post("/v1/triggers/trg-1/ack")
+async def test_ack_trigger_marks_acknowledged(store: Any, client: AsyncClient) -> None:
+    store(triggers=[_trigger(id="trg-1")])
+    resp = await client.post("/v1/triggers/trg-1/ack")
     assert resp.status_code == 200
     data = resp.json()
     assert data["id"] == "trg-1"
     assert data["acknowledged"] is True
+
+
+async def test_ack_other_tenant_trigger_returns_404(
+    store: Any, client: AsyncClient
+) -> None:
+    factory = store(triggers=[_trigger(id="trg-b", tenant_id=TENANT_B)])
+    resp = await client.post("/v1/triggers/trg-b/ack")
+    assert resp.status_code == 404
+    assert factory.triggers[0].acknowledged is False
 
 
 async def test_ack_unknown_trigger_returns_404(client: AsyncClient) -> None:
@@ -157,60 +345,20 @@ async def test_ack_unknown_trigger_returns_404(client: AsyncClient) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Phase 5: trigger history clear
+# Trigger history clearing
 # ---------------------------------------------------------------------------
 
 
-class DeletingFakeSession(FakeSession):
-    """Fake session that supports bulk delete() on alert_triggers."""
-
-    def __init__(self, rules: list[Any], triggers: list[Any]) -> None:
-        super().__init__(rules=rules, triggers=triggers)
-
-    async def execute(self, query: Any) -> FakeResult:
-        text = str(query)
-        if text.lstrip().upper().startswith("DELETE"):
-            only_ack = "acknowledged" in text
-            keep = [
-                t for t in self._triggers
-                if only_ack and not getattr(t, "acknowledged", False)
-            ]
-            deleted_count = len(self._triggers) - len(keep)
-            self._triggers = keep
-            result = FakeResult([])
-            result.rowcount = deleted_count
-            return result
-        return super().execute(query)
-
-
-class DeletingFakeSessionFactory(FakeSessionFactory):
-    def __call__(self) -> DeletingFakeSession:
-        return DeletingFakeSession(rules=self._rules, triggers=self._triggers)
-
-
-@pytest.fixture
-def app_with_history(app: FastAPI) -> FastAPI:
-    app.state.session_factory = DeletingFakeSessionFactory(
-        triggers=[_trigger(id="trg-1"), _trigger(id="trg-2", acknowledged=True)]
-    )
-    return app
-
-
-@pytest.fixture
-async def client_with_history(app_with_history: FastAPI) -> AsyncClient:
-    transport = ASGITransport(app=app_with_history)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        yield ac
-
-
-async def test_clear_all_triggers(client_with_history: AsyncClient) -> None:
-    resp = await client_with_history.delete("/v1/triggers")
+async def test_clear_all_triggers(store: Any, client: AsyncClient) -> None:
+    store(triggers=[_trigger(id="trg-1"), _trigger(id="trg-2", acknowledged=True)])
+    resp = await client.delete("/v1/triggers")
     assert resp.status_code == 200
     assert resp.json() == {"deleted": 2}
 
 
-async def test_clear_acknowledged_only(client_with_history: AsyncClient) -> None:
-    resp = await client_with_history.delete("/v1/triggers?acknowledged_only=true")
+async def test_clear_acknowledged_only(store: Any, client: AsyncClient) -> None:
+    store(triggers=[_trigger(id="trg-1"), _trigger(id="trg-2", acknowledged=True)])
+    resp = await client.delete("/v1/triggers?acknowledged_only=true")
     assert resp.status_code == 200
     assert resp.json() == {"deleted": 1}
 
@@ -219,3 +367,34 @@ async def test_clear_empty_history(client: AsyncClient) -> None:
     resp = await client.delete("/v1/triggers")
     assert resp.status_code == 200
     assert resp.json() == {"deleted": 0}
+
+
+async def test_clear_triggers_leaves_other_tenant_history(
+    store: Any, client: AsyncClient
+) -> None:
+    factory = store(
+        triggers=[
+            _trigger(id="trg-a-1"),
+            _trigger(id="trg-b-1", tenant_id=TENANT_B),
+            _trigger(id="trg-a-2", acknowledged=True),
+        ]
+    )
+    resp = await client.delete("/v1/triggers")
+    assert resp.status_code == 200
+    assert resp.json() == {"deleted": 2}
+    assert [trigger.id for trigger in factory.triggers] == ["trg-b-1"]
+
+
+async def test_clear_acknowledged_only_leaves_other_tenant_history(
+    store: Any, client: AsyncClient
+) -> None:
+    factory = store(
+        triggers=[
+            _trigger(id="trg-a-1", acknowledged=True),
+            _trigger(id="trg-b-1", tenant_id=TENANT_B, acknowledged=True),
+        ]
+    )
+    resp = await client.delete("/v1/triggers?acknowledged_only=true")
+    assert resp.status_code == 200
+    assert resp.json() == {"deleted": 1}
+    assert [trigger.id for trigger in factory.triggers] == ["trg-b-1"]

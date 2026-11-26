@@ -35,7 +35,7 @@ For gRPC contract edits, update `.proto` files and run `make proto`. For command
 
 ## Local API identity
 
-The gateway's local `DEV_MODE=true` bypasses JWT checks. Direct calls can supply `X-Tenant-Id`; the frontend development proxy supplies the fixed seeded demo UUID. The gateway's own fallback string (`demo-tenant`) differs from that UUID, so use the seeded proxy/header value for command-service writes backed by PostgreSQL.
+The gateway's local `DEV_MODE=true` bypasses JWT checks. Direct calls can supply `X-Tenant-Id`; the frontend development proxy supplies the fixed seeded demo UUID. The gateway's own fallback string (`demo-tenant`) differs from that UUID, so use the seeded proxy/header value for command-service writes backed by PostgreSQL and for alert-service reads and mutations, which reject a non-UUID tenant identity with `401`.
 
 Never copy development credentials or auth bypass settings into an externally reachable environment. Review [security](../SECURITY.md) and [roadmap](../roadmap.md) before changing tenant-sensitive code.
 
