@@ -53,7 +53,7 @@ Services use shared structured logging, OpenTelemetry tracing, and Prometheus me
 ## Important limitations
 
 - Ingestion polls current-price endpoints rather than consuming exchange trade streams.
-- Coinbase USD quotes are currently associated with USDT symbols, which can mix quote currencies in a candle series; see [roadmap findings](roadmap.md).
+- Coinbase trades USD pairs, so a request for `BTCUSDT` is fetched as the `BTC-USD` product and published as `BTCUSD`. USD and USDT quotes therefore form separate candle series and never blend into one bar; clients that need a USDT series get it from Binance. See [roadmap findings](roadmap.md).
 - Alert-service history for rolling conditions is held in process memory.
 - Alert-service HTTP routes currently have tenant-isolation defects. Do not expose the application as a multi-tenant production system until the roadmap security findings are resolved.
 - SSE is the implemented live update transport. There is no WebSocket endpoint.

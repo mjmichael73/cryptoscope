@@ -13,8 +13,12 @@ import (
 
 // Coinbase reads prices from the public Coinbase Exchange API.
 //
-// Coinbase uses a product id like BTC-USD, so we translate our internal symbol
-// format (BTCUSDT) into the product id it expects and back again.
+// Coinbase trades USD pairs and uses a product id like BTC-USD, while our
+// configured symbols are USDT pairs (BTCUSDT). We translate the requested
+// symbol into the product id, but the tick keeps the quote it was actually
+// priced in: a BTC-USD quote is published as BTCUSD so it never aggregates
+// into the BTCUSDT candle series. Those are different quotes and mixing them
+// silently corrupts open/high/low/close.
 type Coinbase struct {
 	baseURL string
 	client  *http.Client
@@ -37,6 +41,8 @@ type coinbaseTicker struct {
 }
 
 // Fetch queries the ticker endpoint for each symbol one product at a time.
+// The returned tick is labelled with the product's own symbol (BTCUSD for
+// BTC-USD), not the requested USDT symbol.
 func (c *Coinbase) Fetch(ctx context.Context, symbols []string) ([]domain.Tick, error) {
 	out := make([]domain.Tick, 0, len(symbols))
 	for _, symbol := range symbols {
@@ -44,7 +50,7 @@ func (c *Coinbase) Fetch(ctx context.Context, symbols []string) ([]domain.Tick, 
 		if product == "" {
 			continue
 		}
-		tick, err := c.fetchOne(ctx, symbol, product)
+		tick, err := c.fetchOne(ctx, product)
 		if err != nil {
 			// A single failed product should not fail the whole batch.
 			continue
@@ -54,7 +60,7 @@ func (c *Coinbase) Fetch(ctx context.Context, symbols []string) ([]domain.Tick, 
 	return out, nil
 }
 
-func (c *Coinbase) fetchOne(ctx context.Context, symbol, product string) (domain.Tick, error) {
+func (c *Coinbase) fetchOne(ctx context.Context, product string) (domain.Tick, error) {
 	endpoint := fmt.Sprintf("%s/products/%s/ticker", c.baseURL, product)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -82,12 +88,19 @@ func (c *Coinbase) fetchOne(ctx context.Context, symbol, product string) (domain
 	volume, _ := parseFloat(ticker.Volume)
 
 	return domain.Tick{
-		Symbol:   symbol,
+		Symbol:   productSymbol(product),
 		Price:    price,
 		Volume:   volume,
 		Source:   "coinbase",
 		TsMillis: time.Now().UnixMilli(),
 	}, nil
+}
+
+// productSymbol converts a Coinbase product id into the internal symbol for the
+// quote it was priced in: BTC-USD becomes BTCUSD. It deliberately does not
+// return the requested USDT symbol.
+func productSymbol(product string) string {
+	return strings.ReplaceAll(strings.ToUpper(product), "-", "")
 }
 
 // toProduct converts an internal symbol like BTCUSDT into a Coinbase product id

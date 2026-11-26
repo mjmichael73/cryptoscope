@@ -28,8 +28,10 @@ func TestCoinbaseFetchReturnsParsedTicks(t *testing.T) {
 	if len(ticks) != 1 {
 		t.Fatalf("expected 1 tick, got %d", len(ticks))
 	}
-	if ticks[0].Symbol != "BTCUSDT" {
-		t.Fatalf("expected BTCUSDT, got %s", ticks[0].Symbol)
+	// A BTC-USD quote must not be labelled BTCUSDT, or it would aggregate into
+	// the Binance USDT candle series.
+	if ticks[0].Symbol != "BTCUSD" {
+		t.Fatalf("expected BTCUSD, got %s", ticks[0].Symbol)
 	}
 	if ticks[0].Price != 50000.00 {
 		t.Fatalf("expected 50000.00, got %f", ticks[0].Price)
@@ -53,11 +55,11 @@ func TestCoinbaseFetchFiltersSymbols(t *testing.T) {
 	if len(ticks) != 2 {
 		t.Fatalf("expected 2 ticks, got %d", len(ticks))
 	}
-	if ticks[0].Symbol != "BTCUSDT" {
-		t.Fatalf("expected BTCUSDT, got %s", ticks[0].Symbol)
+	if ticks[0].Symbol != "BTCUSD" {
+		t.Fatalf("expected BTCUSD, got %s", ticks[0].Symbol)
 	}
-	if ticks[1].Symbol != "ETHUSDT" {
-		t.Fatalf("expected ETHUSDT, got %s", ticks[1].Symbol)
+	if ticks[1].Symbol != "ETHUSD" {
+		t.Fatalf("expected ETHUSD, got %s", ticks[1].Symbol)
 	}
 }
 
@@ -90,6 +92,43 @@ func TestCoinbaseFetchEmptyResponse(t *testing.T) {
 	}
 	if len(ticks) != 0 {
 		t.Fatalf("expected 0 ticks for empty response, got %d", len(ticks))
+	}
+}
+
+func TestCoinbaseFetchUsesThePricedQuoteSymbol(t *testing.T) {
+	requested := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requested <- r.URL.Path
+		w.Write([]byte(`{"price":"2.50","volume":"10"}`))
+	}))
+	defer server.Close()
+
+	c := NewCoinbase(server.URL)
+	ticks, err := c.Fetch(context.Background(), []string{"BTCUSDT"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := <-requested; got != "/products/BTC-USD/ticker" {
+		t.Fatalf("expected the USD product to be requested, got %s", got)
+	}
+	if len(ticks) != 1 || ticks[0].Symbol != "BTCUSD" {
+		t.Fatalf("expected one BTCUSD tick, got %+v", ticks)
+	}
+}
+
+func TestProductSymbol(t *testing.T) {
+	cases := []struct {
+		product  string
+		expected string
+	}{
+		{"BTC-USD", "BTCUSD"},
+		{"ETH-USD", "ETHUSD"},
+		{"BTC-USDT", "BTCUSDT"},
+	}
+	for _, tc := range cases {
+		if got := productSymbol(tc.product); got != tc.expected {
+			t.Fatalf("productSymbol(%s): expected %s, got %s", tc.product, tc.expected, got)
+		}
 	}
 }
 
