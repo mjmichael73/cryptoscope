@@ -2,15 +2,25 @@
 
 Status reviewed on **November 15, 2026** against the checked-in source and deployment configuration. Checkboxes describe repository evidence, not production verification. No test suites or deployments were run for this review.
 
+**Update, November 27, 2026:** internal service authentication is implemented. The gateway presents a shared `INTERNAL_AUTH_TOKEN` on every request it proxies to the query (HTTP and gRPC), command, and alert services, and those services reject requests that do not carry it with `401`, so the tenant headers they trust can only arrive through the gateway. The token is required in production (mounted as a secret file, at least 16 characters), the Kubernetes secret and Deployment env wiring carry it, the Compose stack publishes the internal service ports on loopback only, and the existing Kubernetes NetworkPolicies already admit ingress only from the gateway and Prometheus. Details are in the annotated P1 entry below.
+
 **Update, November 26, 2026:** alert-service tenant enforcement is implemented and covered by route tests, ingestion dedupe now represents successful publication and is covered by a publish-failure retry test, the gateway allows `Idempotency-Key` in CORS preflight with a preflight test, and SSE now uses tenant-bound short-lived stream tokens with per-series fan-out and isolation tests, and gateway candle export serves real CSV and JSON downloads (see the annotated entries below). The staging overlay no longer enables the auth bypass: the gateway accepts `DEV_MODE=true` only in an explicitly development environment, and staging runs with `DEV_MODE=false` and `CRYPTOSCOPE_ENV=staging`, so it requires Keycloak like production. Local setup documentation now points at the existing `.env.example`, which already carries the shared PostgreSQL DSN; the external `shared-services-network` and shared PostgreSQL service remain prerequisites. The remaining findings and priorities are unchanged.
 
 ## Current capability
 
-The repository contains application paths for polling Binance/Coinbase, producing Kafka ticks, creating interval candles, querying candle and symbol coverage, managing watchlists and alert rules, evaluating alert triggers, sending optional notifications, and presenting the data through a React SPA. The gateway supports Keycloak JWT validation, rate limiting, tenant propagation, and a tenant-bound SSE candle stream authorized by short-lived stream tokens. The local Compose file relies on external PostgreSQL/network setup and is not a self-contained stack.
+The repository contains application paths for polling Binance/Coinbase, producing Kafka ticks, creating interval candles, querying candle and symbol coverage, managing watchlists and alert rules, evaluating alert triggers, sending optional notifications, and presenting the data through a React SPA. The gateway supports Keycloak JWT validation, rate limiting, tenant propagation, and a tenant-bound SSE candle stream authorized by short-lived stream tokens. Every gateway-to-service request also carries a shared internal token that the downstream services verify, so their tenant headers are only trusted on that path. The local Compose file relies on external PostgreSQL/network setup and is not a self-contained stack.
 
 Kubernetes and Swarm deployment definitions exist, but their presence does not establish a complete or secure production deployment. Kubernetes base manifests expect external infrastructure/secrets, the staging overlay now runs with gateway authentication enabled, and the Swarm file wires external services and secrets. Resolve the findings below before exposing a multi-tenant deployment.
 
 ## Prioritized confirmed bugs
+
+### P1 — Internal services trusted gateway headers without authenticating the gateway (resolved November 27, 2026)
+
+After tenant scoping moved into the services, the gateway-forwarded `X-Tenant-Id` became an authorization input. Nothing in the query, command, or alert service verified that a request actually came from the gateway, so any caller that could reach ports 8001/9001, 8002, or 8003 directly could present an arbitrary tenant identity and read or write that tenant's data. Compose also published those ports on the host and placed every container on one flat network.
+
+**Resolution:** authenticate the gateway to the services with a shared token that every service verifies, and keep the ports off untrusted networks.
+
+**Resolved November 27, 2026:** `cryptoscope_shared.internal_auth` adds an ASGI middleware that compares the `X-Internal-Auth` header in constant time and rejects mismatches with `401`, leaving `/healthz` open for orchestrator probes. The gateway sends `INTERNAL_AUTH_TOKEN` with every proxied command and alert request and as gRPC metadata to query-service; query-service validates it on both surfaces through a server interceptor. The gateway strips any client-supplied `X-Internal-Auth` header before proxying so a caller cannot smuggle its own value. Settings require the token from a mounted `INTERNAL_AUTH_TOKEN_FILE` with at least 16 characters when `CRYPTOSCOPE_ENV=production`, and an unset token keeps the check disabled only for local development. Compose binds the three service ports to `127.0.0.1`, the Swarm and Kubernetes definitions inject the token from their secret stores, and the existing NetworkPolicies already restrict ingress to the gateway. Python and Go tests cover the middleware, the gRPC interceptor, the proxied header, header stripping, and production validation.
 
 These were found by static inspection. The documentation change records them; it does not change runtime code.
 
@@ -71,7 +81,7 @@ These were found by static inspection. The documentation change records them; it
 - [x] Enforce tenant scope on every alert-service read and mutation, with cross-tenant regression coverage. (November 26, 2026)
 - [x] Include `Idempotency-Key` in production CORS allow headers and validate browser preflight. (November 26, 2026)
 - [x] Bind SSE connections to the authenticated tenant and requested series with a short-lived stream token. (November 26, 2026)
-- [ ] Review internal service exposure and require authentication/network policy at the service boundary where traffic can bypass the gateway.
+- [x] Review internal service exposure and require authentication/network policy at the service boundary where traffic can bypass the gateway. (November 27, 2026)
 - [x] Remove or clearly gate the staging `DEV_MODE=true` overlay before any shared or externally reachable staging environment. (November 26, 2026)
 
 ### 2. Data integrity
@@ -100,7 +110,7 @@ These were found by static inspection. The documentation change records them; it
 
 | Measure | Target | Current evidence |
 | --- | --- | --- |
-| Tenant data isolation | No cross-tenant reads or writes | Alert-service routes scope from the gateway-forwarded tenant with cross-tenant route tests; SSE subscriptions are tenant- and series-bound with isolation tests; internal-service exposure remains open |
+| Tenant data isolation | No cross-tenant reads or writes | Alert-service routes scope from the gateway-forwarded tenant with cross-tenant route tests; SSE subscriptions are tenant- and series-bound with isolation tests; downstream services require the gateway's shared internal token, backed by loopback-only Compose ports and NetworkPolicies that admit only the gateway |
 | API p95 latency | Establish target after load test | Not measured in this review |
 | Availability objective | Define SLO and error budget | Not established |
 | Tests | Meaningful tests for critical paths | Go, Python, and frontend test targets exist; not run for this review |

@@ -19,7 +19,7 @@ Browser ── HTTP/SSE ── api-gateway ──┬─ gRPC ── query-servic
                                      └─ HTTP ── alert-service ──── PostgreSQL
 ```
 
-The gateway is the client edge. In non-development mode it validates Keycloak RS256 JWTs, takes the tenant ID from the validated `tenant_id` claim, and forwards tenant headers to downstream services. Browser SSE connections cannot send headers, so the frontend exchanges its bearer token for a short-lived, tenant/series-bound stream token; the gateway's stream hub polls each subscribed series once and delivers candles only to that series' clients. Development mode bypasses JWT validation and supplies the fixed `demo-tenant` identity when none is provided; the demo UI uses a seeded demo tenant UUID through the local proxy. These development paths are not equivalent identity models.
+The gateway is the client edge. In non-development mode it validates Keycloak RS256 JWTs, takes the tenant ID from the validated `tenant_id` claim, and forwards tenant headers to downstream services along with a shared internal token (`X-Internal-Auth` for HTTP, gRPC metadata for query-service) that the services verify before trusting those headers. Browser SSE connections cannot send headers, so the frontend exchanges its bearer token for a short-lived, tenant/series-bound stream token; the gateway's stream hub polls each subscribed series once and delivers candles only to that series' clients. Development mode bypasses JWT validation and supplies the fixed `demo-tenant` identity when none is provided; the demo UI uses a seeded demo tenant UUID through the local proxy. These development paths are not equivalent identity models.
 
 ## Service responsibilities
 
@@ -32,7 +32,7 @@ The gateway is the client edge. In non-development mode it validates Keycloak RS
 | `alert-service` | Domain-event topic and PostgreSQL | Evaluates alert rules, stores trigger history, publishes alert events, dispatches configured notification channels |
 | `api-gateway` | Browser HTTP/SSE | JWT checks, tenant propagation, Redis rate limiting, REST proxying, gRPC translation, SSE fanout |
 
-The API gateway serves client REST and SSE; query-service also has its own HTTP and gRPC listeners for internal service communication. Backend listeners should be network-restricted.
+The API gateway serves client REST and SSE; query-service also has its own HTTP and gRPC listeners for internal service communication. Backend listeners require the shared internal token and must still be network-restricted: the Kubernetes NetworkPolicies allow only the gateway, and the Compose stack publishes the internal ports on loopback.
 
 ## Storage and messaging
 

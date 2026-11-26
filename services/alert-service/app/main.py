@@ -4,6 +4,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from typing import Any
 
+from cryptoscope_shared.internal_auth import InternalAuthMiddleware
 from cryptoscope_shared.kafka import JsonConsumer, JsonProducer
 from cryptoscope_shared.logging import configure_logging
 from cryptoscope_shared.tracing import setup_tracing
@@ -108,6 +109,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     app = FastAPI(title="cryptoscope alert service", lifespan=lifespan)
     app.state.settings = settings
+    # Tenant headers are trusted, so only the gateway (which presents the
+    # shared internal token) may reach the API routes.
+    app.add_middleware(InternalAuthMiddleware, token=settings.internal_auth_token)
     app.include_router(router)
 
     FastAPIInstrumentor.instrument_app(app)

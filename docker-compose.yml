@@ -253,10 +253,14 @@ services:
       KAFKA_BROKERS: kafka:9092
       KAFKA_TOPIC_EVENTS: domain.events
       COMMAND_SERVICE_HTTP_PORT: "8002"
+      # Shared with the gateway; the gateway presents it on every proxied
+      # request so the service can reject callers that bypass the gateway.
+      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:?Set INTERNAL_AUTH_TOKEN in .env}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       OTEL_SERVICE_NAMESPACE: cryptoscope
     ports:
-      - "8002:8002"
+      # Internal only: the gateway is the API edge.
+      - "127.0.0.1:8002:8002"
     depends_on:
       kafka:
         condition: service_healthy
@@ -279,10 +283,13 @@ services:
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
       QUERY_SERVICE_HTTP_PORT: "8001"
       QUERY_SERVICE_GRPC_PORT: "9001"
+      # Shared with the gateway; required on both the HTTP and gRPC surfaces.
+      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:?Set INTERNAL_AUTH_TOKEN in .env}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       OTEL_SERVICE_NAMESPACE: cryptoscope
     ports:
-      - "8001:8001"
+      # Internal only: the gateway is the API edge.
+      - "127.0.0.1:8001:8001"
     depends_on:
       clickhouse:
         condition: service_healthy
@@ -304,6 +311,7 @@ services:
       QUERY_SERVICE_GRPC_ADDR: query-service:9001
       COMMAND_SERVICE_HTTP_ADDR: http://command-service:8002
       ALERT_SERVICE_HTTP_ADDR: http://alert-service:8003
+      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:?Set INTERNAL_AUTH_TOKEN in .env}
       REDIS_ADDR: redis:6379
       # KEYCLOAK_* env vars are intentionally omitted in dev mode.
       # DEV_MODE=true bypasses auth. For production set KEYCLOAK_JWKS_URL,
@@ -339,6 +347,7 @@ services:
       KAFKA_TOPIC_EVENTS: domain.events
       KAFKA_TOPIC_ALERTS: alerts.triggers
       ALERT_SERVICE_HTTP_PORT: "8003"
+      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:?Set INTERNAL_AUTH_TOKEN in .env}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       OTEL_SERVICE_NAMESPACE: cryptoscope
       # --- Notification channels (all optional, empty = disabled) ---
@@ -359,7 +368,8 @@ services:
       # ALERT_WEBHOOK_URL: ""
       # ALERT_WEBHOOK_AUTH: ""  # e.g. "Bearer <token>"
     ports:
-      - "8003:8003"
+      # Internal only: the gateway is the API edge.
+      - "127.0.0.1:8003:8003"
     depends_on:
       kafka:
         condition: service_healthy

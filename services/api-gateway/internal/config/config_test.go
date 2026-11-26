@@ -82,6 +82,7 @@ func TestValidateRedisProductionRequirements(t *testing.T) {
 		Audience:           "cryptoscope",
 		CORSAllowedOrigins: []string{"https://app.example.com"},
 		StreamTokenSecret:  "shared-stream-token-secret",
+		InternalAuthToken:  "shared-internal-auth-token",
 	}
 	cfg.RedisPasswordFile = false
 	if err := cfg.Validate("production"); err == nil {
@@ -102,6 +103,7 @@ func TestValidateProductionCORSOrigins(t *testing.T) {
 		Issuer:            "https://keycloak.example/realm",
 		Audience:          "cryptoscope",
 		StreamTokenSecret: "shared-stream-token-secret",
+		InternalAuthToken: "shared-internal-auth-token",
 	}
 	tests := []struct {
 		name    string
@@ -139,6 +141,7 @@ func TestValidateRequiresSharedStreamTokenSecretInProduction(t *testing.T) {
 		Issuer:             "https://keycloak.example/realm",
 		Audience:           "cryptoscope",
 		CORSAllowedOrigins: []string{"https://app.example.com"},
+		InternalAuthToken:  "shared-internal-auth-token",
 	}
 
 	cfg := base
@@ -159,6 +162,40 @@ func TestValidateRequiresSharedStreamTokenSecretInProduction(t *testing.T) {
 	// Development may run with an instance-local generated key.
 	if err := (Config{JWKSURL: base.JWKSURL, Issuer: base.Issuer, Audience: base.Audience}).Validate("development"); err != nil {
 		t.Fatalf("expected development to allow an unset stream token secret, got %v", err)
+	}
+}
+
+func TestValidateRequiresInternalAuthTokenInProduction(t *testing.T) {
+	base := Config{
+		RedisPassword:      "secret",
+		RedisPasswordFile:  true,
+		RedisTLS:           true,
+		JWKSURL:            "https://keycloak.example/keys",
+		Issuer:             "https://keycloak.example/realm",
+		Audience:           "cryptoscope",
+		CORSAllowedOrigins: []string{"https://app.example.com"},
+		StreamTokenSecret:  "shared-stream-token-secret",
+	}
+
+	if err := base.Validate("production"); err == nil {
+		t.Fatal("expected production to require an internal auth token")
+	}
+
+	base.InternalAuthToken = "too-short"
+	if err := base.Validate("production"); err == nil {
+		t.Fatal("expected a short internal auth token to be rejected")
+	}
+
+	base.InternalAuthToken = "shared-internal-auth-token"
+	if err := base.Validate("production"); err != nil {
+		t.Fatalf("expected a shared internal auth token to validate, got %v", err)
+	}
+
+	// Local development may run without the token; downstream services then
+	// leave their check disabled.
+	dev := Config{JWKSURL: base.JWKSURL, Issuer: base.Issuer, Audience: base.Audience}
+	if err := dev.Validate("development"); err != nil {
+		t.Fatalf("expected development to allow an unset internal auth token, got %v", err)
 	}
 }
 

@@ -47,6 +47,11 @@ spec:
               value: "domain.events"
             - name: COMMAND_SERVICE_HTTP_PORT
               value: "8002"
+            - name: INTERNAL_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: cryptoscope-secrets
+                  key: INTERNAL_AUTH_TOKEN
             - name: REDIS_ADDR
               value: "redis:6379"
             - name: REDIS_PASSWORD

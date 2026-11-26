@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
+	"google.golang.org/grpc/metadata"
 
 	cryptov1 "github.com/mojimich2015/cryptoscope/proto/cryptoscope/v1"
 )
@@ -29,9 +30,10 @@ func intervalFromString(s string) cryptov1.Interval {
 type QueryClient struct {
 	conn   *grpc.ClientConn
 	client cryptov1.QueryServiceClient
+	token  string
 }
 
-func NewQueryClient(addr string) (*QueryClient, error) {
+func NewQueryClient(addr, internalAuthToken string) (*QueryClient, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -49,11 +51,21 @@ func NewQueryClient(addr string) (*QueryClient, error) {
 	return &QueryClient{
 		conn:   conn,
 		client: cryptov1.NewQueryServiceClient(conn),
+		token:  internalAuthToken,
 	}, nil
 }
 
+// withAuth attaches the shared service token so the query service can reject
+// callers that bypass the gateway.
+func (c *QueryClient) withAuth(ctx context.Context) context.Context {
+	if c.token == "" {
+		return ctx
+	}
+	return metadata.AppendToOutgoingContext(ctx, "x-internal-auth", c.token)
+}
+
 func (c *QueryClient) GetCandles(ctx context.Context, tenantID, symbol, interval string, fromMs, toMs int64) ([]*cryptov1.Candle, error) {
-	resp, err := c.client.GetCandles(ctx, &cryptov1.GetCandlesRequest{
+	resp, err := c.client.GetCandles(c.withAuth(ctx), &cryptov1.GetCandlesRequest{
 		TenantId: tenantID,
 		Symbol:   symbol,
 		Interval: intervalFromString(interval),
@@ -67,7 +79,7 @@ func (c *QueryClient) GetCandles(ctx context.Context, tenantID, symbol, interval
 }
 
 func (c *QueryClient) GetIndicator(ctx context.Context, tenantID, symbol, interval, indicatorType string, period int32) ([]*cryptov1.IndicatorPoint, error) {
-	resp, err := c.client.GetIndicator(ctx, &cryptov1.GetIndicatorRequest{
+	resp, err := c.client.GetIndicator(c.withAuth(ctx), &cryptov1.GetIndicatorRequest{
 		TenantId: tenantID,
 		Symbol:   symbol,
 		Interval: intervalFromString(interval),
@@ -81,7 +93,7 @@ func (c *QueryClient) GetIndicator(ctx context.Context, tenantID, symbol, interv
 }
 
 func (c *QueryClient) ListSymbols(ctx context.Context, tenantID string) ([]string, error) {
-	resp, err := c.client.ListSymbols(ctx, &cryptov1.ListSymbolsRequest{
+	resp, err := c.client.ListSymbols(c.withAuth(ctx), &cryptov1.ListSymbolsRequest{
 		TenantId: tenantID,
 	})
 	if err != nil {
@@ -91,7 +103,7 @@ func (c *QueryClient) ListSymbols(ctx context.Context, tenantID string) ([]strin
 }
 
 func (c *QueryClient) SearchSymbols(ctx context.Context, tenantID, query string, limit int32) ([]*cryptov1.SymbolSummary, error) {
-	resp, err := c.client.SearchSymbols(ctx, &cryptov1.SearchSymbolsRequest{
+	resp, err := c.client.SearchSymbols(c.withAuth(ctx), &cryptov1.SearchSymbolsRequest{
 		TenantId: tenantID,
 		Query:    query,
 		Limit:    limit,

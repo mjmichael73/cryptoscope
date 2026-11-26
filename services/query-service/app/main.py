@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from cryptoscope_shared.internal_auth import InternalAuthMiddleware
 from cryptoscope_shared.logging import configure_logging
 from cryptoscope_shared.tracing import setup_tracing
 from fastapi import FastAPI
@@ -34,7 +35,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     service = QueryService(repo)
     app.state.query_service = service
 
-    grpc_server = await serve_grpc(service, settings.grpc_port)
+    grpc_server = await serve_grpc(
+        service, settings.grpc_port, settings.internal_auth_token
+    )
     logger.info("query service started", http_port=settings.http_port, grpc_port=settings.grpc_port)
     try:
         yield
@@ -48,6 +51,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     app = FastAPI(title="cryptoscope query service", lifespan=lifespan)
     app.state.settings = settings
+    # Tenant headers are trusted, so only the gateway (which presents the
+    # shared internal token) may reach the read API.
+    app.add_middleware(InternalAuthMiddleware, token=settings.internal_auth_token)
     app.include_router(router)
 
     @app.get("/healthz")

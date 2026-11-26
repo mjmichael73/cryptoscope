@@ -93,7 +93,7 @@ func main() {
 		}()
 	}
 
-	queryClient, err := client.NewQueryClient(cfg.GRPCAddr)
+	queryClient, err := client.NewQueryClient(cfg.GRPCAddr, cfg.InternalAuthToken)
 	if err != nil {
 		logger.Error("query client connection failed", "error", err)
 		os.Exit(1)

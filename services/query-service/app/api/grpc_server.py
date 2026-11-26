@@ -10,6 +10,7 @@ from __future__ import annotations
 import grpc
 from cryptoscope_proto.cryptoscope.v1 import common_pb2, query_pb2, query_pb2_grpc
 
+from app.api.grpc_auth import InternalAuthInterceptor
 from app.domain.errors import ValidationError
 from app.domain.service import QueryService
 
@@ -98,8 +99,13 @@ class QueryServicer(query_pb2_grpc.QueryServiceServicer):
         )
 
 
-async def serve_grpc(service: QueryService, port: int) -> grpc.aio.Server:
-    server = grpc.aio.server()
+async def serve_grpc(
+    service: QueryService, port: int, internal_auth_token: str = ""
+) -> grpc.aio.Server:
+    interceptors = (
+        [InternalAuthInterceptor(internal_auth_token)] if internal_auth_token else []
+    )
+    server = grpc.aio.server(interceptors=interceptors)
     query_pb2_grpc.add_QueryServiceServicer_to_server(QueryServicer(service), server)
     server.add_insecure_port(f"[::]:{port}")
     await server.start()

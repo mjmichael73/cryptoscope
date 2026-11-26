@@ -118,6 +118,19 @@ func RateLimitMiddleware(limiter *ratelimit.Limiter, logger *slog.Logger) func(h
 	}
 }
 
+// InternalAuthHeader carries the shared service token the gateway presents to
+// the downstream services.
+const InternalAuthHeader = "X-Internal-Auth"
+
+// StripInternalAuthHeader removes any client-supplied internal credentials so
+// only the gateway itself can authenticate a request to a downstream service.
+func StripInternalAuthHeader(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Del(InternalAuthHeader)
+		next.ServeHTTP(w, r)
+	})
+}
+
 func TenantForwardingMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ident, err := tenant.FromContext(r.Context())

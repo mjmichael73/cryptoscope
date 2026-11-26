@@ -30,6 +30,7 @@ Supported file-backed settings include:
 | --- | --- |
 | `api-gateway`, `ingest-service` | `REDIS_PASSWORD_FILE` |
 | `api-gateway` | `STREAM_TOKEN_SECRET` (or `STREAM_TOKEN_SECRET_FILE`); at least 16 characters, shared by every gateway replica |
+| `api-gateway`, `query-service`, `command-service`, `alert-service` | `INTERNAL_AUTH_TOKEN` (or `INTERNAL_AUTH_TOKEN_FILE`); at least 16 characters, the same value on every service and replica |
 | Kafka clients | `KAFKA_SASL_USERNAME_FILE`, `KAFKA_SASL_PASSWORD_FILE`, optional `KAFKA_TLS_CA_FILE` |
 | `command-service`, `alert-service` | `POSTGRES_DSN_FILE` |
 | `stream-processor` | `MONGO_URI_FILE`, `CLICKHOUSE_USER_FILE`, `CLICKHOUSE_PASSWORD_FILE` |
@@ -39,11 +40,13 @@ Exact production validation differs by service. Set `CRYPTOSCOPE_ENV=production`
 
 ## Gateway identity and network boundary
 
-Configure `DEV_MODE=false`, `KEYCLOAK_JWKS_URL`, `KEYCLOAK_ISSUER`, `KEYCLOAK_AUDIENCE`, and explicit HTTPS `CORS_ALLOWED_ORIGINS`. Production gateway validation rejects dev bypass and malformed/missing CORS origins. JWT tenant identity is forwarded as headers to internal services. Restrict those services so external callers cannot forge tenant headers by calling them directly.
+Configure `DEV_MODE=false`, `KEYCLOAK_JWKS_URL`, `KEYCLOAK_ISSUER`, `KEYCLOAK_AUDIENCE`, and explicit HTTPS `CORS_ALLOWED_ORIGINS`. Production gateway validation rejects dev bypass and malformed/missing CORS origins. JWT tenant identity is forwarded as headers to internal services.
+
+Those tenant headers are an authorization input, so the services only trust them when the request carries the shared internal token. Set the same `INTERNAL_AUTH_TOKEN` on the gateway and on query-service, command-service, and alert-service; production validation requires a mounted `INTERNAL_AUTH_TOKEN_FILE` of at least 16 characters in each of them, and the gateway refuses to start in production without its own copy. The gateway sends the token on proxied HTTP requests (`X-Internal-Auth`) and as gRPC metadata, and strips any client-supplied header of the same name. Keep the service ports off untrusted networks as well: the Kubernetes NetworkPolicies admit only the gateway, their Compose ports bind to loopback, and the Swarm stack publishes only the gateway and frontend. Rotating the token requires restarting the gateway and every service together; a mismatch fails closed.
 
 SSE uses short-lived stream tokens: the browser exchanges its bearer token at `POST /v1/candles/stream-token` and connects with `?token=...`, bound to one tenant, symbol, and interval for 60 seconds by default. Set `STREAM_TOKEN_SECRET` (or mount `STREAM_TOKEN_SECRET_FILE`) to the same value on every gateway replica; production validation rejects a missing or short value, and distributed tokens fail to verify if replicas use different secrets. The token is carried in the stream query string, so edge and access logs must not record query parameters. See [roadmap](roadmap.md) and [security](SECURITY.md).
 
-Alert-service routes scope every read and mutation to the tenant the gateway forwards, so that header is an authorization input: keep the service port off any network where callers can reach it directly.
+Alert-service routes scope every read and mutation to the tenant the gateway forwards; that header is only trusted together with the internal token described above.
 
 ## Scaling and data integrity
 

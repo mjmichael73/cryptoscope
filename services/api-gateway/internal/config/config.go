@@ -42,6 +42,10 @@ type Config struct {
 	StreamTokenSecret string
 	StreamTokenTTL    time.Duration
 
+	// InternalAuthToken is presented to the query, command, and alert services
+	// so they can reject callers that bypass the gateway.
+	InternalAuthToken string
+
 	OTLPEndpoint  string
 	OTLPNamespace string
 }
@@ -76,6 +80,8 @@ func Load() Config {
 		StreamTokenSecret: loadOptionalSecret("STREAM_TOKEN_SECRET", ""),
 		StreamTokenTTL:    shared.GetenvDuration("STREAM_TOKEN_TTL_SECONDS", 60),
 
+		InternalAuthToken: loadOptionalSecret("INTERNAL_AUTH_TOKEN", ""),
+
 		OTLPEndpoint:  shared.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317"),
 		OTLPNamespace: shared.Getenv("OTEL_SERVICE_NAMESPACE", "cryptoscope"),
 	}
@@ -105,6 +111,9 @@ func (c Config) Validate(environment string) error {
 		}
 		if len(strings.TrimSpace(c.StreamTokenSecret)) < 16 {
 			return fmt.Errorf("STREAM_TOKEN_SECRET must be at least 16 characters in production so every replica can verify stream tokens")
+		}
+		if len(strings.TrimSpace(c.InternalAuthToken)) < 16 {
+			return fmt.Errorf("INTERNAL_AUTH_TOKEN must be at least 16 characters in production so downstream services can reject direct callers")
 		}
 	}
 	if c.DevMode {

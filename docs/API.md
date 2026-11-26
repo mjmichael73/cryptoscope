@@ -83,4 +83,4 @@ The gateway applies a Redis-backed token bucket to `/v1/*`. Defaults are 120 req
 
 ## Internal APIs
 
-Query-service exposes internal FastAPI routes matching candle, indicator, symbol, and export operations, and a gRPC `QueryService` defined in `proto/cryptoscope/v1/query.proto`. Keep these internal listeners inaccessible to untrusted clients. Generated contracts are not edited directly; regenerate with `make proto`.
+Query-service exposes internal FastAPI routes matching candle, indicator, symbol, and export operations, and a gRPC `QueryService` defined in `proto/cryptoscope/v1/query.proto`. Both surfaces require the gateway's shared `X-Internal-Auth` token (gRPC metadata), so callers that bypass the gateway receive `401`/`UNAUTHENTICATED`; keep the listeners inaccessible to untrusted clients as well. Generated contracts are not edited directly; regenerate with `make proto`.

@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from cryptoscope_shared.internal_auth import InternalAuthMiddleware
 from cryptoscope_shared.kafka import JsonProducer
 from cryptoscope_shared.logging import configure_logging
 from cryptoscope_shared.tracing import setup_tracing
@@ -47,6 +48,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     app = FastAPI(title="cryptoscope command service", lifespan=lifespan)
     app.state.settings = settings
+    # Tenant headers are trusted, so only the gateway (which presents the
+    # shared internal token) may reach the write API.
+    app.add_middleware(InternalAuthMiddleware, token=settings.internal_auth_token)
     app.include_router(router)
 
     @app.get("/healthz")

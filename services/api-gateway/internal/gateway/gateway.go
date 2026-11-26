@@ -37,6 +37,9 @@ type Gateway struct {
 	streamHub    *StreamHub
 	sseLimiter   *SSEConnectionLimiter
 	streamTokens *StreamTokenIssuer
+	// internalAuth is presented to the downstream services so they can reject
+	// callers that did not come through the gateway.
+	internalAuth string
 }
 
 func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *ratelimit.Limiter, keystore *auth.CachingKeyStore) *Gateway {
@@ -44,6 +47,7 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 		query:        query,
 		logger:       logger,
 		streamTokens: NewStreamTokenIssuer(cfg.StreamTokenSecret, cfg.StreamTokenTTL, logger),
+		internalAuth: cfg.InternalAuthToken,
 	}
 
 	target, err := url.Parse(cfg.CommandHTTP)
@@ -70,6 +74,7 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	if len(cfg.CORSAllowedOrigins) > 0 {
 		g.mux.Use(CORSAllowedOrigins(cfg.CORSAllowedOrigins))
 	}
+	g.mux.Use(StripInternalAuthHeader)
 	g.mux.Use(TenantMiddleware(logger, cfg.DevMode))
 	g.mux.Use(TenantForwardingMiddleware)
 
@@ -329,21 +334,34 @@ func (g *Gateway) createStreamToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) proxyToCommand(w http.ResponseWriter, r *http.Request) {
+	g.addInternalAuth(r)
 	g.command.ServeHTTP(w, r)
 }
 
 func (g *Gateway) proxyToAlert(w http.ResponseWriter, r *http.Request) {
+	g.addInternalAuth(r)
 	g.alert.ServeHTTP(w, r)
 }
 
 func (g *Gateway) proxyToCommandHealth(w http.ResponseWriter, r *http.Request) {
 	r.URL.Path = "/healthz"
+	g.addInternalAuth(r)
 	g.command.ServeHTTP(w, r)
 }
 
 func (g *Gateway) proxyToAlertHealth(w http.ResponseWriter, r *http.Request) {
 	r.URL.Path = "/healthz"
+	g.addInternalAuth(r)
 	g.alert.ServeHTTP(w, r)
+}
+
+// addInternalAuth stamps the outgoing service request with the shared token.
+func (g *Gateway) addInternalAuth(r *http.Request) {
+	if g.internalAuth == "" {
+		r.Header.Del(InternalAuthHeader)
+		return
+	}
+	r.Header.Set(InternalAuthHeader, g.internalAuth)
 }
 
 var streamIntervals = map[string]struct{}{

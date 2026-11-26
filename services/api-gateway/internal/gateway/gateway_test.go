@@ -619,6 +619,56 @@ func TestNewManagementRoutesProxyToServices(t *testing.T) {
 	}
 }
 
+func TestProxiedRequestsCarryGatewayInternalToken(t *testing.T) {
+	received := make(chan string, 3)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received <- r.URL.Path + " " + r.Header.Get(InternalAuthHeader)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+
+	gw := New(nil, &config.Config{
+		DevMode:           true,
+		CommandHTTP:       backend.URL,
+		AlertHTTP:         backend.URL,
+		InternalAuthToken: "shared-internal-token",
+	}, newSlog(&strings.Builder{}), nil, nil)
+	defer gw.streamHub.Stop()
+
+	for _, path := range []string{"/v1/watchlists", "/v1/alert-rules", "/healthz/command-service"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("X-Tenant-Id", "tenant-test")
+		// A caller must not be able to smuggle its own downstream credentials.
+		req.Header.Set(InternalAuthHeader, "attacker-supplied")
+		w := httptest.NewRecorder()
+		gw.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: expected 200 from proxy, got %d", path, w.Code)
+		}
+		if got := <-received; !strings.HasSuffix(got, " shared-internal-token") {
+			t.Fatalf("%s: backend received %q, want the gateway token", path, got)
+		}
+	}
+}
+
+func TestStripInternalAuthHeaderDropsClientValue(t *testing.T) {
+	handler := StripInternalAuthHeader(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get(InternalAuthHeader); got != "" {
+			t.Fatalf("expected the header to be stripped, got %q", got)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(InternalAuthHeader, "attacker-supplied")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+}
+
 func TestNewManagementRoutesRequireAuthOutsideDevMode(t *testing.T) {
 	gw := New(nil, &config.Config{
 		DevMode:     false,

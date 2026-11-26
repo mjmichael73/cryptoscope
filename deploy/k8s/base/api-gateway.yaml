@@ -65,6 +65,11 @@ spec:
                 secretKeyRef:
                   name: cryptoscope-secrets
                   key: STREAM_TOKEN_SECRET
+            - name: INTERNAL_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: cryptoscope-secrets
+                  key: INTERNAL_AUTH_TOKEN
             - name: RATE_LIMIT_REQUESTS_PER_MINUTE
               value: "120"
             - name: RATE_LIMIT_BURST

@@ -34,7 +34,7 @@ The UI is served at `http://localhost:5173`, the API gateway at `http://localhos
 
 `make up` applies command-service Alembic migrations before starting the stack. The command-service also runs migrations on its own startup when launched directly through Docker Compose.
 
-`make up-all` starts backend containers and then runs the Vite development server on the host; it requires Node.js/npm in addition to Docker. `make seed` requires a running gateway and uses the local dev tenant headers. For API calls, the development gateway accepts `X-Tenant-Id` while `DEV_MODE=true`; Compose pairs that with `CRYPTOSCOPE_ENV=development`, since the bypass is rejected under any other environment label.
+`make up-all` starts backend containers and then runs the Vite development server on the host; it requires Node.js/npm in addition to Docker. The gateway and the query, command, and alert services share `INTERNAL_AUTH_TOKEN` from `.env`; the gateway presents it on every proxied request so a caller that bypasses the gateway is rejected. `make seed` requires a running gateway and uses the local dev tenant headers. For API calls, the development gateway accepts `X-Tenant-Id` while `DEV_MODE=true`; Compose pairs that with `CRYPTOSCOPE_ENV=development`, since the bypass is rejected under any other environment label.
 
 ## Useful commands
 
@@ -59,7 +59,7 @@ The Makefile and [development guide](docs/guides/development.md) are the authori
 
 ## Known review findings
 
-The current review found broken production SSE scoping/authentication and an export route that ignores CSV requests. Earlier findings are tracked in [the roadmap](docs/roadmap.md): alert-service tenant scope is now enforced with cross-tenant route tests, the gateway CORS preflight allows `Idempotency-Key` with a preflight test, and ingestion dedupe ordering remains open.
+The confirmed P1 and P2 findings from the November 15, 2026 review are resolved and tracked in [the roadmap](docs/roadmap.md): alert-service tenant scope and SSE tenant/series binding are enforced with cross-tenant tests, ingestion dedupe no longer suppresses failed publishes, the CORS preflight allows `Idempotency-Key`, `/v1/candles/export` honors CSV and JSON, and the internal services authenticate the gateway with a shared token. Remaining open work is the USD/USDT symbol mix, dead-letter handling for malformed ticks, source-failure observability, alert-window persistence, and production operations such as SLOs, load tests, and restore drills.
 
 ## Repository layout
 

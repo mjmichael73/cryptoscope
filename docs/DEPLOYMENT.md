@@ -27,9 +27,9 @@ The frontend uses the authorization-code flow with PKCE and requests `openid pro
 | Frontend | 5173 | Vite or frontend container |
 | API gateway | 8080 | Public local HTTP/SSE edge |
 | Keycloak | 8081 | Started by `make up` via the `dev` profile |
-| Query-service | 8001 / 9001 | HTTP / gRPC; internal use |
-| Command-service | 8002 | Internal HTTP |
-| Alert-service | 8003 | Internal HTTP |
+| Query-service | 8001 / 9001 | HTTP / gRPC; internal use, bound to `127.0.0.1` |
+| Command-service | 8002 | Internal HTTP, bound to `127.0.0.1` |
+| Alert-service | 8003 | Internal HTTP, bound to `127.0.0.1` |
 | PostgreSQL | external | Shared service on `shared-services-network`; not defined in this Compose file |
 | ClickHouse | 8123 / 9000 | HTTP / native protocol |
 | MongoDB | 27017 | Raw tick archive |
@@ -56,7 +56,8 @@ Kustomize assets are under `deploy/k8s/base` with `staging` and `production` ove
 - Set explicit HTTPS `CORS_ALLOWED_ORIGINS` on the gateway. The CORS allow headers include `Idempotency-Key`, so browser writes from those origins pass preflight.
 - Provide Kafka SASL_SSL credentials and CA trust as mounted files for Kafka clients.
 - Provide PostgreSQL, MongoDB, ClickHouse, and Redis endpoints and credentials. Components use `_FILE` settings selectively; inspect `docs/production.md` and each service config because not every secret is uniformly file-backed.
+- Set the same `INTERNAL_AUTH_TOKEN` (mounted as `INTERNAL_AUTH_TOKEN_FILE` in production) on the gateway and on query-service, command-service, and alert-service. The services reject requests that do not carry it, so resolve it before the gateway starts.
 - Configure durable storage, retention, backups, restore procedures, alerting, and restricted network access for internal service ports.
-- Resolve the security and reliability issues in [the roadmap](roadmap.md), especially alert tenant isolation and SSE authorization/scoping, before multi-tenant exposure.
+- Resolve the remaining reliability issues in [the roadmap](roadmap.md), such as the USD/USDT symbol mix and malformed-tick handling, before multi-tenant exposure.
 
 Full environment variables and limitations are listed in [production deployment](production.md). Authentication and known gaps are covered in [security](SECURITY.md).

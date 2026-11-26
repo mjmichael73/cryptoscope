@@ -35,6 +35,7 @@ class BaseServiceSettings(BaseSettings):
                 "CLICKHOUSE_USER",
                 "CLICKHOUSE_PASSWORD",
                 "MONGO_URI",
+                "INTERNAL_AUTH_TOKEN",
             } and not path:
                 raise ValueError(f"{alias}_FILE is required in production")
             if name in values or alias in values:
@@ -61,9 +62,17 @@ class BaseServiceSettings(BaseSettings):
                 raise ValueError("Kafka SASL username and password are required for SASL_SSL")
             if mechanism not in {"SCRAM-SHA-256", "SCRAM-SHA-512"}:
                 raise ValueError("KAFKA_SASL_MECHANISM must be SCRAM-SHA-256 or SCRAM-SHA-512")
+        if production and len(self.internal_auth_token.strip()) < 16:
+            raise ValueError(
+                "INTERNAL_AUTH_TOKEN must be at least 16 characters in production"
+            )
 
     environment: str = Field(default="local", alias="CRYPTOSCOPE_ENV")
     log_level: str = Field(default="info", alias="LOG_LEVEL")
+
+    # Shared token the gateway presents on every internal request. Empty in
+    # local development (the check is disabled); required in production.
+    internal_auth_token: str = Field(default="", alias="INTERNAL_AUTH_TOKEN")
 
     otel_endpoint: str = Field(
         default="http://otel-collector:4317", alias="OTEL_EXPORTER_OTLP_ENDPOINT"
