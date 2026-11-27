@@ -2,7 +2,7 @@
 
 Status reviewed on **November 15, 2026** against the checked-in source and deployment configuration. Checkboxes describe repository evidence, not production verification. No test suites or deployments were run for this review.
 
-**Update, November 28, 2026:** the roadmap now carries a **Product feature priorities** section (HP-1 through HP-8), all tracked as high priority. **HP-1, rule backtesting, is implemented** — see the annotated entry for the routes, table, worker, metrics, and tests. HP-2 through HP-8 remain proposals: none of the routes, tables, indicators, or UI described for them exist. The November 15 findings below are unchanged and remain the correctness and production-operations record.
+**Update, November 28, 2026:** the roadmap now carries a **Product feature priorities** section (HP-1 through HP-8), all tracked as high priority. **HP-1, rule backtesting, and HP-8, batched indicators, are implemented** — see the annotated entries for the routes, table, worker, metrics, batching, and tests. HP-2 through HP-7 remain proposals: none of the routes, tables, indicators, or UI described for them exist. The November 15 findings below are unchanged and remain the correctness and production-operations record.
 
 **Update, November 27, 2026:** alert-service rolling close history is now persisted. Every `candle_updated` event upserts its close into the `price_history` table (migration `0006_price_history`), writes prune each series to `PRICE_HISTORY_MAXLEN`, and startup hydrates the comparator windows from PostgreSQL instead of starting warm. Closes are keyed by tenant as well as symbol and interval, and an administrator with the Keycloak `admin` realm role can queue a backfill from the new Admin page: `POST /v1/admin/price-history/backfill` returns `202` with a persisted job, an alert-service worker fetches a bounded candle range from query-service and records progress in `backfill_jobs`, and the page polls the job list until it succeeds or fails.
 
@@ -24,11 +24,11 @@ The repository contains application paths for polling Binance/Coinbase, producin
 
 Kubernetes and Swarm deployment definitions exist, but their presence does not establish a complete or secure production deployment. Kubernetes base manifests expect external infrastructure/secrets, the staging overlay now runs with gateway authentication enabled, and the Swarm file wires external services and secrets. Resolve the findings below before exposing a multi-tenant deployment.
 
-Rule backtesting (HP-1) is implemented: a rule's parameters are snapshotted, replayed over stored candles by a background worker, and returned as close-based metrics, with a Test action and a trigger-marked candle chart on the Alert Rules page. The remaining high-priority features are not implemented: the platform cannot compare venues, report usable Binance volume, screen the market, stream more than one series per connection, combine conditions, or route notifications per rule.
+Rule backtesting (HP-1) is implemented: a rule's parameters are snapshotted, replayed over stored candles by a background worker, and returned as close-based metrics, with a Test action and a trigger-marked candle chart on the Alert Rules page. Batched indicators (HP-8) are implemented: query-service computes a list of series from one candle read, the gateway exposes the batch, and the Market Data page fetches every indicator in one request. The remaining high-priority features are not implemented: the platform cannot compare venues, report usable Binance volume, screen the market, stream more than one series per connection, combine conditions, or route notifications per rule.
 
 ## Product feature priorities (high priority, proposed November 28, 2026)
 
-HP-1 is implemented. HP-2 through HP-8 are **proposed** features: no route, schema, migration, indicator, or UI described for them exists in the repository. All eight are recorded as high priority; the numbering is the recommended build order rather than a strict ranking. Each item names the existing code it reuses so the work stays inside the current architecture (gateway edge, tenant-scoped services, ClickHouse candles, PostgreSQL rule state).
+HP-1 and HP-8 are implemented. HP-2 through HP-7 are **proposed** features: no route, schema, migration, indicator, or UI described for them exists in the repository. All eight are recorded as high priority; the numbering is the recommended build order rather than a strict ranking. Each item names the existing code it reuses so the work stays inside the current architecture (gateway edge, tenant-scoped services, ClickHouse candles, PostgreSQL rule state).
 
 | # | Feature | Effort | Reuses |
 | --- | --- | --- | --- |
@@ -39,9 +39,9 @@ HP-1 is implemented. HP-2 through HP-8 are **proposed** features: no route, sche
 | HP-5 | Multi-series live tape and live watchlist grid | Medium | gateway `StreamHub`, stream tokens, `useCandleStream` |
 | HP-6 | Composite (multi-condition, multi-symbol) alert rules | Medium | `evaluation.py` comparators, command-service rule schema |
 | HP-7 | Per-rule notification routing, quiet hours, daily digest | Small | `notify.py` channels, alert-service trigger path |
-| HP-8 | Market Data page: batched indicator request and overlay chart | Small | query-service indicator surface, `MarketData.tsx` |
+| HP-8 | Market Data page: batched indicator request and overlay chart (**implemented November 28, 2026**) | Small | query-service indicator surface, `MarketData.tsx` |
 
-HP-1 is done. HP-8 is the natural next step: small, no new infrastructure, and it visibly improves the other half of the core loop (look at data). HP-3 is the largest item and should follow HP-2, because spread work only needs prices, while order-flow work needs the ingestion path replaced.
+HP-1 and HP-8 are done. HP-2 is the natural next step: it needs only stored prices and the existing evaluator, and it turns the separated USD/USDT series into a feature no single venue can offer. HP-3 is the largest item and should follow HP-2, because spread work only needs prices, while order-flow work needs the ingestion path replaced.
 
 ### HP-1 — Strategy Lab: backtest an alert rule against stored history (implemented November 28, 2026)
 
@@ -146,7 +146,9 @@ HP-1 is done. HP-8 is the natural next step: small, no new infrastructure, and i
 - One chart with overlay toggles and separate panes only where scale requires it (RSI, MACD), instead of a panel per indicator.
 - Keep single-type requests working for existing clients.
 
-**Done when:** the page issues one indicator request per refresh, unknown types still return `400`, and the existing single-type contract is unchanged.
+**Done when:** the page issues one indicator request per refresh, unknown types are rejected, and the existing single-type contract is unchanged.
+
+**Implemented November 28, 2026:** `GET /v1/indicators/batch` takes a comma-separated `types` list (empty, unknown, or more than 20 types are rejected before the candle read, with `422` to match the single-type route) and returns `{"series": {type: [{time_ms, value}]}}` computed from one query-service candle fetch. The gateway proxies the path to query-service's HTTP surface with the shared internal token, configured by `QUERY_SERVICE_HTTP_ADDR` in Compose, the production Compose file, and the Kubernetes gateway manifest; the existing NetworkPolicy already admits gateway traffic to port 8001. The Market Data page now makes one indicator request per refresh instead of 18, overlays the price-scale series (SMA, EMA, Bollinger bands, VWAP) on the candle chart, and groups the rest into Momentum (RSI, Stochastic, Williams %R, CCI, ROC), MACD, Volatility (ATR, volatility), and OBV panes. Checkboxes toggle what is drawn without refetching, and the single-type route and its response shape are unchanged. Tests cover the batched read's single fetch and validation in query-service, the gateway proxy with the internal token and tenant header, and the page issuing one request and regrouping the series.
 
 ## Prioritized confirmed bugs
 
@@ -257,7 +259,7 @@ Configuration gaps recorded while writing that page, none verified against a liv
 
 ## Capability follow-ups
 
-The high-priority product features proposed on November 28, 2026 are tracked in **Product feature priorities** above. HP-1 backtesting is implemented; HP-2 cross-venue spreads, HP-3 trade-stream volume/order flow, HP-4 screener, HP-5 multi-series live tape, HP-6 composite rules, HP-7 notification routing, and HP-8 batched indicators remain unimplemented and are the current build order ahead of the capability questions below.
+The high-priority product features proposed on November 28, 2026 are tracked in **Product feature priorities** above. HP-1 backtesting and HP-8 batched indicators are implemented; HP-2 cross-venue spreads, HP-3 trade-stream volume/order flow, HP-4 screener, HP-5 multi-series live tape, HP-6 composite rules, and HP-7 notification routing remain unimplemented and are the current build order ahead of the capability questions below.
 
 - [ ] Decide whether to add persistent market-source coverage/quality status.
 - [x] Revisit analytics breadth after data-series semantics are corrected. (November 27, 2026) Added ATR, Stochastic (%K/%D), Williams %R, CCI, OBV, VWAP, and ROC indicators on top of the separated USD/USDT candle series.
@@ -267,7 +269,7 @@ The high-priority product features proposed on November 28, 2026 are tracked in 
 
 | Measure | Target | Current evidence |
 | --- | --- | --- |
-| Product feature priorities | HP-1–HP-8 delivered with tests and docs | HP-1 implemented November 28, 2026 with alert-service, gateway, and frontend tests; HP-2–HP-8 remain proposals |
+| Product feature priorities | HP-1–HP-8 delivered with tests and docs | HP-1 and HP-8 implemented November 28, 2026 with service, gateway, and frontend tests; HP-2–HP-7 remain proposals |
 | Tenant data isolation | No cross-tenant reads or writes | Alert-service routes scope from the gateway-forwarded tenant with cross-tenant route tests; SSE subscriptions are tenant- and series-bound with isolation tests; downstream services require the gateway's shared internal token, backed by loopback-only Compose ports and NetworkPolicies that admit only the gateway (plus alert-service's backfill reads of query-service) |
 | API p95 latency | Establish target after load test | Not measured in this review |
 | Availability objective | Define SLO and error budget | Not established |

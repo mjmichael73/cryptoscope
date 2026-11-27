@@ -19,6 +19,12 @@ class IndicatorPointOut(BaseModel):
     value: float
 
 
+class IndicatorBatchOut(BaseModel):
+    """Several indicator series computed from one candle read."""
+
+    series: dict[str, list[IndicatorPointOut]]
+
+
 class SymbolsOut(BaseModel):
     symbols: list[str]
 

@@ -30,6 +30,7 @@ type QueryService interface {
 
 type Gateway struct {
 	query        QueryService
+	queryProxy   *httputil.ReverseProxy
 	command      *httputil.ReverseProxy
 	alert        *httputil.ReverseProxy
 	logger       *slog.Logger
@@ -62,6 +63,16 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 		g.command = &httputil.ReverseProxy{}
 	} else {
 		g.command = httputil.NewSingleHostReverseProxy(target)
+	}
+
+	// The batched indicator read lives on query-service's REST surface, which
+	// requires the same internal token as the command and alert proxies.
+	queryTarget, err := url.Parse(cfg.QueryHTTP)
+	if err != nil {
+		logger.Error("invalid query service URL", "error", err)
+		g.queryProxy = &httputil.ReverseProxy{}
+	} else {
+		g.queryProxy = httputil.NewSingleHostReverseProxy(queryTarget)
 	}
 
 	alertTarget, err := url.Parse(cfg.AlertHTTP)
@@ -101,6 +112,7 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/candles", g.getCandles)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/candles/export", g.exportCandles)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/indicators", g.getIndicator)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/indicators/batch", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/symbols", g.listSymbols)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/symbols/search", g.searchSymbols)
 
@@ -376,6 +388,11 @@ func (g *Gateway) proxyToCommand(w http.ResponseWriter, r *http.Request) {
 func (g *Gateway) proxyToAlert(w http.ResponseWriter, r *http.Request) {
 	g.addInternalAuth(r)
 	g.alert.ServeHTTP(w, r)
+}
+
+func (g *Gateway) proxyToQuery(w http.ResponseWriter, r *http.Request) {
+	g.addInternalAuth(r)
+	g.queryProxy.ServeHTTP(w, r)
 }
 
 func (g *Gateway) proxyToCommandHealth(w http.ResponseWriter, r *http.Request) {

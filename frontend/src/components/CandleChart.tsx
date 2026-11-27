@@ -9,12 +9,22 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { BacktestTrigger, Candle } from "../types";
+import type { BacktestTrigger, Candle, IndicatorPoint } from "../types";
+
+/** A price-scale indicator drawn as a line over the candles. */
+export interface ChartOverlay {
+  key: string;
+  label: string;
+  color: string;
+  points: IndicatorPoint[];
+}
 
 interface Props {
   candles: Candle[];
   /** Trigger points to mark on the candle whose close produced them. */
   markers?: BacktestTrigger[];
+  /** Overlay lines, such as moving averages or Bollinger bands. */
+  overlays?: ChartOverlay[];
 }
 
 function formatTime(ms: number): string {
@@ -22,18 +32,30 @@ function formatTime(ms: number): string {
   return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
 }
 
-export default function CandleChart({ candles, markers = [] }: Props) {
+export default function CandleChart({ candles, markers = [], overlays = [] }: Props) {
   // Markers are keyed by candle open time, so a trigger is only drawn when its
   // candle is part of the requested range.
   const markerCloseByOpen = new Map(
     markers.map((marker) => [marker.open_time_ms, marker.close]),
   );
-  const data = candles.map((c) => ({
-    ...c,
-    t: formatTime(c.open_time_ms),
-    color: c.close >= c.open ? "#22c55e" : "#ef4444",
-    trigger_close: markerCloseByOpen.get(c.open_time_ms),
+  // Overlay series can start later than the candles (a moving average needs a
+  // full window), so each value is looked up by the candle's open time.
+  const overlayValues = overlays.map((overlay) => ({
+    ...overlay,
+    values: new Map(overlay.points.map((point) => [point.time_ms, point.value])),
   }));
+  const data = candles.map((c) => {
+    const row: Record<string, string | number | undefined> = {
+      ...c,
+      t: formatTime(c.open_time_ms),
+      color: c.close >= c.open ? "#22c55e" : "#ef4444",
+      trigger_close: markerCloseByOpen.get(c.open_time_ms),
+    };
+    for (const overlay of overlayValues) {
+      row[overlay.key] = overlay.values.get(c.open_time_ms);
+    }
+    return row;
+  });
 
   if (data.length === 0) {
     return (
@@ -72,6 +94,19 @@ export default function CandleChart({ candles, markers = [] }: Props) {
           strokeWidth={2}
           dot={false}
         />
+        {overlayValues.map((overlay) => (
+          <Line
+            key={overlay.key}
+            type="monotone"
+            dataKey={overlay.key}
+            name={overlay.label}
+            stroke={overlay.color}
+            strokeWidth={1.5}
+            dot={false}
+            connectNulls
+            isAnimationActive={false}
+          />
+        ))}
         {markers.length > 0 && (
           <Scatter
             dataKey="trigger_close"

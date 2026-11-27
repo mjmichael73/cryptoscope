@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from app.api.deps import require_tenant
 from app.api.schemas import (
     CandleOut,
+    IndicatorBatchOut,
     IndicatorPointOut,
     SymbolSearchOut,
     SymbolsOut,
@@ -79,6 +80,37 @@ async def get_indicator(
     except ValidationError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
     return [IndicatorPointOut(time_ms=p.time_ms, value=p.value) for p in points]
+
+
+@router.get("/indicators/batch", response_model=IndicatorBatchOut)
+async def get_indicators(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    types: str = Query(min_length=1),
+    interval: str = Query(default="1m"),
+    period: int = Query(default=14, ge=1),
+    from_ms: int = Query(default=0),
+    to_ms: int = Query(default=2**63 - 1),
+) -> IndicatorBatchOut:
+    """Compute several indicator series from one candle read.
+
+    ``types`` is a comma-separated list. Unknown types and oversized lists are
+    rejected with 422 before any candles are fetched.
+    """
+    kinds = [kind.strip() for kind in types.split(",") if kind.strip()]
+    try:
+        series = await _service(request).get_indicators(
+            tenant.id, symbol, interval, kinds, period, from_ms, to_ms
+        )
+    except ValidationError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    return IndicatorBatchOut(
+        series={
+            kind: [IndicatorPointOut(time_ms=p.time_ms, value=p.value) for p in points]
+            for kind, points in series.items()
+        }
+    )
 
 
 @router.get("/symbols", response_model=SymbolsOut)

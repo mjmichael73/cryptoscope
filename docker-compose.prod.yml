@@ -263,6 +263,7 @@ services:
       DEV_MODE: "false"
       API_GATEWAY_HTTP_PORT: "8080"
       QUERY_SERVICE_GRPC_ADDR: query-service:9001
+      QUERY_SERVICE_HTTP_ADDR: http://query-service:8001
       COMMAND_SERVICE_HTTP_ADDR: http://command-service:8002
       ALERT_SERVICE_HTTP_ADDR: http://alert-service:8003
       REDIS_ADDR: ${REDIS_ADDR:?Set REDIS_ADDR to the AUTH+TLS endpoint in .env}

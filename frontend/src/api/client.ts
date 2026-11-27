@@ -8,6 +8,7 @@ import type {
   BacktestRun,
   Candle,
   IndicatorPoint,
+  IndicatorSeries,
   SymbolSummary,
   Watchlist,
 } from '../types';
@@ -107,6 +108,21 @@ export const client = {
   ): Promise<{ points: IndicatorPoint[] }> {
     const p = new URLSearchParams({ symbol, type, interval, period: String(period) });
     return api(`/v1/indicators?${p}`);
+  },
+
+  getIndicators(
+    symbol: string,
+    types: string[],
+    interval: string,
+    period = 14,
+  ): Promise<{ series: IndicatorSeries }> {
+    const p = new URLSearchParams({
+      symbol,
+      types: types.join(','),
+      interval,
+      period: String(period),
+    });
+    return api(`/v1/indicators/batch?${p}`);
   },
 
   createStreamToken(

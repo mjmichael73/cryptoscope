@@ -18,6 +18,7 @@ type Config struct {
 	HTTPPort    string
 	MetricsPort string
 	GRPCAddr    string
+	QueryHTTP   string
 	CommandHTTP string
 	AlertHTTP   string
 
@@ -57,6 +58,7 @@ func Load() Config {
 		HTTPPort:    ":" + shared.Getenv("API_GATEWAY_HTTP_PORT", "8080"),
 		MetricsPort: ":" + shared.Getenv("PROMETHEUS_METRICS_PORT", "9101"),
 		GRPCAddr:    shared.Getenv("QUERY_SERVICE_GRPC_ADDR", "localhost:9001"),
+		QueryHTTP:   shared.Getenv("QUERY_SERVICE_HTTP_ADDR", "http://localhost:8001"),
 		CommandHTTP: shared.Getenv("COMMAND_SERVICE_HTTP_ADDR", "http://localhost:8002"),
 		AlertHTTP:   shared.Getenv("ALERT_SERVICE_HTTP_ADDR", "http://localhost:8003"),
 

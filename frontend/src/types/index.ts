@@ -12,6 +12,9 @@ export interface IndicatorPoint {
   value: number;
 }
 
+/** Series returned by the batched indicator read, keyed by indicator type. */
+export type IndicatorSeries = Record<string, IndicatorPoint[]>;
+
 export type Comparator =
   | "above"
   | "below"

@@ -30,6 +30,7 @@ All routes below require gateway authentication outside development mode.
 | --- | --- | --- |
 | `GET /v1/candles` | `symbol` required; `interval` defaults to `1m`; `from_ms`/`to_ms` Unix milliseconds default to the last 24 hours | `{"candles":[{ "open_time_ms", "open", "high", "low", "close", "volume" }]}` |
 | `GET /v1/indicators` | `symbol`, `type` required; `interval` defaults to `1m`; `period` parsed as integer | `{"points":[{"time_ms","value"}]}` |
+| `GET /v1/indicators/batch` | `symbol` and `types` required (`types` is a comma-separated list of at most 20); `interval` defaults to `1m`; `period` defaults to 14 | `{"series":{"sma":[{"time_ms","value"}],"rsi":[...]}}` |
 | `GET /v1/symbols` | — | `{"symbols":[...]}` |
 | `GET /v1/symbols/search` | `q` optional (max 100 characters); `limit` optional (1–200, default 50) | `{"symbols":[{"symbol","first_open_time_ms","last_open_time_ms","candle_count","intervals"}]}` |
 | `GET /v1/candles/export` | `symbol` required; `interval`, `from_ms`, `to_ms` optional; `format` is `csv` (default) or `json` | A download: `text/csv; charset=utf-8` with header `open_time_ms,open_time,open,high,low,close,volume`, or `application/json` with an array of the same fields, plus `Content-Disposition: attachment; filename="<symbol>_<interval>_candles.<format>"`; an unknown format returns `400` |
@@ -39,6 +40,8 @@ All routes below require gateway authentication outside development mode.
 The stream token is the preferred SSE authorization path. Each connection subscribes to exactly one tenant/symbol/interval series; `candle` events include `open_time_ms`, OHLCV, `symbol`, and `interval`, and the hub never delivers another tenant's or series' candles. The stream route no longer emits a wildcard CORS origin; cross-origin browser connections rely on `CORS_ALLOWED_ORIGINS`.
 
 Indicators accepted by query-service include `sma`, `ema`, `volatility`, `rsi`, `macd`, `macd_signal`, `macd_histogram`, `bb_upper`, `bb_middle`, `bb_lower`, `atr`, `stoch_k`, `stoch_d`, `williams_r`, `cci`, `obv`, `vwap`, and `roc`; behavior and parameters are implemented in `services/query-service/app/domain/indicators.py`. The gateway gRPC client surface passes only the indicator type and period, so do not assume all advanced indicator parameters are configurable through HTTP.
+
+The batched read computes every requested series from a single candle query and returns them keyed by type, so a page that displays many indicators makes one request per refresh instead of one per series. Unknown types, an empty `types` list, and more than 20 types return `422` before any candles are read, and the single-type route keeps its existing response shape. The gateway reaches this route over query-service's HTTP surface with the shared internal token; the tenant still comes from the gateway identity.
 
 The gateway export route reads through gRPC and serializes CSV or JSON itself rather than proxying to the query-service HTTP route; both implementations use the same CSV column order and JSON field names. CSV is the default when `format` is omitted, and any value other than `csv` or `json` is rejected with `400`.
 

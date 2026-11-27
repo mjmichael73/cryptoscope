@@ -33,6 +33,8 @@ spec:
               value: "8080"
             - name: QUERY_SERVICE_GRPC_ADDR
               value: "query-service:9001"
+            - name: QUERY_SERVICE_HTTP_ADDR
+              value: "http://query-service:8001"
             - name: COMMAND_SERVICE_HTTP_ADDR
               value: "http://command-service:8002"
             - name: ALERT_SERVICE_HTTP_ADDR

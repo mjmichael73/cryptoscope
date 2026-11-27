@@ -1,31 +1,63 @@
 import { useCallback, useEffect, useState } from "react";
 import { client } from "../api/client";
 import CandleChart from "../components/CandleChart";
-import IndicatorChart from "../components/IndicatorChart";
+import IndicatorChart, {
+  type IndicatorChartSeries,
+} from "../components/IndicatorChart";
 import { downloadBlob, useCandleStream } from "../hooks/useCandleStream";
-import type { Candle, IndicatorPoint } from "../types";
+import type { Candle, IndicatorPoint, IndicatorSeries } from "../types";
 
 const INTERVALS = ["1m", "5m", "1h", "1d"];
-const INDICATOR_TYPES = [
-  { value: "sma", label: "SMA", color: "#a78bfa" },
-  { value: "ema", label: "EMA", color: "#f472b6" },
-  { value: "volatility", label: "Volatility", color: "#fbbf24" },
-  { value: "rsi", label: "RSI", color: "#e879f9" },
-  { value: "macd", label: "MACD", color: "#34d399" },
-  { value: "macd_signal", label: "MACD Signal", color: "#22d3ee" },
-  { value: "macd_histogram", label: "MACD Hist", color: "#60a5fa" },
-  { value: "bb_upper", label: "BB Upper", color: "#f87171" },
-  { value: "bb_middle", label: "BB Middle", color: "#94a3b8" },
-  { value: "bb_lower", label: "BB Lower", color: "#fb923c" },
-  { value: "atr", label: "ATR", color: "#38bdf8" },
-  { value: "stoch_k", label: "Stoch %K", color: "#4ade80" },
-  { value: "stoch_d", label: "Stoch %D", color: "#facc15" },
-  { value: "williams_r", label: "Williams %R", color: "#fb7185" },
-  { value: "cci", label: "CCI", color: "#c084fc" },
-  { value: "obv", label: "OBV", color: "#2dd4bf" },
-  { value: "vwap", label: "VWAP", color: "#f97316" },
-  { value: "roc", label: "ROC", color: "#818cf8" },
+
+// Indicators share a scale when they are drawn together: price-scale series go
+// on the candle chart, oscillators into one momentum pane, and MACD, volatility,
+// and volume each get their own pane because their units differ.
+type Pane = "price" | "momentum" | "macd" | "volatility" | "volume";
+
+const INDICATOR_TYPES: {
+  value: string;
+  label: string;
+  color: string;
+  pane: Pane;
+}[] = [
+  { value: "sma", label: "SMA", color: "#a78bfa", pane: "price" },
+  { value: "ema", label: "EMA", color: "#f472b6", pane: "price" },
+  { value: "bb_upper", label: "BB Upper", color: "#f87171", pane: "price" },
+  { value: "bb_middle", label: "BB Middle", color: "#94a3b8", pane: "price" },
+  { value: "bb_lower", label: "BB Lower", color: "#fb923c", pane: "price" },
+  { value: "vwap", label: "VWAP", color: "#f97316", pane: "price" },
+  { value: "rsi", label: "RSI", color: "#e879f9", pane: "momentum" },
+  { value: "stoch_k", label: "Stoch %K", color: "#4ade80", pane: "momentum" },
+  { value: "stoch_d", label: "Stoch %D", color: "#facc15", pane: "momentum" },
+  { value: "williams_r", label: "Williams %R", color: "#fb7185", pane: "momentum" },
+  { value: "cci", label: "CCI", color: "#c084fc", pane: "momentum" },
+  { value: "roc", label: "ROC", color: "#818cf8", pane: "momentum" },
+  { value: "macd", label: "MACD", color: "#34d399", pane: "macd" },
+  { value: "macd_signal", label: "MACD Signal", color: "#22d3ee", pane: "macd" },
+  { value: "macd_histogram", label: "MACD Hist", color: "#60a5fa", pane: "macd" },
+  { value: "atr", label: "ATR", color: "#38bdf8", pane: "volatility" },
+  { value: "volatility", label: "Volatility", color: "#fbbf24", pane: "volatility" },
+  { value: "obv", label: "OBV", color: "#2dd4bf", pane: "volume" },
 ];
+
+const PANES: { id: Exclude<Pane, "price">; label: string }[] = [
+  { id: "momentum", label: "Momentum" },
+  { id: "macd", label: "MACD" },
+  { id: "volatility", label: "Volatility" },
+  { id: "volume", label: "On-balance volume" },
+];
+
+const DEFAULT_VISIBLE = new Set([
+  "sma",
+  "ema",
+  "bb_upper",
+  "bb_middle",
+  "bb_lower",
+  "rsi",
+  "macd",
+  "macd_signal",
+  "atr",
+]);
 
 export default function MarketData() {
   const [symbols, setSymbols] = useState<string[]>([]);
@@ -34,9 +66,10 @@ export default function MarketData() {
   const [loadingCandles, setLoadingCandles] = useState(false);
   const [initialCandles, setInitialCandles] = useState<Candle[]>([]);
   const { candles, connected, reconnects } = useCandleStream(symbol, interval_, initialCandles);
-  const [indicators, setIndicators] = useState<
-    { type: string; points: IndicatorPoint[]; color: string }[]
-  >([]);
+  const [indicatorSeries, setIndicatorSeries] = useState<IndicatorSeries>({});
+  const [visibleSeries, setVisibleSeries] = useState<Set<string>>(
+    () => new Set(DEFAULT_VISIBLE),
+  );
   const [loadingIndicators, setLoadingIndicators] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,23 +105,20 @@ export default function MarketData() {
     [symbol, interval_],
   );
 
+  // Every indicator is fetched in one request, so the page makes a single
+  // indicator call per refresh no matter how many series are shown.
   const loadIndicators = useCallback(async () => {
     setLoadingIndicators(true);
     try {
-      const results = await Promise.all(
-        INDICATOR_TYPES.map((it) =>
-          client.getIndicator(symbol, it.value, interval_, 14),
-        ),
+      const r = await client.getIndicators(
+        symbol,
+        INDICATOR_TYPES.map((indicator) => indicator.value),
+        interval_,
+        14,
       );
-      setIndicators(
-        results.map((r, i) => ({
-          type: INDICATOR_TYPES[i].label,
-          points: r.points,
-          color: INDICATOR_TYPES[i].color,
-        })),
-      );
+      setIndicatorSeries(r.series);
     } catch {
-      // partial failure is fine
+      // Keep the previous series rather than blanking every pane on one failure.
     } finally {
       setLoadingIndicators(false);
     }
@@ -106,6 +136,34 @@ export default function MarketData() {
     const timer = window.setInterval(refresh, 60_000);
     return () => window.clearInterval(timer);
   }, [loadCandles, loadIndicators, symbol, interval_]);
+
+  const toggleSeries = (value: string) => {
+    setVisibleSeries((previous) => {
+      const next = new Set(previous);
+      if (next.has(value)) next.delete(value);
+      else next.add(value);
+      return next;
+    });
+  };
+
+  const selectedSeries = (pane: Pane): IndicatorChartSeries[] =>
+    INDICATOR_TYPES.filter(
+      (indicator) =>
+        indicator.pane === pane && visibleSeries.has(indicator.value),
+    )
+      .map((indicator) => ({
+        key: indicator.value,
+        label: indicator.label,
+        color: indicator.color,
+        points: indicatorSeries[indicator.value] as IndicatorPoint[] | undefined,
+      }))
+      .filter((serie): serie is IndicatorChartSeries => (serie.points?.length ?? 0) > 0);
+
+  const overlaySeries = selectedSeries("price");
+  const visiblePanes = PANES.map((pane) => ({
+    ...pane,
+    series: selectedSeries(pane.id),
+  })).filter((pane) => pane.series.length > 0);
 
   return (
     <div className="space-y-6 max-w-6xl">
@@ -172,6 +230,42 @@ export default function MarketData() {
       )}
 
       <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-medium text-gray-300">
+            Indicators — {symbol} ({interval_})
+          </h3>
+          <span className="text-xs text-gray-500">
+            {overlaySeries.length} overlaid on price · 14-period
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          {INDICATOR_TYPES.map((indicator) => (
+            <label
+              key={indicator.value}
+              className="flex items-center gap-2 text-xs text-gray-300"
+            >
+              <input
+                type="checkbox"
+                checked={visibleSeries.has(indicator.value)}
+                onChange={() => toggleSeries(indicator.value)}
+                className="accent-violet-500"
+              />
+              <span
+                aria-hidden="true"
+                className="inline-block h-2 w-2 shrink-0 rounded-full"
+                style={{ backgroundColor: indicator.color }}
+              />
+              {indicator.label}
+            </label>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-gray-500">
+          Toggles only change what is drawn; all series come from the same
+          request.
+        </p>
+      </div>
+
+      <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-sm font-medium text-gray-300">
             Candles — {symbol} ({interval_})
@@ -194,24 +288,24 @@ export default function MarketData() {
             Loading...
           </div>
         ) : (
-          <CandleChart candles={candles} />
+          <CandleChart candles={candles} overlays={overlaySeries} />
         )}
       </div>
 
-      {indicators.map((ind) => (
+      {visiblePanes.map((pane) => (
         <div
-          key={ind.type}
+          key={pane.id}
           className="rounded-lg border border-gray-800 bg-gray-900 p-4"
         >
           <h3 className="text-sm font-medium text-gray-300 mb-3">
-            {ind.type} (14) — {symbol} ({interval_})
+            {pane.label} — {symbol} ({interval_})
           </h3>
           {loadingIndicators ? (
-            <div className="flex h-48 items-center justify-center text-gray-500">
+            <div className="flex h-44 items-center justify-center text-gray-500">
               Loading...
             </div>
           ) : (
-            <IndicatorChart points={ind.points} color={ind.color} />
+            <IndicatorChart series={pane.series} />
           )}
         </div>
       ))}

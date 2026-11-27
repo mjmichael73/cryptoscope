@@ -9,9 +9,16 @@ import {
 } from "recharts";
 import type { IndicatorPoint } from "../types";
 
-interface Props {
+export interface IndicatorChartSeries {
+  key: string;
+  label: string;
+  color: string;
   points: IndicatorPoint[];
-  color?: string;
+}
+
+interface Props {
+  series: IndicatorChartSeries[];
+  height?: number;
 }
 
 function formatTime(ms: number): string {
@@ -19,25 +26,34 @@ function formatTime(ms: number): string {
   return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
 }
 
-export default function IndicatorChart({
-  points,
-  color = "#a78bfa",
-}: Props) {
-  const data = points.map((p) => ({
-    t: formatTime(p.time_ms),
-    value: p.value,
-  }));
+// Indicators start at different offsets (RSI needs a warm-up, MACD needs 26
+// closes), so the pane is built from one row per timestamp and each line simply
+// has no value before its own first point.
+function mergeSeries(series: IndicatorChartSeries[]) {
+  const rows = new Map<number, Record<string, string | number>>();
+  for (const line of series) {
+    for (const point of line.points) {
+      const row = rows.get(point.time_ms) ?? { t: formatTime(point.time_ms) };
+      row[line.key] = point.value;
+      rows.set(point.time_ms, row);
+    }
+  }
+  return [...rows.entries()].sort(([a], [b]) => a - b).map(([, row]) => row);
+}
+
+export default function IndicatorChart({ series, height = 180 }: Props) {
+  const data = mergeSeries(series);
 
   if (data.length === 0) {
     return (
-      <div className="flex h-48 items-center justify-center text-gray-500">
+      <div className="flex h-44 items-center justify-center text-gray-500">
         No indicator data
       </div>
     );
   }
 
   return (
-    <ResponsiveContainer width="100%" height={200}>
+    <ResponsiveContainer width="100%" height={height}>
       <LineChart data={data}>
         <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
         <XAxis dataKey="t" stroke="#94a3b8" tick={{ fontSize: 11 }} />
@@ -55,14 +71,21 @@ export default function IndicatorChart({
             fontSize: 12,
           }}
           labelStyle={{ color: "#94a3b8" }}
+          formatter={(v: number) => v.toFixed(2)}
         />
-        <Line
-          type="monotone"
-          dataKey="value"
-          stroke={color}
-          strokeWidth={2}
-          dot={false}
-        />
+        {series.map((line) => (
+          <Line
+            key={line.key}
+            type="monotone"
+            dataKey={line.key}
+            name={line.label}
+            stroke={line.color}
+            strokeWidth={2}
+            dot={false}
+            connectNulls
+            isAnimationActive={false}
+          />
+        ))}
       </LineChart>
     </ResponsiveContainer>
   );
