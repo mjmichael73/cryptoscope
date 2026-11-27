@@ -32,6 +32,10 @@ type Tick struct {
 	Volume   float64 `json:"volume"`
 	Source   string  `json:"source"`
 	TsMillis int64   `json:"ts_millis"`
+	// BuyVolume is the taker-buy part of Volume; TradeCount is how many trades
+	// the tick represents (0 for older producers, which count as one tick).
+	BuyVolume  float64 `json:"buy_volume"`
+	TradeCount int64   `json:"trade_count"`
 }
 
 // Candle is an aggregated open, high, low, close bar for one symbol over one
@@ -45,6 +49,8 @@ type Candle struct {
 	Low        float64 `json:"low"`
 	Close      float64 `json:"close"`
 	Volume     float64 `json:"volume"`
+	// BuyVolume is the taker-buy part of Volume; Volume-BuyVolume is taker sell.
+	BuyVolume  float64 `json:"buy_volume"`
 	TradeCount int64   `json:"trade_count"`
 }
 

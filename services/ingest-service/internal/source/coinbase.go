@@ -11,17 +11,27 @@ import (
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/domain"
 )
 
-// Coinbase reads prices from the public Coinbase Exchange API.
+// coinbaseTradePageSize is the largest page /products/{id}/trades returns.
+const coinbaseTradePageSize = 1000
+
+// Coinbase reads recent trades from the public Coinbase Exchange API.
 //
 // Coinbase trades USD pairs and uses a product id like BTC-USD, while our
 // configured symbols are USDT pairs (BTCUSDT). We translate the requested
 // symbol into the product id, but the tick keeps the quote it was actually
-// priced in: a BTC-USD quote is published as BTCUSD so it never aggregates
-// into the BTCUSDT candle series. Those are different quotes and mixing them
-// silently corrupts open/high/low/close.
+// priced in: a BTC-USD quote is published as BTCUSD so it never aggregates into
+// the BTCUSDT candle series.
+//
+// Volume comes from trades, not from the ticker's rolling 24-hour volume: the
+// aggregator adds each tick's volume to the current candle, so a rolling figure
+// would inflate the bar. The highest trade id seen per product is kept in
+// memory; a fresh process seeds it from the newest page and starts counting
+// after it.
 type Coinbase struct {
 	baseURL string
 	client  *http.Client
+	cursors map[string]int64
+	seeded  map[string]bool
 }
 
 // NewCoinbase builds a Coinbase source pointing at the given base URL.
@@ -29,18 +39,23 @@ func NewCoinbase(baseURL string) *Coinbase {
 	return &Coinbase{
 		baseURL: baseURL,
 		client:  &http.Client{Timeout: 10 * time.Second},
+		cursors: map[string]int64{},
+		seeded:  map[string]bool{},
 	}
 }
 
 // Name returns the provider name.
 func (c *Coinbase) Name() string { return "coinbase" }
 
-type coinbaseTicker struct {
-	Price  string `json:"price"`
-	Volume string `json:"volume"`
+type coinbaseTrade struct {
+	TradeID int64  `json:"trade_id"`
+	Price   string `json:"price"`
+	Size    string `json:"size"`
+	Side    string `json:"side"`
+	Time    string `json:"time"`
 }
 
-// Fetch queries the ticker endpoint for each symbol one product at a time.
+// Fetch queries recent trades for each requested symbol one product at a time.
 // The returned tick is labelled with the product's own symbol (BTCUSD for
 // BTC-USD), not the requested USDT symbol.
 //
@@ -60,51 +75,156 @@ func (c *Coinbase) Fetch(ctx context.Context, symbols []string) (FetchResult, er
 			result.Misses = append(result.Misses, SymbolMiss{Symbol: symbol, Reason: ReasonUnsupportedSymbol})
 			continue
 		}
-		tick, err := c.fetchOne(ctx, product)
+		tick, miss, gaps, ok, err := c.fetchProduct(ctx, product)
 		if err != nil {
 			// A single failed product should not fail the whole batch.
 			result.Misses = append(result.Misses, SymbolMiss{Symbol: symbol, Reason: ReasonRequestFailed})
 			continue
 		}
-		result.Ticks = append(result.Ticks, tick)
+		if miss != nil {
+			result.Misses = append(result.Misses, SymbolMiss{Symbol: symbol, Reason: *miss})
+			continue
+		}
+		if gaps > 0 {
+			result.TradeGaps = append(result.TradeGaps, SymbolGap{Symbol: symbol, MissedTrades: gaps})
+		}
+		if ok {
+			result.Ticks = append(result.Ticks, tick)
+		}
 	}
 	return result, nil
 }
 
-func (c *Coinbase) fetchOne(ctx context.Context, product string) (domain.Tick, error) {
-	endpoint := fmt.Sprintf("%s/products/%s/ticker", c.baseURL, product)
+// fetchProduct reads the newest trade page and folds trades newer than the
+// cursor into one tick. The first poll only seeds the cursor.
+func (c *Coinbase) fetchProduct(
+	ctx context.Context, product string,
+) (domain.Tick, *string, int64, bool, error) {
+	trades, err := c.fetchTrades(ctx, product)
+	if err != nil {
+		return domain.Tick{}, nil, 0, false, err
+	}
+
+	var newest int64
+	for _, trade := range trades {
+		if trade.TradeID > newest {
+			newest = trade.TradeID
+		}
+	}
+
+	cursor, seeded := c.cursors[product]
+	if !seeded {
+		// Seed from the newest trade so trades already counted by a previous
+		// process are not counted twice.
+		c.cursors[product] = newest
+		c.seeded[product] = true
+		return domain.Tick{}, nil, 0, false, nil
+	}
+
+	var (
+		price, volume, buy float64
+		newestNew          int64
+		count, newTrades   int64
+		lastTime           time.Time
+	)
+	for _, trade := range trades {
+		if trade.TradeID <= cursor {
+			continue
+		}
+		newTrades++
+		size, sizeErr := parseFloat(trade.Size)
+		if sizeErr != nil || size < 0 {
+			continue
+		}
+		p, priceErr := parseFloat(trade.Price)
+		if priceErr != nil || p <= 0 {
+			continue
+		}
+		// The page is newest first; keep the newest trade's price as the tick.
+		if trade.TradeID > newestNew {
+			newestNew = trade.TradeID
+			price = p
+		}
+		volume += size
+		if strings.EqualFold(trade.Side, "buy") {
+			buy += size
+		}
+		if ts, timeErr := time.Parse(time.RFC3339Nano, trade.Time); timeErr == nil && ts.After(lastTime) {
+			lastTime = ts
+		}
+		count++
+	}
+
+	var gap int64
+	if len(trades) == coinbaseTradePageSize && newest > 0 {
+		oldest := trades[len(trades)-1].TradeID
+		if oldest > cursor+1 {
+			// More trades arrived than one page can show; advance past them and
+			// report the gap instead of silently under-counting.
+			gap = oldest - cursor - 1
+		}
+	}
+	c.cursors[product] = newest
+
+	if newTrades == 0 {
+		return domain.Tick{}, nil, gap, false, nil
+	}
+	if count == 0 {
+		reason := ReasonUnparsablePrice
+		return domain.Tick{}, &reason, gap, false, nil
+	}
+	tick, ok := buildCoinbaseTick(product, price, volume, buy, lastTime, count, true)
+	return tick, nil, gap, ok, nil
+}
+
+func buildCoinbaseTick(
+	product string, price, volume, buy float64, lastTime time.Time, count int64, ok bool,
+) (domain.Tick, bool) {
+	if !ok {
+		return domain.Tick{}, false
+	}
+	ts := lastTime.UnixMilli()
+	if ts <= 0 {
+		ts = time.Now().UnixMilli()
+	}
+	if buy > volume {
+		buy = volume
+	}
+	return domain.Tick{
+		Symbol:     productSymbol(product),
+		Price:      price,
+		Volume:     volume,
+		BuyVolume:  buy,
+		TradeCount: count,
+		Source:     "coinbase",
+		TsMillis:   ts,
+	}, true
+}
+
+func (c *Coinbase) fetchTrades(ctx context.Context, product string) ([]coinbaseTrade, error) {
+	endpoint := fmt.Sprintf(
+		"%s/products/%s/trades?limit=%d", c.baseURL, product, coinbaseTradePageSize,
+	)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return domain.Tick{}, err
+		return nil, err
 	}
 	req.Header.Set("User-Agent", "cryptoscope-ingest")
 
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return domain.Tick{}, err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return domain.Tick{}, fmt.Errorf("coinbase status %d for %s", resp.StatusCode, product)
+		return nil, fmt.Errorf("coinbase status %d for %s", resp.StatusCode, product)
 	}
 
-	var ticker coinbaseTicker
-	if err := json.NewDecoder(resp.Body).Decode(&ticker); err != nil {
-		return domain.Tick{}, err
+	var trades []coinbaseTrade
+	if err := json.NewDecoder(resp.Body).Decode(&trades); err != nil {
+		return nil, err
 	}
-	price, err := parseFloat(ticker.Price)
-	if err != nil {
-		return domain.Tick{}, err
-	}
-	volume, _ := parseFloat(ticker.Volume)
-
-	return domain.Tick{
-		Symbol:   productSymbol(product),
-		Price:    price,
-		Volume:   volume,
-		Source:   "coinbase",
-		TsMillis: time.Now().UnixMilli(),
-	}, nil
+	return trades, nil
 }
 
 // productSymbol converts a Coinbase product id into the internal symbol for the

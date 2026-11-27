@@ -26,7 +26,7 @@ The gateway is the client edge. In non-development mode it validates Keycloak RS
 
 | Service | Inputs | Work and outputs |
 | --- | --- | --- |
-| `ingest-service` | Binance and Coinbase public REST polling | Normalizes current-price ticks, uses Redis dedupe, publishes to Kafka |
+| `ingest-service` | Binance and Coinbase public trade REST polling | Folds each poll's new trades into one tick per symbol with volume, taker-buy split, and trade count; uses Redis dedupe and publishes to Kafka |
 | `stream-processor` | Raw tick topic | Archives ticks in MongoDB, aggregates configured intervals, writes candles to ClickHouse, emits `candle_updated` events, copies unparseable payloads to the dead-letter topic |
 | `query-service` | REST and gRPC requests | Tenant-scoped candle, indicator, symbol-search, and export reads from ClickHouse |
 | `command-service` | Gateway HTTP proxy | Tenant-scoped watchlist and alert-rule writes in PostgreSQL; publishes domain events |
@@ -38,7 +38,9 @@ The API gateway serves client REST and SSE; query-service also has its own HTTP 
 ## Storage and messaging
 
 - **Kafka** carries `market.ticks.raw` and `domain.events`; `alerts.triggers` is the configured notification event topic. `market.ticks.dlq` holds ticks the stream processor could not parse, with the source topic, partition, offset, key, error, and the original bytes (base64 in JSON) so a record can be inspected and replayed. A dead-letter write must succeed before the source offset is committed, so a broker outage retries the message instead of losing it.
-- **ClickHouse** stores candle rows keyed by tenant, symbol, interval, and open time. The stream processor uses `ReplacingMergeTree` for repeated writes.
+- **ClickHouse** stores candle rows keyed by tenant, symbol, interval, and open time, including `volume`, `buy_volume`, and `trade_count`. The stream processor uses `ReplacingMergeTree` for repeated writes and adds `buy_volume` to older tables in place.
+
+Volume semantics: both ingestion sources read trades (`/api/v3/aggTrades` and `/products/{id}/trades`), so candle volume is the base-asset quantity traded during that interval rather than a provider's rolling 24-hour figure. `buy_volume` is the taker-buy share; taker sell is `volume - buy_volume`. Binance is read by aggregate-trade id with up to five pages per poll (leftover trades continue next poll), while Coinbase reads one newest-first page, so a Coinbase burst above 1,000 trades per poll under-counts that interval and is logged. Each process seeds its cursors from the newest trade, so restarts do not re-count trades; trades during downtime are not backfilled.
 - **MongoDB** stores individual raw tick documents in `raw_ticks` for audit/replay use.
 - **PostgreSQL** holds tenants, watchlists, alert rules, alert triggers, the alert engine's rolling `price_history` closes, `backfill_jobs`, and `backtest_runs`. Command-service migrations define the shared command tables; alert-service reads and writes the alert-owned rows.
 - **Redis** stores gateway rate-limit state and short-lived ingestion dedupe keys.

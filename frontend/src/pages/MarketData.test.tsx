@@ -61,9 +61,11 @@ describe('MarketData page', () => {
     expect(getIndicators).toHaveBeenCalledTimes(1);
     const [symbol, types, interval, period] = getIndicators.mock.calls[0];
     expect(symbol).toBe('BTCUSDT');
-    expect(types).toHaveLength(18);
+    expect(types).toHaveLength(20);
     expect(types).toContain('macd_histogram');
     expect(types).toContain('bb_upper');
+    expect(types).toContain('cvd');
+    expect(types).toContain('taker_buy_ratio');
     expect(interval).toBe('1m');
     expect(period).toBe(14);
   });

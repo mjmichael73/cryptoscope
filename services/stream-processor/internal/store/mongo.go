@@ -40,25 +40,29 @@ func NewMongoArchive(ctx context.Context, uri, database string) (*MongoArchive, 
 }
 
 type rawTickDoc struct {
-	TenantID string    `bson:"tenant_id"`
-	Symbol   string    `bson:"symbol"`
-	Price    float64   `bson:"price"`
-	Volume   float64   `bson:"volume"`
-	Source   string    `bson:"source"`
-	TsMillis int64     `bson:"ts_millis"`
-	StoredAt time.Time `bson:"stored_at"`
+	TenantID   string    `bson:"tenant_id"`
+	Symbol     string    `bson:"symbol"`
+	Price      float64   `bson:"price"`
+	Volume     float64   `bson:"volume"`
+	BuyVolume  float64   `bson:"buy_volume"`
+	TradeCount int64     `bson:"trade_count"`
+	Source     string    `bson:"source"`
+	TsMillis   int64     `bson:"ts_millis"`
+	StoredAt   time.Time `bson:"stored_at"`
 }
 
 // SaveTick appends one raw tick to the archive.
 func (m *MongoArchive) SaveTick(ctx context.Context, tenantID string, tick domain.Tick) error {
 	_, err := m.collection.InsertOne(ctx, rawTickDoc{
-		TenantID: tenantID,
-		Symbol:   tick.Symbol,
-		Price:    tick.Price,
-		Volume:   tick.Volume,
-		Source:   tick.Source,
-		TsMillis: tick.TsMillis,
-		StoredAt: time.Now().UTC(),
+		TenantID:   tenantID,
+		Symbol:     tick.Symbol,
+		Price:      tick.Price,
+		Volume:     tick.Volume,
+		BuyVolume:  tick.BuyVolume,
+		TradeCount: tick.TradeCount,
+		Source:     tick.Source,
+		TsMillis:   tick.TsMillis,
+		StoredAt:   time.Now().UTC(),
 	})
 	return err
 }

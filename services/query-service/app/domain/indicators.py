@@ -33,6 +33,8 @@ SUPPORTED = {
     "obv",
     "vwap",
     "roc",
+    "cvd",
+    "taker_buy_ratio",
 }
 
 # MACD standard constants.
@@ -81,6 +83,10 @@ def compute(kind: str, candles: list[Candle], period: int) -> list[IndicatorPoin
         return volume_weighted_average_price(candles)
     if kind == "roc":
         return rate_of_change(candles, period)
+    if kind == "cvd":
+        return cumulative_volume_delta(candles)
+    if kind == "taker_buy_ratio":
+        return taker_buy_ratio(candles)
     return rsi(candles, period)
 
 
@@ -369,6 +375,38 @@ def volume_weighted_average_price(candles: list[Candle]) -> list[IndicatorPoint]
 
 
 # --- ROC ---------------------------------------------------------------------
+
+
+# --- Order flow ---------------------------------------------------------------
+
+
+def cumulative_volume_delta(candles: list[Candle]) -> list[IndicatorPoint]:
+    """Cumulative taker-buy minus taker-sell base volume.
+
+    The running total starts at the first candle of the requested range, so it
+    is window-relative. Candles without a taker split (older rows or the gRPC
+    path) count as taker sell.
+    """
+    points: list[IndicatorPoint] = []
+    delta = 0.0
+    for candle in candles:
+        sell = max(candle.volume - candle.buy_volume, 0.0)
+        delta += max(candle.buy_volume, 0.0) - sell
+        points.append(IndicatorPoint(candle.open_time_ms, delta))
+    return points
+
+
+def taker_buy_ratio(candles: list[Candle]) -> list[IndicatorPoint]:
+    """Taker-buy share of each candle's volume, in percent (0 when no volume)."""
+    points: list[IndicatorPoint] = []
+    for candle in candles:
+        if candle.volume <= 0:
+            value = 0.0
+        else:
+            share = candle.buy_volume / candle.volume
+            value = min(max(share, 0.0), 1.0) * 100.0
+        points.append(IndicatorPoint(candle.open_time_ms, value))
+    return points
 
 
 def rate_of_change(candles: list[Candle], period: int) -> list[IndicatorPoint]:

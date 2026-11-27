@@ -11,11 +11,19 @@ import (
 // Every source is mapped into this shape so the rest of the pipeline does not
 // care where a price came from.
 type Tick struct {
-	Symbol   string  `json:"symbol"`
-	Price    float64 `json:"price"`
-	Volume   float64 `json:"volume"`
-	Source   string  `json:"source"`
-	TsMillis int64   `json:"ts_millis"`
+	Symbol string  `json:"symbol"`
+	Price  float64 `json:"price"`
+	// Volume is the base-asset quantity traded since the previous poll, not a
+	// rolling provider figure, so the aggregator can add it to one candle.
+	Volume float64 `json:"volume"`
+	// BuyVolume is the part of Volume where the taker was the buyer. The rest
+	// is taker sell volume, which is what cumulative volume delta needs.
+	BuyVolume float64 `json:"buy_volume"`
+	// TradeCount is how many trades the tick represents; snapshot sources that
+	// cannot count trades send 0 and the aggregator counts the tick as one.
+	TradeCount int64  `json:"trade_count"`
+	Source     string `json:"source"`
+	TsMillis   int64  `json:"ts_millis"`
 }
 
 // DedupeKey returns a deterministic key for the tick. The same observation from
@@ -30,5 +38,10 @@ func (t Tick) DedupeKey() string {
 
 // Valid reports whether the tick carries the minimum fields the pipeline needs.
 func (t Tick) Valid() bool {
-	return t.Symbol != "" && t.Source != "" && t.Price > 0 && t.TsMillis > 0
+	if t.Symbol == "" || t.Source == "" || t.Price <= 0 || t.TsMillis <= 0 {
+		return false
+	}
+	// A negative quantity or buy share would corrupt a candle's volume and its
+	// taker split, so reject it rather than storing nonsense.
+	return t.Volume >= 0 && t.BuyVolume >= 0 && t.BuyVolume <= t.Volume
 }

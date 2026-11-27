@@ -105,6 +105,24 @@ func (p *pipeline) sendTick(symbol string, price, volume float64, tsMillis int64
 	return p.processor.Handle(context.Background(), domain.Message{Topic: "market.ticks.raw", Key: symbol, Value: b})
 }
 
+// sendTradeTick publishes a tick that represents several trades, including the
+// taker-buy split that cumulative volume delta needs.
+func (p *pipeline) sendTradeTick(
+	symbol string, price, volume, buyVolume float64, tradeCount int64, tsMillis int64,
+) error {
+	tick := domain.Tick{
+		Symbol:     symbol,
+		Price:      price,
+		Volume:     volume,
+		BuyVolume:  buyVolume,
+		TradeCount: tradeCount,
+		Source:     "binance",
+		TsMillis:   tsMillis,
+	}
+	b, _ := json.Marshal(tick)
+	return p.processor.Handle(context.Background(), domain.Message{Topic: "market.ticks.raw", Key: symbol, Value: b})
+}
+
 func (p *pipeline) flush() error {
 	return p.processor.Flush(context.Background())
 }
@@ -281,6 +299,40 @@ func TestE2E_MultipleIntervalsClosesAllOnBoundary(t *testing.T) {
 		if !seen {
 			t.Fatalf("interval %s not represented in persisted candles", iv)
 		}
+	}
+}
+
+// TestE2E_TakerSplitReachesCandlesAndEvents verifies that trade volume and the
+// taker-buy split survive aggregation, persistence, and event publication.
+func TestE2E_TakerSplitReachesCandlesAndEvents(t *testing.T) {
+	p := newPipeline([]string{"1m"})
+
+	if err := p.sendTradeTick("BTCUSDT", 100, 1.5, 0.5, 4, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.sendTradeTick("BTCUSDT", 101, 2.5, 2.0, 6, 10_000); err != nil {
+		t.Fatal(err)
+	}
+	// A tick in the next bucket closes the first candle and publishes its event.
+	if err := p.sendTradeTick("BTCUSDT", 102, 1, 1, 1, 60_000); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(p.candles.candles) != 1 || len(p.publisher.events) != 1 {
+		t.Fatalf("expected one candle and one event, got %d/%d", len(p.candles.candles), len(p.publisher.events))
+	}
+	candle := p.candles.candles[0]
+	if candle.Volume != 4 {
+		t.Fatalf("volume: want 4, got %v", candle.Volume)
+	}
+	if candle.BuyVolume != 2.5 {
+		t.Fatalf("buy_volume: want 2.5, got %v", candle.BuyVolume)
+	}
+	if candle.TradeCount != 10 {
+		t.Fatalf("trade_count: want 10, got %d", candle.TradeCount)
+	}
+	if p.publisher.events[0].Data.BuyVolume != 2.5 {
+		t.Fatalf("event buy_volume: want 2.5, got %v", p.publisher.events[0].Data.BuyVolume)
 	}
 }
 

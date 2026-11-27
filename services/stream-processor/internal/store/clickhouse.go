@@ -41,7 +41,7 @@ func NewClickHouseCandles(ctx context.Context, addr, database, user, password st
 }
 
 func ensureCandlesTable(ctx context.Context, conn driver.Conn) error {
-	return conn.Exec(ctx, `
+	if err := conn.Exec(ctx, `
 		CREATE TABLE IF NOT EXISTS candles (
 			tenant_id   String,
 			symbol      String,
@@ -52,9 +52,17 @@ func ensureCandlesTable(ctx context.Context, conn driver.Conn) error {
 			low         Float64,
 			close       Float64,
 			volume      Float64,
+			buy_volume  Float64,
 			trade_count Int32
 		) ENGINE = ReplacingMergeTree()
 		ORDER BY (tenant_id, symbol, interval, open_time)
+	`); err != nil {
+		return err
+	}
+	// Existing installations created the table before taker-buy volume was
+	// tracked, so add the column in place instead of requiring a rebuild.
+	return conn.Exec(ctx, `
+		ALTER TABLE candles ADD COLUMN IF NOT EXISTS buy_volume Float64 DEFAULT 0
 	`)
 }
 
@@ -63,7 +71,8 @@ func ensureCandlesTable(ctx context.Context, conn driver.Conn) error {
 func (c *ClickHouseCandles) SaveCandles(ctx context.Context, tenantID string, candles []domain.Candle) error {
 	batch, err := c.conn.PrepareBatch(ctx, `
 		INSERT INTO candles (
-			tenant_id, symbol, interval, open_time, open, high, low, close, volume, trade_count
+			tenant_id, symbol, interval, open_time, open, high, low, close, volume,
+			buy_volume, trade_count
 		)`)
 	if err != nil {
 		return err
@@ -79,6 +88,7 @@ func (c *ClickHouseCandles) SaveCandles(ctx context.Context, tenantID string, ca
 			candle.Low,
 			candle.Close,
 			candle.Volume,
+			candle.BuyVolume,
 			candle.TradeCount,
 		)
 		if err != nil {

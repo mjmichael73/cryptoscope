@@ -8,7 +8,24 @@ import pytest
 
 from app.domain import indicators
 from app.domain.errors import ValidationError
+from app.domain.models import Candle
 from tests.conftest import make_candles
+
+
+def order_flow_candles(rows: list[tuple[float, float]]) -> list[Candle]:
+    """Build candles from (volume, buy_volume) pairs with ascending times."""
+    return [
+        Candle(
+            open_time_ms=i * 60_000,
+            open=100.0,
+            high=100.0,
+            low=100.0,
+            close=100.0,
+            volume=volume,
+            buy_volume=buy,
+        )
+        for i, (volume, buy) in enumerate(rows)
+    ]
 
 
 def test_sma_matches_hand_computed_window():
@@ -271,3 +288,34 @@ def test_compute_new_kinds_dispatch():
             indicators.compute(kind, candles, 5)
         except ValueError:
             pass
+
+
+# --- Order flow ---------------------------------------------------------------
+
+
+def test_cvd_accumulates_taker_buy_minus_sell():
+    candles = order_flow_candles([(10.0, 6.0), (5.0, 1.0)])
+    pts = indicators.cumulative_volume_delta(candles)
+
+    # 6 buy vs 4 sell, then 1 buy vs 4 sell: +2 then -1.
+    assert [p.value for p in pts] == [2.0, -1.0]
+    assert [p.time_ms for p in pts] == [0, 60_000]
+
+
+def test_cvd_treats_a_missing_split_as_taker_sell():
+    candles = order_flow_candles([(4.0, 0.0)])
+    assert [p.value for p in indicators.cumulative_volume_delta(candles)] == [-4.0]
+
+
+def test_taker_buy_ratio_is_a_percentage_and_handles_zero_volume():
+    candles = order_flow_candles([(10.0, 6.0), (0.0, 0.0)])
+    values = [p.value for p in indicators.taker_buy_ratio(candles)]
+
+    assert values == [60.0, 0.0]
+
+
+def test_order_flow_indicators_are_in_the_registry():
+    candles = order_flow_candles([(10.0, 5.0)])
+
+    assert indicators.compute("cvd", candles, 14)[0].value == 0.0
+    assert indicators.compute("taker_buy_ratio", candles, 14)[0].value == 50.0

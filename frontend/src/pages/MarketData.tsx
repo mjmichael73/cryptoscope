@@ -14,7 +14,14 @@ const INTERVALS = ["1m", "5m", "1h", "1d"];
 // Indicators share a scale when they are drawn together: price-scale series go
 // on the candle chart, oscillators into one momentum pane, and MACD, volatility,
 // and volume each get their own pane because their units differ.
-type Pane = "price" | "momentum" | "macd" | "volatility" | "volume";
+type Pane =
+  | "price"
+  | "momentum"
+  | "macd"
+  | "volatility"
+  | "volume"
+  | "cvd"
+  | "flow";
 
 const INDICATOR_TYPES: {
   value: string;
@@ -40,6 +47,8 @@ const INDICATOR_TYPES: {
   { value: "atr", label: "ATR", color: "#38bdf8", pane: "volatility" },
   { value: "volatility", label: "Volatility", color: "#fbbf24", pane: "volatility" },
   { value: "obv", label: "OBV", color: "#2dd4bf", pane: "volume" },
+  { value: "cvd", label: "CVD", color: "#22d3ee", pane: "cvd" },
+  { value: "taker_buy_ratio", label: "Taker buy %", color: "#4ade80", pane: "flow" },
 ];
 
 const PANES: { id: Exclude<Pane, "price">; label: string }[] = [
@@ -47,6 +56,8 @@ const PANES: { id: Exclude<Pane, "price">; label: string }[] = [
   { id: "macd", label: "MACD" },
   { id: "volatility", label: "Volatility" },
   { id: "volume", label: "On-balance volume" },
+  { id: "cvd", label: "Cumulative volume delta" },
+  { id: "flow", label: "Taker buy share" },
 ];
 
 const DEFAULT_VISIBLE = new Set([
@@ -59,6 +70,8 @@ const DEFAULT_VISIBLE = new Set([
   "macd",
   "macd_signal",
   "atr",
+  "cvd",
+  "taker_buy_ratio",
 ]);
 
 export default function MarketData() {

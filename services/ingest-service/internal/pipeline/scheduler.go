@@ -71,6 +71,7 @@ func (s *Scheduler) pollOnce(ctx context.Context) {
 
 		s.recordFetch(src.Name(), requested, len(result.Ticks), result.MissingSymbols(), nil)
 		s.logCoverage(src.Name(), requested, result)
+		s.logTradeGaps(src.Name(), result)
 
 		if _, err := s.pipeline.Process(ctx, result.Ticks); err != nil {
 			s.logger.Error("pipeline process failed",
@@ -98,6 +99,18 @@ func (s *Scheduler) logCoverage(sourceName string, requested int, result source.
 			slog.Int("requested", requested),
 			slog.Int("fetched", len(result.Ticks)),
 			slog.Any("misses", describeMisses(result.Misses)),
+		)
+	}
+}
+
+// logTradeGaps warns when a trade burst exceeded the provider's page, because
+// the resulting candle under-counts volume for that interval.
+func (s *Scheduler) logTradeGaps(sourceName string, result source.FetchResult) {
+	for _, gap := range result.TradeGaps {
+		s.logger.Warn("trade burst exceeded one page, volume under-counted",
+			slog.String("source", sourceName),
+			slog.String("symbol", gap.Symbol),
+			slog.Int64("missed_trades", gap.MissedTrades),
 		)
 	}
 }

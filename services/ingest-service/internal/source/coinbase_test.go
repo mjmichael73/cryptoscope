@@ -2,6 +2,7 @@ package source
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,9 +16,28 @@ func TestCoinbaseName(t *testing.T) {
 	}
 }
 
-func TestCoinbaseFetchReturnsParsedTicks(t *testing.T) {
+func TestCoinbaseFetchUsesThePricedQuoteProduct(t *testing.T) {
+	requested := make(chan string, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"price":"50000.00","volume":"100.5","time":"2026-01-15T10:30:00Z"}`))
+		requested <- r.URL.Path
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer server.Close()
+
+	c := NewCoinbase(server.URL)
+	if _, err := c.Fetch(context.Background(), []string{"BTCUSDT"}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := <-requested; got != "/products/BTC-USD/trades" {
+		t.Fatalf("expected the USD trades product to be requested, got %s", got)
+	}
+}
+
+func TestCoinbaseFirstPollSeedsTheCursorWithoutATick(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`[
+			{"trade_id":10,"price":"50000.00","size":"0.5","side":"buy","time":"2026-01-15T10:30:00Z"}
+		]`))
 	}))
 	defer server.Close()
 
@@ -26,48 +46,119 @@ func TestCoinbaseFetchReturnsParsedTicks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(result.Ticks) != 1 {
-		t.Fatalf("expected 1 tick, got %d", len(result.Ticks))
-	}
-	// A BTC-USD quote must not be labelled BTCUSDT, or it would aggregate into
-	// the Binance USDT candle series.
-	if result.Ticks[0].Symbol != "BTCUSD" {
-		t.Fatalf("expected BTCUSD, got %s", result.Ticks[0].Symbol)
-	}
-	if result.Ticks[0].Price != 50000.00 {
-		t.Fatalf("expected 50000.00, got %f", result.Ticks[0].Price)
-	}
-	if result.Ticks[0].Source != "coinbase" {
-		t.Fatalf("expected coinbase source, got %s", result.Ticks[0].Source)
-	}
-	if len(result.Misses) != 0 {
-		t.Fatalf("expected no misses, got %+v", result.Misses)
+	if len(result.Ticks) != 0 || len(result.Misses) != 0 {
+		t.Fatalf("first poll must only seed the cursor, got %+v", result)
 	}
 }
 
-func TestCoinbaseFetchFiltersSymbols(t *testing.T) {
+func TestCoinbaseFoldsNewTradesIntoTakerSplit(t *testing.T) {
+	polls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"price":"50000.00","volume":"100","time":"2026-01-15T10:30:00Z"}`))
+		polls++
+		if polls == 1 {
+			_, _ = w.Write([]byte(`[{"trade_id":10,"price":"50000.00","size":"0.4","side":"sell","time":"2026-01-15T10:30:00Z"}]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[
+			{"trade_id":12,"price":"50100.00","size":"0.5","side":"buy","time":"2026-01-15T10:30:12Z"},
+			{"trade_id":11,"price":"50090.00","size":"0.3","side":"sell","time":"2026-01-15T10:30:11Z"},
+			{"trade_id":10,"price":"50000.00","size":"0.4","side":"sell","time":"2026-01-15T10:30:00Z"}
+		]`))
 	}))
 	defer server.Close()
 
 	c := NewCoinbase(server.URL)
-	result, err := c.Fetch(context.Background(), []string{"BTCUSDT", "ETHUSDT"})
+	if _, err := c.Fetch(context.Background(), []string{"BTCUSDT"}); err != nil {
+		t.Fatalf("seed poll: %v", err)
+	}
+	result, err := c.Fetch(context.Background(), []string{"BTCUSDT"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(result.Ticks) != 2 {
-		t.Fatalf("expected 2 ticks, got %d", len(result.Ticks))
+	if len(result.Ticks) != 1 {
+		t.Fatalf("expected 1 tick, got %d", len(result.Ticks))
 	}
-	if result.Ticks[0].Symbol != "BTCUSD" {
-		t.Fatalf("expected BTCUSD, got %s", result.Ticks[0].Symbol)
+
+	tick := result.Ticks[0]
+	// A BTC-USD quote must not be labelled BTCUSDT, or it would aggregate into
+	// the Binance USDT candle series.
+	if tick.Symbol != "BTCUSD" || tick.Source != "coinbase" {
+		t.Fatalf("unexpected tick identity: %+v", tick)
 	}
-	if result.Ticks[1].Symbol != "ETHUSD" {
-		t.Fatalf("expected ETHUSD, got %s", result.Ticks[1].Symbol)
+	if tick.Price != 50100 {
+		t.Fatalf("expected the newest trade price 50100, got %v", tick.Price)
+	}
+	if tick.Volume != 0.8 {
+		t.Fatalf("expected 0.8 volume from the two new trades, got %v", tick.Volume)
+	}
+	if tick.BuyVolume != 0.5 {
+		t.Fatalf("expected 0.5 taker-buy volume, got %v", tick.BuyVolume)
+	}
+	if tick.TradeCount != 2 {
+		t.Fatalf("expected 2 trades, got %d", tick.TradeCount)
+	}
+	if tick.TsMillis == 0 {
+		t.Fatal("expected the newest trade time to be parsed")
 	}
 }
 
-func TestCoinbaseFetchReportsFailedProductAsMiss(t *testing.T) {
+func TestCoinbaseNoNewTradesIsNotAMiss(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`[{"trade_id":10,"price":"50000","size":"0.5","side":"buy","time":"2026-01-15T10:30:00Z"}]`))
+	}))
+	defer server.Close()
+
+	c := NewCoinbase(server.URL)
+	if _, err := c.Fetch(context.Background(), []string{"BTCUSDT"}); err != nil {
+		t.Fatalf("seed poll: %v", err)
+	}
+	result, err := c.Fetch(context.Background(), []string{"BTCUSDT"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(result.Ticks) != 0 || len(result.Misses) != 0 || len(result.TradeGaps) != 0 {
+		t.Fatalf("expected a quiet poll, got %+v", result)
+	}
+}
+
+func TestCoinbaseReportsTradeBurstGap(t *testing.T) {
+	seed := true
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if seed {
+			seed = false
+			_, _ = w.Write([]byte(`[{"trade_id":1000,"price":"50000","size":"0.1","side":"buy","time":"2026-01-15T10:30:00Z"}]`))
+			return
+		}
+		// A full page whose oldest id is far beyond the cursor means trades
+		// were dropped by the page limit.
+		_, _ = w.Write([]byte(coinbaseTradesPage(1500, coinbaseTradePageSize)))
+	}))
+	defer server.Close()
+
+	c := NewCoinbase(server.URL)
+	if _, err := c.Fetch(context.Background(), []string{"BTCUSDT"}); err != nil {
+		t.Fatalf("seed poll: %v", err)
+	}
+	result, err := c.Fetch(context.Background(), []string{"BTCUSDT"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(result.TradeGaps) != 1 {
+		t.Fatalf("expected one trade gap, got %+v", result.TradeGaps)
+	}
+	gap := result.TradeGaps[0]
+	if gap.Symbol != "BTCUSDT" {
+		t.Fatalf("expected the gap to name BTCUSDT, got %s", gap.Symbol)
+	}
+	if gap.MissedTrades != 499 {
+		t.Fatalf("expected 499 missed trades, got %d", gap.MissedTrades)
+	}
+	if len(result.Ticks) != 1 {
+		t.Fatalf("expected the visible trades to still produce a tick, got %d", len(result.Ticks))
+	}
+}
+
+func TestCoinbaseReportsFailedProductAsMiss(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)
 	}))
@@ -89,11 +180,11 @@ func TestCoinbaseFetchReportsFailedProductAsMiss(t *testing.T) {
 	}
 }
 
-func TestCoinbaseFetchReportsUnsupportedSymbol(t *testing.T) {
+func TestCoinbaseReportsUnsupportedSymbol(t *testing.T) {
 	requested := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requested <- struct{}{}
-		w.Write([]byte(`{"price":"1.00"}`))
+		_, _ = w.Write([]byte(`[]`))
 	}))
 	defer server.Close()
 
@@ -115,7 +206,8 @@ func TestCoinbaseFetchReportsUnsupportedSymbol(t *testing.T) {
 	}
 }
 
-func TestCoinbaseFetchReportsPartialBatch(t *testing.T) {
+func TestCoinbaseReportsPartialBatch(t *testing.T) {
+	polls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Fail one product and price the other so the batch is partial rather
 		// than wholly failed.
@@ -123,26 +215,38 @@ func TestCoinbaseFetchReportsPartialBatch(t *testing.T) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		w.Write([]byte(`{"price":"50000.00","volume":"100"}`))
+		polls++
+		if polls == 1 {
+			_, _ = w.Write([]byte(`[{"trade_id":10,"price":"50000","size":"0.5","side":"buy","time":"2026-01-15T10:30:00Z"}]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[
+			{"trade_id":11,"price":"50100","size":"0.2","side":"buy","time":"2026-01-15T10:30:10Z"},
+			{"trade_id":10,"price":"50000","size":"0.5","side":"buy","time":"2026-01-15T10:30:00Z"}
+		]`))
 	}))
 	defer server.Close()
 
 	c := NewCoinbase(server.URL)
+	// Seed both products; ETH fails, so only BTC is seeded.
+	if _, err := c.Fetch(context.Background(), []string{"BTCUSDT", "ETHUSDT"}); err != nil {
+		t.Fatalf("seed poll: %v", err)
+	}
 	result, err := c.Fetch(context.Background(), []string{"BTCUSDT", "ETHUSDT"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(result.Ticks) != 1 || result.Ticks[0].Symbol != "BTCUSD" {
-		t.Fatalf("expected the BTCUSD tick to survive, got %+v", result.Ticks)
-	}
 	if len(result.Misses) != 1 || result.Misses[0].Symbol != "ETHUSDT" {
 		t.Fatalf("expected ETHUSDT to be reported missing, got %+v", result.Misses)
 	}
+	if len(result.Ticks) != 1 || result.Ticks[0].Symbol != "BTCUSD" {
+		t.Fatalf("expected the BTCUSD tick to survive, got %+v", result.Ticks)
+	}
 }
 
-func TestCoinbaseFetchEmptyResponse(t *testing.T) {
+func TestCoinbaseMalformedBodyIsARequestFailure(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer server.Close()
 
@@ -152,31 +256,35 @@ func TestCoinbaseFetchEmptyResponse(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(result.Ticks) != 0 {
-		t.Fatalf("expected 0 ticks for empty response, got %d", len(result.Ticks))
+		t.Fatalf("expected 0 ticks for an undecodable response, got %d", len(result.Ticks))
 	}
-	if len(result.Misses) != 1 {
-		t.Fatalf("expected the empty response to be reported, got %+v", result.Misses)
+	if len(result.Misses) != 1 || result.Misses[0].Reason != ReasonRequestFailed {
+		t.Fatalf("expected request_failed, got %+v", result.Misses)
 	}
 }
 
-func TestCoinbaseFetchUsesThePricedQuoteSymbol(t *testing.T) {
-	requested := make(chan string, 1)
+func TestCoinbaseUnparsableTradesAreReported(t *testing.T) {
+	seeded := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requested <- r.URL.Path
-		w.Write([]byte(`{"price":"2.50","volume":"10"}`))
+		if !seeded {
+			seeded = true
+			_, _ = w.Write([]byte(`[{"trade_id":10,"price":"50000","size":"0.5","side":"buy","time":"2026-01-15T10:30:00Z"}]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[{"trade_id":11,"price":"nope","size":"0.5","side":"buy","time":"2026-01-15T10:30:01Z"}]`))
 	}))
 	defer server.Close()
 
 	c := NewCoinbase(server.URL)
+	if _, err := c.Fetch(context.Background(), []string{"BTCUSDT"}); err != nil {
+		t.Fatalf("seed poll: %v", err)
+	}
 	result, err := c.Fetch(context.Background(), []string{"BTCUSDT"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got := <-requested; got != "/products/BTC-USD/ticker" {
-		t.Fatalf("expected the USD product to be requested, got %s", got)
-	}
-	if len(result.Ticks) != 1 || result.Ticks[0].Symbol != "BTCUSD" {
-		t.Fatalf("expected one BTCUSD tick, got %+v", result.Ticks)
+	if len(result.Misses) != 1 || result.Misses[0].Reason != ReasonUnparsablePrice {
+		t.Fatalf("expected unparsable_price, got %+v", result.Misses)
 	}
 }
 
@@ -214,4 +322,28 @@ func TestToProduct(t *testing.T) {
 			t.Fatalf("toProduct(%s): expected %s, got %s", tc.input, tc.expected, got)
 		}
 	}
+}
+
+// coinbaseTradesPage builds a newest-first trade page of count trades starting
+// at trade id first, alternating taker sides.
+func coinbaseTradesPage(first int64, count int) string {
+	var buf strings.Builder
+	buf.WriteString("[")
+	for i := count - 1; i >= 0; i-- {
+		if i != count-1 {
+			buf.WriteString(",")
+		}
+		side := "buy"
+		if i%2 == 0 {
+			side = "sell"
+		}
+		fmt.Fprintf(
+			&buf,
+			`{"trade_id":%d,"price":"50000","size":"0.001","side":"%s","time":"2026-01-15T10:30:00Z"}`,
+			first+int64(i),
+			side,
+		)
+	}
+	buf.WriteString("]")
+	return buf.String()
 }

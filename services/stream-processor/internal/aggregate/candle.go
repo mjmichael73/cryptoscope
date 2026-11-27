@@ -88,8 +88,29 @@ func newCandle(tick domain.Tick, interval string, bucket int64) *domain.Candle {
 		Low:        tick.Price,
 		Close:      tick.Price,
 		Volume:     tick.Volume,
-		TradeCount: 1,
+		BuyVolume:  takerBuy(tick),
+		TradeCount: trades(tick),
 	}
+}
+
+// takerBuy clamps the tick's taker-buy quantity to its total volume so a bad
+// producer cannot make taker sell volume negative.
+func takerBuy(tick domain.Tick) float64 {
+	if tick.BuyVolume <= 0 {
+		return 0
+	}
+	if tick.BuyVolume > tick.Volume {
+		return tick.Volume
+	}
+	return tick.BuyVolume
+}
+
+// trades falls back to one for snapshot sources that cannot count trades.
+func trades(tick domain.Tick) int64 {
+	if tick.TradeCount <= 0 {
+		return 1
+	}
+	return tick.TradeCount
 }
 
 func applyTick(candle *domain.Candle, tick domain.Tick) {
@@ -101,5 +122,6 @@ func applyTick(candle *domain.Candle, tick domain.Tick) {
 	}
 	candle.Close = tick.Price
 	candle.Volume += tick.Volume
-	candle.TradeCount++
+	candle.BuyVolume += takerBuy(tick)
+	candle.TradeCount += trades(tick)
 }

@@ -34,14 +34,14 @@ HP-1, HP-2, and HP-8 are implemented. HP-3 through HP-7 are **proposed** feature
 | --- | --- | --- | --- |
 | HP-1 | Strategy Lab: backtest an alert rule against stored history (**implemented November 28, 2026**) | Medium | alert-service evaluator, `backfill_jobs` worker pattern, ClickHouse candles |
 | HP-2 | Cross-venue spread monitor (`BTCUSD` vs `BTCUSDT`) (**implemented November 28, 2026**) | Medium | `price_history`, alert evaluator, the separated USD/USDT series from November 27 |
-| HP-3 | Trade-stream ingestion: real volume and order flow (CVD) | Large | ingest-service sources/scheduler, stream-processor aggregator, ClickHouse candle schema |
+| HP-3 | Trade-stream ingestion: real volume and order flow (CVD) (**trade-API slice implemented November 28, 2026**) | Large | ingest-service sources/scheduler, stream-processor aggregator, ClickHouse candle schema |
 | HP-4 | Market screener with relative strength and anomaly badges | Medium | query-service ClickHouse reads, Market Data page |
 | HP-5 | Multi-series live tape and live watchlist grid | Medium | gateway `StreamHub`, stream tokens, `useCandleStream` |
 | HP-6 | Composite (multi-condition, multi-symbol) alert rules | Medium | `evaluation.py` comparators, command-service rule schema |
 | HP-7 | Per-rule notification routing, quiet hours, daily digest | Small | `notify.py` channels, alert-service trigger path |
 | HP-8 | Market Data page: batched indicator request and overlay chart (**implemented November 28, 2026**) | Small | query-service indicator surface, `MarketData.tsx` |
 
-HP-1, HP-2, and HP-8 are done. HP-3 is the natural next step and the largest item: spread work only needed prices, while order-flow work needs the ingestion path replaced.
+HP-1, HP-2, and HP-8 are done, and HP-3's trade-API slice now supplies real volume, a taker split, CVD, and taker-buy share; WebSocket streams, durable cursors, and large-print markers remain. HP-4 is the natural next step.
 
 ### HP-1 — Strategy Lab: backtest an alert rule against stored history (implemented November 28, 2026)
 
@@ -90,6 +90,8 @@ HP-1, HP-2, and HP-8 are done. HP-3 is the natural next step and the largest ite
 **Constraint:** do not sum a rolling 24-hour volume field into each candle — the aggregator adds `tick.Volume` per observation, so a rolling provider figure would inflate bars unpredictably. Interval volume must come from trades or be a documented delta between snapshots.
 
 **Done when:** Binance-series candles report non-zero interval volume, reconnect and replay are covered by tests, offsets commit only after durable handling, and the source semantics are recorded in the architecture and API docs.
+
+**Implemented November 28, 2026 (trade-API slice, not WebSocket streams):** both ingesters now read trades instead of price snapshots — Binance `/api/v3/aggTrades` by aggregate-trade id (up to five 1,000-trade pages per poll, with leftover trades continuing on the next poll) and Coinbase `/products/{id}/trades` by `trade_id` — and fold each poll's new trades into one tick with base-asset `volume`, `buy_volume` (taker buy), and `trade_count`. One tick per poll keeps the Redis claim/confirm/release dedupe key meaningful, and the stream processor adds the per-observation fields to the candle, so Binance-backed candles finally carry non-zero interval volume and Coinbase no longer sums a rolling 24-hour ticker figure. ClickHouse gains `buy_volume` (added in place on existing tables), MongoDB archives the new fields, and the `candle_updated` event carries them. Query-service reads `buy_volume` and computes two new indicators: `cvd` (cumulative taker-buy minus taker-sell, window-relative) and `taker_buy_ratio` (taker-buy share in percent), batched with the rest; the Market Data page renders them in separate CVD and taker-share panes. Cursors are in memory and seeded from the newest trade on start, so a restart neither re-counts nor backfills downtime trades; a Coinbase burst above 1,000 trades per poll under-counts that interval and is logged. Still open: WebSocket trade streams with subscription management, reconnect/backoff, and durable cursors; exposing `buy_volume` through the candle REST/proto contract; large-print trade markers; and a documented comparison of the venues' trade semantics beyond the taker-side field.
 
 ### HP-4 — Market screener with relative strength and anomaly badges
 
@@ -261,7 +263,7 @@ Configuration gaps recorded while writing that page, none verified against a liv
 
 ## Capability follow-ups
 
-The high-priority product features proposed on November 28, 2026 are tracked in **Product feature priorities** above. HP-1 backtesting, HP-2 cross-venue spreads, and HP-8 batched indicators are implemented; HP-3 trade-stream volume/order flow, HP-4 screener, HP-5 multi-series live tape, HP-6 composite rules, and HP-7 notification routing remain unimplemented and are the current build order ahead of the capability questions below.
+The high-priority product features proposed on November 28, 2026 are tracked in **Product feature priorities** above. HP-1 backtesting, HP-2 cross-venue spreads, and HP-8 batched indicators are implemented, and HP-3's trade-API slice delivers real volume and order flow while its WebSocket work remains; HP-4 screener, HP-5 multi-series live tape, HP-6 composite rules, and HP-7 notification routing remain unimplemented and are the current build order ahead of the capability questions below.
 
 - [ ] Decide whether to add persistent market-source coverage/quality status.
 - [x] Revisit analytics breadth after data-series semantics are corrected. (November 27, 2026) Added ATR, Stochastic (%K/%D), Williams %R, CCI, OBV, VWAP, and ROC indicators on top of the separated USD/USDT candle series.
@@ -271,7 +273,7 @@ The high-priority product features proposed on November 28, 2026 are tracked in 
 
 | Measure | Target | Current evidence |
 | --- | --- | --- |
-| Product feature priorities | HP-1–HP-8 delivered with tests and docs | HP-1, HP-2, and HP-8 implemented on November 28, 2026 with service, gateway, and frontend tests; HP-3–HP-7 remain proposals |
+| Product feature priorities | HP-1–HP-8 delivered with tests and docs | HP-1, HP-2, and HP-8 implemented, and HP-3's trade-API slice delivered, on November 28, 2026 with service, gateway, and frontend tests; HP-3's WebSocket work and HP-4–HP-7 remain proposals |
 | Tenant data isolation | No cross-tenant reads or writes | Alert-service routes scope from the gateway-forwarded tenant with cross-tenant route tests; SSE subscriptions are tenant- and series-bound with isolation tests; downstream services require the gateway's shared internal token, backed by loopback-only Compose ports and NetworkPolicies that admit only the gateway (plus alert-service's backfill reads of query-service) |
 | API p95 latency | Establish target after load test | Not measured in this review |
 | Availability objective | Define SLO and error budget | Not established |

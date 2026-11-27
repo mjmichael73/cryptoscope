@@ -43,6 +43,45 @@ func TestAddBuildsOHLCWithinBucket(t *testing.T) {
 	}
 }
 
+func TestAddFoldsTakerBuyVolumeAndTradeCount(t *testing.T) {
+	agg := New([]string{"1m"})
+	agg.Add(domain.Tick{Symbol: "BTCUSDT", Price: 100, Volume: 2, BuyVolume: 0.5, TradeCount: 5, TsMillis: 1_000})
+	// A producer that overstates taker-buy volume must not make taker sell
+	// volume negative, so the buy share is clamped to the tick's volume.
+	agg.Add(domain.Tick{Symbol: "BTCUSDT", Price: 101, Volume: 3, BuyVolume: 9, TradeCount: 2, TsMillis: 2_000})
+
+	candles := agg.Flush()
+	if len(candles) != 1 {
+		t.Fatalf("expected one candle, got %d", len(candles))
+	}
+	c := candles[0]
+	if c.Volume != 5 {
+		t.Fatalf("expected volume 5, got %v", c.Volume)
+	}
+	if c.BuyVolume != 3.5 {
+		t.Fatalf("expected taker-buy volume 3.5, got %v", c.BuyVolume)
+	}
+	if c.TradeCount != 7 {
+		t.Fatalf("expected 7 trades, got %d", c.TradeCount)
+	}
+}
+
+func TestAddCountsASnapshotTickAsOneTrade(t *testing.T) {
+	agg := New([]string{"1m"})
+	agg.Add(domain.Tick{Symbol: "BTCUSD", Price: 100, Volume: 0, TsMillis: 1_000})
+
+	candles := agg.Flush()
+	if len(candles) != 1 {
+		t.Fatalf("expected one candle, got %d", len(candles))
+	}
+	if candles[0].TradeCount != 1 {
+		t.Fatalf("expected a snapshot tick to count as one trade, got %d", candles[0].TradeCount)
+	}
+	if candles[0].BuyVolume != 0 {
+		t.Fatalf("expected zero taker-buy volume, got %v", candles[0].BuyVolume)
+	}
+}
+
 func TestAddReturnsNoCloseOnFirstTick(t *testing.T) {
 	agg := New([]string{"1m"})
 	closed := agg.Add(tick("BTCUSDT", 500, 0.5, 0))

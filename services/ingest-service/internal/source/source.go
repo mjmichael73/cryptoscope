@@ -32,6 +32,14 @@ type SymbolMiss struct {
 	Reason string
 }
 
+// SymbolGap records trades a provider could not return in one poll because a
+// burst exceeded the page size. The tick still reports what it saw; the gap is
+// logged so an operator can tell an under-counted bar from a quiet market.
+type SymbolGap struct {
+	Symbol       string
+	MissedTrades int64
+}
+
 // FetchResult is the outcome of one provider poll. A source may return fewer
 // ticks than requested when a symbol is missing, unparsable, or unsupported;
 // Misses makes that partial coverage explicit instead of indistinguishable
@@ -39,6 +47,8 @@ type SymbolMiss struct {
 type FetchResult struct {
 	Ticks  []domain.Tick
 	Misses []SymbolMiss
+	// TradeGaps records symbols whose trade burst was larger than one page.
+	TradeGaps []SymbolGap
 }
 
 // MissingSymbols returns the symbols that produced no tick.

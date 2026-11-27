@@ -13,6 +13,9 @@ class Candle:
     low: float
     close: float
     volume: float
+    # Taker-buy part of volume. Older rows and the gRPC candle path default to
+    # 0, so volume-derived indicators treat them as all taker sell.
+    buy_volume: float = 0.0
 
 
 @dataclass(frozen=True)

@@ -84,7 +84,7 @@ class ClickHouseReadRepository:
         self, tenant_id: str, symbol: str, interval: str, from_ms: int, to_ms: int
     ) -> list[Candle]:
         query = """
-            SELECT open_time, open, high, low, close, volume
+            SELECT open_time, open, high, low, close, volume, buy_volume
             FROM candles
             WHERE tenant_id = %(tenant_id)s
               AND symbol = %(symbol)s
@@ -108,6 +108,7 @@ class ClickHouseReadRepository:
                 low=float(row[3]),
                 close=float(row[4]),
                 volume=float(row[5]),
+                buy_volume=float(row[6]),
             )
             for row in rows
         ]
