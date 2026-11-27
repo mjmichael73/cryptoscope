@@ -711,6 +711,8 @@ func TestBacktestRoutesProxyToAlertService(t *testing.T) {
 		{http.MethodPost, "/v1/alert-rules/rule-1/backtests"},
 		{http.MethodGet, "/v1/backtests?rule_id=rule-1"},
 		{http.MethodGet, "/v1/backtests/run-1"},
+		{http.MethodPost, "/v1/backtests/run-1/cancel"},
+		{http.MethodPost, "/v1/backtests/run-1/retry"},
 	}
 	for _, tc := range cases {
 		req := httptest.NewRequest(tc.method, tc.path, nil)

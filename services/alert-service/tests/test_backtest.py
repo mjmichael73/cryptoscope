@@ -628,6 +628,127 @@ async def test_get_backtest_rejects_invalid_id() -> None:
     assert resp.status_code == 404
 
 
+async def test_cancel_backtest_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: dict[str, Any] = {}
+
+    async def fake_cancel(session_factory: Any, **kwargs: Any) -> SimpleNamespace:
+        calls.update(kwargs)
+        return _run_model(
+            status="cancelled", error="cancelled by tenant", finished_at=datetime.now(UTC)
+        )
+
+    monkeypatch.setattr("app.api.routes.cancel_run", fake_cancel)
+
+    resp = await _request(_app(), "POST", f"/v1/backtests/{RUN_ID}/cancel")
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "cancelled"
+    assert calls == {"tenant_id": TENANT_A, "run_id": RUN_ID}
+
+
+async def test_cancel_a_finished_run_returns_409(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def nothing_to_cancel(session_factory: Any, **kwargs: Any) -> None:
+        return None
+
+    async def finished(session_factory: Any, **kwargs: Any) -> SimpleNamespace:
+        return _run_model(status="succeeded")
+
+    monkeypatch.setattr("app.api.routes.cancel_run", nothing_to_cancel)
+    monkeypatch.setattr("app.api.routes.get_run", finished)
+
+    resp = await _request(_app(), "POST", f"/v1/backtests/{RUN_ID}/cancel")
+
+    assert resp.status_code == 409
+    assert "already succeeded" in resp.json()["detail"]
+
+
+async def test_cancel_another_tenants_run_returns_404(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def nothing_to_cancel(session_factory: Any, **kwargs: Any) -> None:
+        return None
+
+    async def missing(session_factory: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr("app.api.routes.cancel_run", nothing_to_cancel)
+    monkeypatch.setattr("app.api.routes.get_run", missing)
+
+    resp = await _request(_app(), "POST", f"/v1/backtests/{RUN_ID}/cancel")
+
+    assert resp.status_code == 404
+
+
+async def test_cancel_backtest_rejects_invalid_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def unexpected(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("an invalid id must not reach storage")
+
+    monkeypatch.setattr("app.api.routes.cancel_run", unexpected)
+
+    resp = await _request(_app(), "POST", "/v1/backtests/not-a-uuid/cancel")
+
+    assert resp.status_code == 404
+
+
+async def test_retry_backtest_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: dict[str, Any] = {}
+
+    async def fake_retry(session_factory: Any, **kwargs: Any) -> SimpleNamespace:
+        calls.update(kwargs)
+        return _run_model(status="pending", bars=0, trigger_count=0, result=None)
+
+    monkeypatch.setattr("app.api.routes.retry_run", fake_retry)
+
+    resp = await _request(_app(), "POST", f"/v1/backtests/{RUN_ID}/retry")
+
+    assert resp.status_code == 202
+    assert resp.json()["status"] == "pending"
+    assert calls == {"tenant_id": TENANT_A, "run_id": RUN_ID}
+
+
+async def test_retry_a_run_that_never_failed_returns_409(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def nothing_to_retry(session_factory: Any, **kwargs: Any) -> None:
+        return None
+
+    async def succeeded(session_factory: Any, **kwargs: Any) -> SimpleNamespace:
+        return _run_model(status="succeeded")
+
+    monkeypatch.setattr("app.api.routes.retry_run", nothing_to_retry)
+    monkeypatch.setattr("app.api.routes.get_run", succeeded)
+
+    resp = await _request(_app(), "POST", f"/v1/backtests/{RUN_ID}/retry")
+
+    assert resp.status_code == 409
+    assert "only failed" in resp.json()["detail"]
+
+
+async def test_retry_missing_backtest_run_returns_404(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def nothing_to_retry(session_factory: Any, **kwargs: Any) -> None:
+        return None
+
+    async def missing(session_factory: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr("app.api.routes.retry_run", nothing_to_retry)
+    monkeypatch.setattr("app.api.routes.get_run", missing)
+
+    resp = await _request(_app(), "POST", f"/v1/backtests/{RUN_ID}/retry")
+
+    assert resp.status_code == 404
+
+
 async def test_get_backtest_serializes_metrics(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

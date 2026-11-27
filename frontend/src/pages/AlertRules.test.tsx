@@ -7,15 +7,18 @@ import AlertRules from './AlertRules';
 const {
   listAlertRules, listSymbols, listAlertTemplates, createAlertRule, deleteAlertRule,
   createBacktestRun, getBacktestRun, getCandles,
+  cancelBacktestRun, retryBacktestRun,
 } = vi.hoisted(() => ({
   listAlertRules: vi.fn(), listSymbols: vi.fn(), listAlertTemplates: vi.fn(),
   createAlertRule: vi.fn(), deleteAlertRule: vi.fn(),
   createBacktestRun: vi.fn(), getBacktestRun: vi.fn(), getCandles: vi.fn(),
+  cancelBacktestRun: vi.fn(), retryBacktestRun: vi.fn(),
 }));
 vi.mock('../api/client', () => ({
   client: {
     listAlertRules, listSymbols, listAlertTemplates, createAlertRule, deleteAlertRule,
     createBacktestRun, getBacktestRun, getCandles,
+    cancelBacktestRun, retryBacktestRun,
   },
 }));
 
@@ -51,6 +54,8 @@ beforeEach(() => {
   createBacktestRun.mockReset();
   getBacktestRun.mockReset();
   getCandles.mockReset().mockResolvedValue({ candles: [] });
+  cancelBacktestRun.mockReset();
+  retryBacktestRun.mockReset();
   vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
 });
 
@@ -141,5 +146,49 @@ describe('AlertRules page', () => {
     expect(chart).toHaveAttribute('data-candles', '2');
     expect(chart).toHaveAttribute('data-markers', '1');
     expect(screen.getByText(/1 of 4 in view/)).toBeInTheDocument();
+  });
+
+  it('cancels a queued run and shows it stopped', async () => {
+    const user = userEvent.setup();
+    const pendingRun: BacktestRun = {
+      ...backtestRun, status: 'pending', bars: 0, trigger_count: 0, result: null,
+      started_at: null, finished_at: null,
+    };
+    createBacktestRun.mockResolvedValue(pendingRun);
+    getBacktestRun.mockResolvedValue(pendingRun);
+    cancelBacktestRun.mockResolvedValue({
+      ...pendingRun, status: 'cancelled', error: 'cancelled by tenant',
+    });
+    render(<AlertRules />);
+    await screen.findByRole('table', { name: 'Alert rules' });
+
+    await user.click(screen.getByRole('button', { name: 'Backtest rule for BTCUSDT' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel backtest run' }));
+
+    await waitFor(() => expect(cancelBacktestRun).toHaveBeenCalledWith('run-1'));
+    expect(await screen.findByText('Backtest cancelled before it finished.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel backtest run' })).not.toBeInTheDocument();
+  });
+
+  it('retries a failed run in place', async () => {
+    const user = userEvent.setup();
+    const failedRun: BacktestRun = {
+      ...backtestRun, status: 'failed', bars: 0, trigger_count: 0, result: null,
+      error: 'query service unavailable', finished_at: '2026-11-28T00:00:01Z',
+    };
+    createBacktestRun.mockResolvedValue(failedRun);
+    getBacktestRun.mockResolvedValue({ ...failedRun, status: 'pending', error: null });
+    retryBacktestRun.mockResolvedValue({
+      ...failedRun, status: 'pending', error: null, finished_at: null,
+    });
+    render(<AlertRules />);
+    await screen.findByRole('table', { name: 'Alert rules' });
+
+    await user.click(screen.getByRole('button', { name: 'Backtest rule for BTCUSDT' }));
+    expect(await screen.findByText('query service unavailable')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry backtest run' }));
+
+    await waitFor(() => expect(retryBacktestRun).toHaveBeenCalledWith('run-1'));
+    expect(await screen.findByText('Replaying candles…')).toBeInTheDocument();
   });
 });

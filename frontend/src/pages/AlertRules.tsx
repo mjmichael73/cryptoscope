@@ -68,6 +68,7 @@ export default function AlertRules() {
   const [backtest, setBacktest] = useState<BacktestRun | null>(null);
   const [backtestingId, setBacktestingId] = useState<string | null>(null);
   const [backtestError, setBacktestError] = useState<string | null>(null);
+  const [runActionBusy, setRunActionBusy] = useState(false);
   const [chartCandles, setChartCandles] = useState<Candle[]>([]);
   const [chartLoading, setChartLoading] = useState(false);
   const [chartError, setChartError] = useState<string | null>(null);
@@ -177,6 +178,36 @@ export default function AlertRules() {
       );
     } finally {
       setBacktestingId(null);
+    }
+  };
+
+  const cancelBacktest = async () => {
+    if (!backtest) return;
+    setBacktestError(null);
+    setRunActionBusy(true);
+    try {
+      setBacktest(await client.cancelBacktestRun(backtest.id));
+    } catch (reason) {
+      setBacktestError(
+        reason instanceof Error ? reason.message : 'Backtest could not be cancelled',
+      );
+    } finally {
+      setRunActionBusy(false);
+    }
+  };
+
+  const retryBacktest = async () => {
+    if (!backtest) return;
+    setBacktestError(null);
+    setRunActionBusy(true);
+    try {
+      setBacktest(await client.retryBacktestRun(backtest.id));
+    } catch (reason) {
+      setBacktestError(
+        reason instanceof Error ? reason.message : 'Backtest could not be retried',
+      );
+    } finally {
+      setRunActionBusy(false);
     }
   };
 
@@ -430,8 +461,31 @@ export default function AlertRules() {
       </section>
 
       <section aria-live="polite" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
-        <div className="border-b border-gray-800 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-800 px-4 py-3">
           <h3 className="text-sm font-medium text-gray-200">Backtest result</h3>
+          {backtest &&
+            (backtest.status === "pending" || backtest.status === "running") && (
+              <button
+                type="button"
+                aria-label="Cancel backtest run"
+                disabled={runActionBusy}
+                onClick={() => void cancelBacktest()}
+                className="min-h-10 rounded-lg border border-rose-900 px-3 text-xs font-medium text-rose-300 hover:bg-rose-950/60 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400"
+              >
+                {runActionBusy ? "Cancelling…" : "Cancel"}
+              </button>
+            )}
+          {backtest?.status === "failed" && (
+            <button
+              type="button"
+              aria-label="Retry backtest run"
+              disabled={runActionBusy}
+              onClick={() => void retryBacktest()}
+              className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400"
+            >
+              {runActionBusy ? "Queueing…" : "Retry"}
+            </button>
+          )}
         </div>
         {!backtest ? (
           <p className="px-4 py-6 text-sm text-gray-400">
@@ -447,6 +501,10 @@ export default function AlertRules() {
             </p>
             {backtest.status === "pending" || backtest.status === "running" ? (
               <p className="text-sm text-sky-300">Replaying candles…</p>
+            ) : backtest.status === "cancelled" ? (
+              <p className="text-sm text-amber-300">
+                Backtest cancelled before it finished.
+              </p>
             ) : backtest.status === "failed" ? (
               <p className="text-sm text-rose-300">{backtest.error ?? "Backtest failed"}</p>
             ) : backtest.result ? (

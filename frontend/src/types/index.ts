@@ -87,7 +87,7 @@ export interface BackfillJob {
   finished_at: string | null;
 }
 
-export type BacktestStatus = 'pending' | 'running' | 'succeeded' | 'failed';
+export type BacktestStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 
 export interface BacktestTrigger {
   open_time_ms: number;

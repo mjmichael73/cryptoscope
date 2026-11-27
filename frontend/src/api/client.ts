@@ -191,6 +191,18 @@ export const client = {
     return alertApi(`/v1/backtests/${encodeURIComponent(runId)}`);
   },
 
+  cancelBacktestRun(runId: string): Promise<BacktestRun> {
+    return alertApi(`/v1/backtests/${encodeURIComponent(runId)}/cancel`, {
+      method: 'POST',
+    });
+  },
+
+  retryBacktestRun(runId: string): Promise<BacktestRun> {
+    return alertApi(`/v1/backtests/${encodeURIComponent(runId)}/retry`, {
+      method: 'POST',
+    });
+  },
+
   listTriggers(tenantId?: string, limit = 50): Promise<AlertTrigger[]> {
     const p = new URLSearchParams({ limit: String(limit) });
     if (tenantId) p.set('tenant_id', tenantId);

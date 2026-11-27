@@ -21,6 +21,9 @@ STATUS_PENDING = "pending"
 STATUS_RUNNING = "running"
 STATUS_SUCCEEDED = "succeeded"
 STATUS_FAILED = "failed"
+STATUS_CANCELLED = "cancelled"
+
+ACTIVE_STATUSES = (STATUS_PENDING, STATUS_RUNNING)
 
 SessionFactory = async_sessionmaker[AsyncSession]
 
@@ -166,6 +169,72 @@ async def mark_failed(
             )
         )
         await session.commit()
+
+
+async def cancel_run(
+    session_factory: SessionFactory, *, tenant_id: str, run_id: str
+) -> BacktestRunModel | None:
+    """Cancel a queued or running run owned by tenant.
+
+    A pending run is never claimed. A running run is marked immediately: the
+    worker records its result only while the row is still ``running``, so a
+    replay that finishes after the cancellation cannot turn it into a success.
+    A run that already reached a terminal state is left untouched, so the
+    caller can report a conflict instead of rewriting history.
+    """
+    async with session_factory() as session:
+        result = await session.execute(
+            update(BacktestRunModel)
+            .where(
+                BacktestRunModel.id == run_id,
+                BacktestRunModel.tenant_id == tenant_id,
+                BacktestRunModel.status.in_(ACTIVE_STATUSES),
+            )
+            .values(
+                status=STATUS_CANCELLED,
+                error="cancelled by tenant",
+                finished_at=func.now(),
+            )
+            .returning(BacktestRunModel)
+        )
+        run = result.scalars().first()
+        await session.commit()
+        return run
+
+
+async def retry_run(
+    session_factory: SessionFactory, *, tenant_id: str, run_id: str
+) -> BacktestRunModel | None:
+    """Re-queue a failed run in place, clearing its previous result.
+
+    The run keeps its id, snapshotted rule parameters, window, and creation
+    time, so a retry replays exactly what the original run was asked to replay.
+    The conditional update makes retries idempotent under concurrency: the
+    first caller moves the row to ``pending`` and any second caller sees no
+    row, so a failure cannot be queued twice.
+    """
+    async with session_factory() as session:
+        result = await session.execute(
+            update(BacktestRunModel)
+            .where(
+                BacktestRunModel.id == run_id,
+                BacktestRunModel.tenant_id == tenant_id,
+                BacktestRunModel.status == STATUS_FAILED,
+            )
+            .values(
+                status=STATUS_PENDING,
+                bars=0,
+                trigger_count=0,
+                result=None,
+                error=None,
+                started_at=None,
+                finished_at=None,
+            )
+            .returning(BacktestRunModel)
+        )
+        run = result.scalars().first()
+        await session.commit()
+        return run
 
 
 async def fail_stale_runs(

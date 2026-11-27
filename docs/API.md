@@ -75,10 +75,16 @@ These paths are proxied to alert-service:
 | `POST /v1/alert-rules/{rule_id}/backtests` | Queue a replay of one of the caller's rules over stored candles; returns `202` with the run |
 | `GET /v1/backtests?rule_id={rule_id}&limit=20` | List the caller's backtest runs, optionally for one rule (`limit` 1–100) |
 | `GET /v1/backtests/{run_id}` | Fetch one run and its metrics; another tenant's run is `404` |
+| `POST /v1/backtests/{run_id}/cancel` | Cancel a queued or running run; a terminal run is `409` |
+| `POST /v1/backtests/{run_id}/retry` | Re-queue a failed run (`202`); any other status is `409` |
 
 Scope comes from the identity the gateway forwards, never from a request parameter; a `tenant_id` query parameter is ignored. Alert-service routes return `401` when the forwarded tenant identity is missing or not a UUID.
 
-A backtest request body is optional: `{ "days": 1-90, "to_ms": int }`, defaulting to 7 days ending now. The run snapshots the rule's symbol, comparator, threshold, window, and cooldown at queue time, so editing or deleting the rule later does not change a stored result. A range that would cover more than 5,000 candles (for example 90 days of `1m` bars) is rejected with `422`; reduce `days` or use a larger interval. Runs move from `pending` to `running` and then `succeeded` or `failed`; a running run whose worker disappears fails after a 15-minute lease.
+A backtest request body is optional: `{ "days": 1-90, "to_ms": int }`, defaulting to 7 days ending now. The run snapshots the rule's symbol, comparator, threshold, window, and cooldown at queue time, so editing or deleting the rule later does not change a stored result. A range that would cover more than 5,000 candles (for example 90 days of `1m` bars) is rejected with `422`; reduce `days` or use a larger interval. Runs move from `pending` to `running` and then `succeeded`, `failed`, or `cancelled`; a running run whose worker disappears fails after a 15-minute lease.
+
+Cancelling a queued run marks it so the worker never claims it. Cancelling a running run marks it immediately: the worker records its result only while the row is still `running`, so a replay that ends after the cancellation cannot turn it back into a success, and the run keeps no metrics. A `succeeded`, `failed`, or already-`cancelled` run returns `409` and is not rewritten.
+
+Retrying is only valid for `failed` runs. It resets the same row to `pending`, clears the previous error, bars, trigger count, and result, and preserves the run id, the snapshotted rule parameters, the window, and the creation time, so the next worker pass replays exactly the original request. A concurrent second retry sees no failed row and returns `409`, preventing duplicate work.
 
 The `result` object reports `bars`, `trigger_count`, the most recent 200 `triggers` (`open_time_ms`, `close`, `value`), `triggers_truncated`, `warmup_bars`, `window_fits_history`, `forward_returns` keyed by `1h`/`4h`/`1d` (each with `mean_pct`, `win_rate_pct`, and `samples`), `max_adverse_excursion_pct`, `longest_quiet_seconds`, plus `evaluation: "close_based"` and a `note`. Cooldown is applied on candle open times, matching the engine's suppression of a sustained condition.
 

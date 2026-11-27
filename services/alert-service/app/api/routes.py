@@ -29,7 +29,7 @@ from app.infra.backfill_store import (
     list_jobs,
     retry_job,
 )
-from app.infra.backtest_store import create_run, get_run, list_runs
+from app.infra.backtest_store import cancel_run, create_run, get_run, list_runs, retry_run
 from app.infra.db import (
     AlertRuleModel,
     AlertTriggerModel,
@@ -346,6 +346,69 @@ async def get_backtest_run(
     if run is None:
         raise HTTPException(status_code=404, detail="backtest run not found")
     return _run_out(run)
+
+
+@router.post("/v1/backtests/{run_id}/cancel", response_model=BacktestRunOut)
+async def cancel_backtest_run(
+    run_id: str,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> BacktestRunOut:
+    """Cancel a queued or running run owned by the caller's tenant.
+
+    A queued run is never claimed; a running run is marked immediately and its
+    late completion cannot overwrite the cancellation. Completed, failed, or
+    already-cancelled runs return 409.
+    """
+    try:
+        uuid.UUID(run_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="backtest run not found") from None
+
+    run = await cancel_run(session_factory, tenant_id=tenant.id, run_id=run_id)
+    if run is not None:
+        return _run_out(run)
+
+    existing = await get_run(session_factory, tenant_id=tenant.id, run_id=run_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="backtest run not found")
+    raise HTTPException(
+        status_code=409, detail=f"backtest run is already {existing.status}"
+    )
+
+
+@router.post(
+    "/v1/backtests/{run_id}/retry",
+    response_model=BacktestRunOut,
+    status_code=202,
+)
+async def retry_backtest_run(
+    run_id: str,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> BacktestRunOut:
+    """Re-queue a failed run owned by the caller's tenant.
+
+    The run keeps its id, snapshotted rule parameters, and window, is reset to
+    pending with its previous metrics and error cleared, and is claimed by the
+    next worker pass.
+    """
+    try:
+        uuid.UUID(run_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="backtest run not found") from None
+
+    run = await retry_run(session_factory, tenant_id=tenant.id, run_id=run_id)
+    if run is not None:
+        return _run_out(run)
+
+    existing = await get_run(session_factory, tenant_id=tenant.id, run_id=run_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="backtest run not found")
+    raise HTTPException(
+        status_code=409,
+        detail=f"only failed backtest runs can be retried (status: {existing.status})",
+    )
 
 
 def _run_out(run: BacktestRunModel) -> BacktestRunOut:
