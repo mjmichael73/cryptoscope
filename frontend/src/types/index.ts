@@ -87,6 +87,56 @@ export interface BackfillJob {
   finished_at: string | null;
 }
 
+export type BacktestStatus = 'pending' | 'running' | 'succeeded' | 'failed';
+
+export interface BacktestTrigger {
+  open_time_ms: number;
+  close: number;
+  value: number;
+}
+
+export interface ForwardReturn {
+  mean_pct: number | null;
+  win_rate_pct: number | null;
+  samples: number;
+}
+
+export interface BacktestMetrics {
+  bars: number;
+  trigger_count: number;
+  triggers: BacktestTrigger[];
+  triggers_truncated: boolean;
+  warmup_bars: number;
+  window_fits_history: boolean;
+  forward_returns: Record<string, ForwardReturn>;
+  max_adverse_excursion_pct: number | null;
+  longest_quiet_seconds: number | null;
+  evaluation: string;
+  note: string;
+}
+
+export interface BacktestRun {
+  id: string;
+  tenant_id: string;
+  rule_id: string;
+  symbol: string;
+  interval: string;
+  comparator: string;
+  threshold: number;
+  window_seconds: number | null;
+  cooldown_seconds: number;
+  from_ms: number;
+  to_ms: number;
+  status: BacktestStatus;
+  bars: number;
+  trigger_count: number;
+  result: BacktestMetrics | null;
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
 export interface SymbolSummary {
   symbol: string;
   first_open_time_ms: number;

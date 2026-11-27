@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — 2026-11-28
+- Alert-rule backtesting (Strategy Lab, roadmap HP-1): `POST /v1/alert-rules/{rule_id}/backtests` snapshots a tenant's rule into the new `backtest_runs` table (Alembic `0008_backtest_runs`) and returns `202`, a SKIP-LOCKED alert-service worker fetches the bounded candle range from query-service and replays it through the same `evaluate()` logic and cooldown the live engine uses, and `GET /v1/backtests` / `GET /v1/backtests/{run_id}` return the run to its tenant only. Results report bars evaluated, trigger count and recent trigger timestamps, mean and win rate at +1h/+4h/+1d, worst adverse close move, longest quiet period, and whether the rule's window fits the engine's close history; ranges above 5,000 bars are rejected at queue time and the response states that evaluation is close-based
+- Alert Rules page backtests: a lookback selector plus a per-rule Test action that queues a run, polls it, and renders the metrics card, including the warning when a rule's window needs more closes than the engine keeps; the result also charts the last 300 bars of the replayed window with each trigger marked on the candle that fired it, and states how many of the run's triggers fall inside that range
+
+### Documentation — 2026-11-28
+- Added eight high-priority product features to `docs/roadmap.md` as **Product feature priorities** (HP-1 through HP-8), with scope, reuse points, constraints, and acceptance criteria for each: alert-rule backtesting (Strategy Lab), a cross-venue `BTCUSD`/`BTCUSDT` spread monitor, trade-stream ingestion for real volume and order flow, a relative-strength market screener, multi-series live streams and a live watchlist grid, composite multi-condition rules, per-rule notification routing with digests, and a batched indicator request with overlay charts. The update note and capability list state that none of these are implemented, and the evidence table records them as proposals; no application code was changed.
+
 ### Documentation — 2026-11-27
 - Added `docs/production-topology.md`: the deployed inventory, ports, replica counts, and secret-delivery mechanism for the Swarm stack and the Kubernetes overlays, taken from the checked-in files and a `kubectl kustomize` render. It records that Swarm satisfies the file-backed production validation while the Kubernetes path delivers secrets as environment variables without `CRYPTOSCOPE_ENV`, that the Kubernetes manifests assume plaintext in-cluster Kafka and in-namespace data-store pods behind default-deny NetworkPolicies, and that neither path terminates TLS; the roadmap gained those gaps as findings under delivery priority 3.
 

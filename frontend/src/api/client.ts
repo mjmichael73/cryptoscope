@@ -5,6 +5,7 @@ import type {
   AlertTemplate,
   AlertTrigger,
   BackfillJob,
+  BacktestRun,
   Candle,
   IndicatorPoint,
   SymbolSummary,
@@ -171,6 +172,23 @@ export const client = {
 
   deleteAlertRule(ruleId: string): Promise<void> {
     return alertApi(`/v1/alert-rules/${encodeURIComponent(ruleId)}`, { method: 'DELETE' });
+  },
+
+  createBacktestRun(ruleId: string, days: number): Promise<BacktestRun> {
+    return alertApi(`/v1/alert-rules/${encodeURIComponent(ruleId)}/backtests`, {
+      method: 'POST',
+      body: JSON.stringify({ days }),
+    });
+  },
+
+  listBacktestRuns(ruleId?: string, limit = 20): Promise<BacktestRun[]> {
+    const p = new URLSearchParams({ limit: String(limit) });
+    if (ruleId) p.set('rule_id', ruleId);
+    return alertApi(`/v1/backtests?${p}`);
+  },
+
+  getBacktestRun(runId: string): Promise<BacktestRun> {
+    return alertApi(`/v1/backtests/${encodeURIComponent(runId)}`);
   },
 
   listTriggers(tenantId?: string, limit = 50): Promise<AlertTrigger[]> {

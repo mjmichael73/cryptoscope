@@ -46,6 +46,63 @@ class BackfillRequest(BaseModel):
     to_ms: int | None = Field(default=None, gt=0)
 
 
+class BacktestRequest(BaseModel):
+    """A tenant's request to replay one of its rules over stored candles."""
+
+    days: int = Field(default=7, ge=1, le=90)
+    to_ms: int | None = Field(default=None, gt=0)
+
+
+class BacktestTriggerOut(BaseModel):
+    open_time_ms: int
+    close: float
+    value: float
+
+
+class ForwardReturnOut(BaseModel):
+    mean_pct: float | None = None
+    win_rate_pct: float | None = None
+    samples: int = 0
+
+
+class BacktestMetricsOut(BaseModel):
+    """What the replayed rule would have done over the requested range."""
+
+    bars: int
+    trigger_count: int
+    triggers: list[BacktestTriggerOut] = Field(default_factory=list)
+    triggers_truncated: bool = False
+    warmup_bars: int
+    window_fits_history: bool
+    forward_returns: dict[str, ForwardReturnOut] = Field(default_factory=dict)
+    max_adverse_excursion_pct: float | None = None
+    longest_quiet_seconds: int | None = None
+    evaluation: str
+    note: str
+
+
+class BacktestRunOut(BaseModel):
+    id: str
+    tenant_id: str
+    rule_id: str
+    symbol: str
+    interval: str
+    comparator: str
+    threshold: float
+    window_seconds: int | None = None
+    cooldown_seconds: int
+    from_ms: int
+    to_ms: int
+    status: str
+    bars: int
+    trigger_count: int
+    result: BacktestMetricsOut | None = None
+    error: str | None = None
+    created_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
 class BackfillJobOut(BaseModel):
     id: str
     tenant_id: str

@@ -30,17 +30,17 @@ The gateway is the client edge. In non-development mode it validates Keycloak RS
 | `stream-processor` | Raw tick topic | Archives ticks in MongoDB, aggregates configured intervals, writes candles to ClickHouse, emits `candle_updated` events, copies unparseable payloads to the dead-letter topic |
 | `query-service` | REST and gRPC requests | Tenant-scoped candle, indicator, symbol-search, and export reads from ClickHouse |
 | `command-service` | Gateway HTTP proxy | Tenant-scoped watchlist and alert-rule writes in PostgreSQL; publishes domain events |
-| `alert-service` | Domain-event topic, PostgreSQL, and query-service HTTP | Evaluates alert rules against persisted rolling closes, stores trigger history, runs asynchronous backfill jobs, publishes alert events, dispatches configured notification channels |
+| `alert-service` | Domain-event topic, PostgreSQL, and query-service HTTP | Evaluates alert rules against persisted rolling closes, stores trigger history, runs asynchronous backfill jobs and rule backtests, publishes alert events, dispatches configured notification channels |
 | `api-gateway` | Browser HTTP/SSE | JWT checks, tenant propagation, Redis rate limiting, REST proxying, gRPC translation, SSE fanout |
 
-The API gateway serves client REST and SSE; query-service also has its own HTTP and gRPC listeners for internal service communication, and alert-service calls its HTTP API to run backfill jobs. Backend listeners require the shared internal token and must still be network-restricted: the Kubernetes NetworkPolicies allow the gateway (plus alert-service to query-service for backfills), and the Compose stack publishes the internal ports on loopback.
+The API gateway serves client REST and SSE; query-service also has its own HTTP and gRPC listeners for internal service communication, and alert-service calls its HTTP API to run backfill jobs and to replay a rule over a historical candle range. Backend listeners require the shared internal token and must still be network-restricted: the Kubernetes NetworkPolicies allow the gateway (plus alert-service to query-service for backfills), and the Compose stack publishes the internal ports on loopback.
 
 ## Storage and messaging
 
 - **Kafka** carries `market.ticks.raw` and `domain.events`; `alerts.triggers` is the configured notification event topic. `market.ticks.dlq` holds ticks the stream processor could not parse, with the source topic, partition, offset, key, error, and the original bytes (base64 in JSON) so a record can be inspected and replayed. A dead-letter write must succeed before the source offset is committed, so a broker outage retries the message instead of losing it.
 - **ClickHouse** stores candle rows keyed by tenant, symbol, interval, and open time. The stream processor uses `ReplacingMergeTree` for repeated writes.
 - **MongoDB** stores individual raw tick documents in `raw_ticks` for audit/replay use.
-- **PostgreSQL** holds tenants, watchlists, alert rules, alert triggers, the alert engine's rolling `price_history` closes, and `backfill_jobs`. Command-service migrations define the shared command tables; alert-service reads and writes the alert-owned rows.
+- **PostgreSQL** holds tenants, watchlists, alert rules, alert triggers, the alert engine's rolling `price_history` closes, `backfill_jobs`, and `backtest_runs`. Command-service migrations define the shared command tables; alert-service reads and writes the alert-owned rows.
 - **Redis** stores gateway rate-limit state and short-lived ingestion dedupe keys.
 
 ## Contracts and shared code

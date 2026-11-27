@@ -13,6 +13,7 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
 from app.api.routes import router
 from app.infra.backfill import BackfillWorker
+from app.infra.backtest_worker import BacktestWorker
 from app.infra.consumer import AlertEngine
 from app.infra.db import build_engine, build_session_factory
 from app.infra.history import PriceHistory
@@ -85,13 +86,26 @@ async def lifespan(app: FastAPI) -> Any:
     app.state.backfill_worker = backfill_worker
     backfill_task = asyncio.create_task(backfill_worker.run())
 
+    # Rule backtests are queued by the API and replayed here, so a long range
+    # never holds an HTTP request open.
+    backtest_worker = BacktestWorker(
+        session_factory=app.state.session_factory,
+        settings=settings,
+        logger=logger,
+    )
+    app.state.backtest_worker = backtest_worker
+    backtest_task = asyncio.create_task(backtest_worker.run())
+
     logger.info("alert service started", port=settings.http_port)
     try:
         yield
     finally:
         engine_task.cancel()
         backfill_task.cancel()
-        await asyncio.gather(backfill_task, return_exceptions=True)
+        backtest_task.cancel()
+        await asyncio.gather(
+            backfill_task, backtest_task, return_exceptions=True
+        )
         await consumer.stop()
         await producer.stop()
         await engine.dispose()

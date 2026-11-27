@@ -690,3 +690,39 @@ func TestNewManagementRoutesRequireAuthOutsideDevMode(t *testing.T) {
 		}
 	}
 }
+
+func TestBacktestRoutesProxyToAlertService(t *testing.T) {
+	received := make(chan string, 3)
+	alertBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received <- r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("X-Tenant-Id")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"id":"run-1","status":"pending"}`))
+	}))
+	defer alertBackend.Close()
+
+	gw := New(nil, &config.Config{
+		DevMode:     true,
+		CommandHTTP: "http://localhost:18002",
+		AlertHTTP:   alertBackend.URL,
+	}, newSlog(&strings.Builder{}), nil, nil)
+
+	cases := []struct{ method, path string }{
+		{http.MethodPost, "/v1/alert-rules/rule-1/backtests"},
+		{http.MethodGet, "/v1/backtests?rule_id=rule-1"},
+		{http.MethodGet, "/v1/backtests/run-1"},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Header.Set("X-Tenant-Id", "tenant-test")
+		w := httptest.NewRecorder()
+		gw.ServeHTTP(w, req)
+		if w.Code != http.StatusAccepted {
+			t.Fatalf("%s %s: expected alert proxy 202, got %d: %s", tc.method, tc.path, w.Code, w.Body.String())
+		}
+		want := tc.method + " " + tc.path + " tenant-test"
+		if got := <-received; got != want {
+			t.Fatalf("alert service received %q, want %q", got, want)
+		}
+	}
+}

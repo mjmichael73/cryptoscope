@@ -1,13 +1,40 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BacktestRun } from '../types';
 import AlertRules from './AlertRules';
 
-const { listAlertRules, listSymbols, listAlertTemplates, createAlertRule, deleteAlertRule } = vi.hoisted(() => ({
+const {
+  listAlertRules, listSymbols, listAlertTemplates, createAlertRule, deleteAlertRule,
+  createBacktestRun, getBacktestRun, getCandles,
+} = vi.hoisted(() => ({
   listAlertRules: vi.fn(), listSymbols: vi.fn(), listAlertTemplates: vi.fn(),
   createAlertRule: vi.fn(), deleteAlertRule: vi.fn(),
+  createBacktestRun: vi.fn(), getBacktestRun: vi.fn(), getCandles: vi.fn(),
 }));
-vi.mock('../api/client', () => ({ client: { listAlertRules, listSymbols, listAlertTemplates, createAlertRule, deleteAlertRule } }));
+vi.mock('../api/client', () => ({
+  client: {
+    listAlertRules, listSymbols, listAlertTemplates, createAlertRule, deleteAlertRule,
+    createBacktestRun, getBacktestRun, getCandles,
+  },
+}));
+
+// The real chart needs layout measurements, so record the props it receives.
+vi.mock('../components/CandleChart', () => ({
+  default: ({
+    candles,
+    markers,
+  }: {
+    candles: unknown[];
+    markers?: unknown[];
+  }) => (
+    <div
+      data-testid="candle-chart"
+      data-candles={candles.length}
+      data-markers={markers?.length ?? 0}
+    />
+  ),
+}));
 
 const rule = {
   id: 'rule-1', tenant_id: 'tenant-1', symbol: 'BTCUSDT', comparator: 'above' as const,
@@ -21,8 +48,32 @@ beforeEach(() => {
   listAlertTemplates.mockReset().mockResolvedValue([]);
   createAlertRule.mockReset().mockResolvedValue({ id: 'rule-2' });
   deleteAlertRule.mockReset().mockResolvedValue(undefined);
+  createBacktestRun.mockReset();
+  getBacktestRun.mockReset();
+  getCandles.mockReset().mockResolvedValue({ candles: [] });
   vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
 });
+
+const backtestRun: BacktestRun = {
+  id: 'run-1', tenant_id: 'tenant-1', rule_id: 'rule-1', symbol: 'BTCUSDT',
+  interval: '5m', comparator: 'above', threshold: 65000, window_seconds: null,
+  cooldown_seconds: 300, from_ms: 1_700_000_000_000, to_ms: 1_700_604_800_000,
+  status: 'succeeded', bars: 1200, trigger_count: 4,
+  result: {
+    bars: 1200, trigger_count: 4,
+    triggers: [{ open_time_ms: 1_700_600_000_000, close: 66000, value: 66000 }],
+    triggers_truncated: false, warmup_bars: 2, window_fits_history: true,
+    forward_returns: {
+      '1h': { mean_pct: 1.2, win_rate_pct: 75, samples: 4 },
+      '4h': { mean_pct: null, win_rate_pct: null, samples: 0 },
+      '1d': { mean_pct: null, win_rate_pct: null, samples: 0 },
+    },
+    max_adverse_excursion_pct: -2.5, longest_quiet_seconds: 7200,
+    evaluation: 'close_based', note: 'Evaluated on candle closes only.',
+  },
+  error: null, created_at: '2026-11-28T00:00:00Z',
+  started_at: '2026-11-28T00:00:00Z', finished_at: '2026-11-28T00:00:01Z',
+};
 
 describe('AlertRules page', () => {
   it('renders fetched rules in the rules table', async () => {
@@ -50,5 +101,45 @@ describe('AlertRules page', () => {
     listAlertRules.mockResolvedValue([]);
     render(<AlertRules />);
     expect(await screen.findByText('No alert rules configured.')).toBeInTheDocument();
+  });
+
+  it('queues a backtest and renders its metrics', async () => {
+    const user = userEvent.setup();
+    createBacktestRun.mockResolvedValue(backtestRun);
+    render(<AlertRules />);
+    await screen.findByRole('table', { name: 'Alert rules' });
+
+    await user.click(screen.getByRole('button', { name: 'Backtest rule for BTCUSDT' }));
+
+    await waitFor(() => expect(createBacktestRun).toHaveBeenCalledWith('rule-1', 7));
+    expect(await screen.findByText('Bars evaluated')).toBeInTheDocument();
+    expect(screen.getByText('+1.20%')).toBeInTheDocument();
+    expect(screen.getByText(/Evaluated on candle closes only/)).toBeInTheDocument();
+  });
+
+  it('plots the run triggers on the candles of the chart window', async () => {
+    const user = userEvent.setup();
+    createBacktestRun.mockResolvedValue(backtestRun);
+    getCandles.mockResolvedValue({
+      candles: [
+        { open_time_ms: 1_700_599_700_000, open: 65000, high: 66000, low: 64900, close: 65500, volume: 1 },
+        { open_time_ms: 1_700_600_000_000, open: 65500, high: 66500, low: 65400, close: 66000, volume: 2 },
+      ],
+    });
+    render(<AlertRules />);
+    await screen.findByRole('table', { name: 'Alert rules' });
+
+    await user.click(screen.getByRole('button', { name: 'Backtest rule for BTCUSDT' }));
+
+    const chart = await screen.findByTestId('candle-chart');
+    expect(getCandles).toHaveBeenCalledWith(
+      'BTCUSDT',
+      '5m',
+      backtestRun.to_ms - 300 * 300_000,
+      backtestRun.to_ms,
+    );
+    expect(chart).toHaveAttribute('data-candles', '2');
+    expect(chart).toHaveAttribute('data-markers', '1');
+    expect(screen.getByText(/1 of 4 in view/)).toBeInTheDocument();
   });
 });

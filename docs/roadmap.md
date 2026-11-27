@@ -2,6 +2,8 @@
 
 Status reviewed on **November 15, 2026** against the checked-in source and deployment configuration. Checkboxes describe repository evidence, not production verification. No test suites or deployments were run for this review.
 
+**Update, November 28, 2026:** the roadmap now carries a **Product feature priorities** section (HP-1 through HP-8), all tracked as high priority. **HP-1, rule backtesting, is implemented** — see the annotated entry for the routes, table, worker, metrics, and tests. HP-2 through HP-8 remain proposals: none of the routes, tables, indicators, or UI described for them exist. The November 15 findings below are unchanged and remain the correctness and production-operations record.
+
 **Update, November 27, 2026:** alert-service rolling close history is now persisted. Every `candle_updated` event upserts its close into the `price_history` table (migration `0006_price_history`), writes prune each series to `PRICE_HISTORY_MAXLEN`, and startup hydrates the comparator windows from PostgreSQL instead of starting warm. Closes are keyed by tenant as well as symbol and interval, and an administrator with the Keycloak `admin` realm role can queue a backfill from the new Admin page: `POST /v1/admin/price-history/backfill` returns `202` with a persisted job, an alert-service worker fetches a bounded candle range from query-service and records progress in `backfill_jobs`, and the page polls the job list until it succeeds or fails.
 
 **Update, November 27, 2026:** ingest-service now reports source coverage. Each provider poll returns the ticks it priced plus a reasoned miss for every requested symbol it could not price, the scheduler logs empty and partial batches with the missing symbols, and the metrics server exports `cryptoscope_ingest_fetch_total{source,outcome}`, `cryptoscope_ingest_ticks_fetched_total`, `cryptoscope_ingest_missing_symbols_total{source,symbol}`, and `cryptoscope_ingest_last_success_timestamp_seconds`. A batch where every symbol failed is no longer indistinguishable from a healthy empty poll.
@@ -21,6 +23,130 @@ Status reviewed on **November 15, 2026** against the checked-in source and deplo
 The repository contains application paths for polling Binance/Coinbase, producing Kafka ticks, creating interval candles, querying candle and symbol coverage, managing watchlists and alert rules, evaluating alert triggers, sending optional notifications, and presenting the data through a React SPA. Ingestion classifies every provider poll as success, partial, empty, or error and records the symbols it could not price. Alert evaluation keeps its rolling closes in PostgreSQL and can rebuild one series from historical candles through an admin-only backfill. The gateway supports Keycloak JWT validation, rate limiting, tenant propagation, and a tenant-bound SSE candle stream authorized by short-lived stream tokens. Every gateway-to-service request also carries a shared internal token that the downstream services verify, so their tenant headers are only trusted on that path. The local Compose file relies on external PostgreSQL/network setup and is not a self-contained stack.
 
 Kubernetes and Swarm deployment definitions exist, but their presence does not establish a complete or secure production deployment. Kubernetes base manifests expect external infrastructure/secrets, the staging overlay now runs with gateway authentication enabled, and the Swarm file wires external services and secrets. Resolve the findings below before exposing a multi-tenant deployment.
+
+Rule backtesting (HP-1) is implemented: a rule's parameters are snapshotted, replayed over stored candles by a background worker, and returned as close-based metrics, with a Test action and a trigger-marked candle chart on the Alert Rules page. The remaining high-priority features are not implemented: the platform cannot compare venues, report usable Binance volume, screen the market, stream more than one series per connection, combine conditions, or route notifications per rule.
+
+## Product feature priorities (high priority, proposed November 28, 2026)
+
+HP-1 is implemented. HP-2 through HP-8 are **proposed** features: no route, schema, migration, indicator, or UI described for them exists in the repository. All eight are recorded as high priority; the numbering is the recommended build order rather than a strict ranking. Each item names the existing code it reuses so the work stays inside the current architecture (gateway edge, tenant-scoped services, ClickHouse candles, PostgreSQL rule state).
+
+| # | Feature | Effort | Reuses |
+| --- | --- | --- | --- |
+| HP-1 | Strategy Lab: backtest an alert rule against stored history (**implemented November 28, 2026**) | Medium | alert-service evaluator, `backfill_jobs` worker pattern, ClickHouse candles |
+| HP-2 | Cross-venue spread monitor (`BTCUSD` vs `BTCUSDT`) | Medium | `price_history`, alert evaluator, the separated USD/USDT series from November 27 |
+| HP-3 | Trade-stream ingestion: real volume and order flow (CVD) | Large | ingest-service sources/scheduler, stream-processor aggregator, ClickHouse candle schema |
+| HP-4 | Market screener with relative strength and anomaly badges | Medium | query-service ClickHouse reads, Market Data page |
+| HP-5 | Multi-series live tape and live watchlist grid | Medium | gateway `StreamHub`, stream tokens, `useCandleStream` |
+| HP-6 | Composite (multi-condition, multi-symbol) alert rules | Medium | `evaluation.py` comparators, command-service rule schema |
+| HP-7 | Per-rule notification routing, quiet hours, daily digest | Small | `notify.py` channels, alert-service trigger path |
+| HP-8 | Market Data page: batched indicator request and overlay chart | Small | query-service indicator surface, `MarketData.tsx` |
+
+HP-1 is done. HP-8 is the natural next step: small, no new infrastructure, and it visibly improves the other half of the core loop (look at data). HP-3 is the largest item and should follow HP-2, because spread work only needs prices, while order-flow work needs the ingestion path replaced.
+
+### HP-1 — Strategy Lab: backtest an alert rule against stored history (implemented November 28, 2026)
+
+**Goal:** let a tenant validate a rule against past candles instead of waiting days for it to fire (or never fire).
+
+**Scope:**
+- Replay the rule's comparator over a bounded ClickHouse candle range fetched through query-service, reusing the pure `evaluate()` function and honoring `cooldown_seconds` and warm-up.
+- Persist runs in a `backtest_runs` table mirroring `backfill_jobs` (status, progress, lease, cancellation, retry) and run them on the existing SKIP-LOCKED worker.
+- Routes: `POST /v1/alert-rules/{rule_id}/backtests` (requires `Idempotency-Key`), `GET /v1/alert-rules/{rule_id}/backtests`, `GET /v1/backtests/{run_id}`. Tenant from the gateway identity only; another tenant's run is `404`.
+- Metrics: trigger count and frequency, forward return at +1h/+4h/+1d after each trigger, maximum adverse excursion, longest quiet period, and bars needed for warm-up.
+- UI: a "Test this rule" action on the Alert Rules page with a result card, plus trigger timestamps plotted on the candle chart.
+
+**Constraint:** evaluation is close-based. Candles are built from polled price snapshots, so intrabar path is unknown; the UI and the run record must say so and must not imply stop-loss or fill simulation.
+
+**Done when:** a fixed range and rule produce deterministic metrics, cross-tenant runs are invisible, and the close-only limitation is stated in the API response and the UI.
+
+**Implemented November 28, 2026:** the rule's parameters are snapshotted into the new `backtest_runs` table (migration `0008_backtest_runs`) at queue time, so a later rule edit or deletion cannot change a stored result. `POST /v1/alert-rules/{rule_id}/backtests` returns `202` with the run, a SKIP-LOCKED alert-service worker claims it with a 15-minute lease, fetches the bounded range from query-service, and records the metrics as JSONB; `GET /v1/backtests?rule_id=` and `GET /v1/backtests/{run_id}` expose the results to the same tenant only. Replay reuses `evaluate()` and the live cooldown semantics, measured on candle open times, and reports trigger count, the most recent 200 trigger timestamps, mean and win rate at +1h/+4h/+1d, worst adverse close move, longest quiet period, and the closes needed for warm-up. The replay is bounded by `PRICE_HISTORY_MAXLEN` like the live engine, so `window_fits_history` flags a rule whose window needs more closes than the engine keeps (for example a 24-hour window on 1m candles) instead of flattering it. Ranges above 5,000 bars are rejected at queue time. The Alert Rules page gained a lookback selector, a per-rule Test action that polls the run, and a metrics card that states the evaluation is close-based. It also plots the triggers on a candle chart: the chart requests the last 300 bars of the replayed window from query-service and marks each trigger on the candle open time that produced it, labelled with how many of the run's triggers fall inside the charted range so triggers outside it are not mistaken for missing data. Tests cover the replay metrics and cooldown, worker success and failure, tenant scoping and validation on all three routes, the gateway proxies, and the page's backtest flow.
+
+### HP-2 — Cross-venue spread monitor (`BTCUSD` vs `BTCUSDT`)
+
+**Goal:** turn the corrected quote separation into a feature only this data model can offer: alert when Binance's USDT price and Coinbase's USD price diverge beyond their normal range.
+
+**Scope:**
+- A paired-series rule type with comparators such as `spread_above`, `spread_below`, and `spread_zscore_above`, evaluated over two tenant-scoped series in `price_history` (both legs keyed by tenant, symbol, interval).
+- Baseline from the pair's own rolling distribution (for example 30 days), reported in basis points so the number is comparable across assets.
+- Trigger payload carries both legs, the spread, and the percentile; a spread chart with a percentile band on the Market Data page.
+- Candles stay unmodified: no FX conversion and no blending of the two series is introduced by this feature.
+
+**Constraint:** ticks arrive from independent polls, so the legs can be misaligned or one leg can be missing. A rule must evaluate only aligned timestamps and must never fire on a missing leg; coverage gaps are surfaced, not interpolated.
+
+**Done when:** a spread rule fires only on aligned closes, a missing leg suppresses the trigger, and cross-tenant series can never form a pair.
+
+### HP-3 — Trade-stream ingestion: real volume and order flow
+
+**Goal:** replace price-only polling with trade streams so candles carry real volume and the platform can compute order-flow signals.
+
+**Context:** Binance uses `/api/v3/ticker/price`, which returns no volume, so Binance ticks carry `Volume: 0`; Binance-backed candle volume, OBV, and VWAP are therefore degenerate today. Coinbase's `/products/{id}/ticker` does return volume. This is the data foundation for anything volume-based.
+
+**Scope:**
+- Consume exchange trade or aggregate-trade WebSocket streams (or a documented `ticker/24hr` stopgap), with per-symbol subscription management, reconnect/backoff, and the existing Redis claim/confirm/release dedupe semantics preserved.
+- Emit true volume and keep `TradeCount` meaningful; add a taker buy/sell split so cumulative volume delta can be computed.
+- New `cvd` indicator and an order-flow panel (buy/sell pressure, large-print markers) on the candle chart; document that the two venues' volume semantics differ.
+
+**Constraint:** do not sum a rolling 24-hour volume field into each candle — the aggregator adds `tick.Volume` per observation, so a rolling provider figure would inflate bars unpredictably. Interval volume must come from trades or be a documented delta between snapshots.
+
+**Done when:** Binance-series candles report non-zero interval volume, reconnect and replay are covered by tests, offsets commit only after durable handling, and the source semantics are recorded in the architecture and API docs.
+
+### HP-4 — Market screener with relative strength and anomaly badges
+
+**Goal:** move from "inspect one symbol" to "find what is interesting right now".
+
+**Scope:**
+- One tenant-scoped read returning every tracked symbol with 1h/24h/7d return, RSI, ATR-normalized volatility, and volume z-score, sortable and searchable, backed by a single ClickHouse query rather than N client calls.
+- Anomaly badges when a return or volume observation exceeds a configurable sigma threshold against that symbol's own rolling distribution.
+- Sparklines per row and a "top movers" block on the dashboard.
+
+**Done when:** the page loads from one request, rankings are stable for a fixed time window, and the anomaly threshold is configurable and documented.
+
+### HP-5 — Multi-series live tape and live watchlist grid
+
+**Goal:** stream more than one series per connection so a watchlist updates live instead of refreshing every 60 seconds.
+
+**Scope:**
+- Extend stream tokens from a single symbol/interval to a bounded symbol set (cap around 20), keeping the tenant and interval binding and the existing expiry and HMAC rules.
+- `StreamHub` already polls each distinct tenant/symbol/interval subscription once; add per-series delivery for a set subscription.
+- A live watchlist grid on the dashboard with per-row price, change, and sparkline from the stream.
+
+**Done when:** one connection delivers several series, an out-of-set symbol is rejected at token mint time, and a client never receives a series it did not request.
+
+### HP-6 — Composite (multi-condition, multi-symbol) alert rules
+
+**Goal:** express conditions like "ETHUSDT drops 3% and BTCUSDT is flat" or "RSI(1h) above 70 and price crossed below the 20-day high".
+
+**Scope:**
+- An AND/OR/NOT expression tree over the existing comparators, with stable serialization and a schema version so stored rules remain readable.
+- Evaluation composes existing pure comparator functions over each component series; no new datastore.
+- UI builder that still offers the existing templates as single-node rules.
+
+**Constraint:** rules must stay bounded in cost — cap node count and distinct series per rule, and keep evaluation non-blocking on the candle event path.
+
+**Done when:** single-node rules remain byte-compatible with the current schema, composite evaluation is covered by cross-symbol tests, and per-rule cost limits are enforced at create time.
+
+### HP-7 — Per-rule notification routing, quiet hours, and a daily digest
+
+**Goal:** stop treating notifications as one global fan-out: let each tenant route specific rules to specific channels, mute them in quiet hours, and receive an overnight digest.
+
+**Scope:**
+- Channel configuration per tenant and optional per rule (email, Slack, Telegram, generic webhook already exist in `notify.py`), with secrets stored per tenant rather than only in process env.
+- Quiet hours that suppress delivery but never suppress trigger persistence; a digest summarizing suppressed triggers.
+- Delivery attempts recorded so a failed channel is visible instead of only logged.
+
+**Constraint:** dispatch stays off the evaluation path — a slow or failing channel must never delay or drop a trigger write.
+
+**Done when:** one rule can target one channel, quiet hours defer rather than discard, digest contents match persisted triggers, and channel secrets are tenant-scoped and never logged.
+
+### HP-8 — Market Data page: batched indicator request and overlay chart
+
+**Goal:** remove the N-request, N-panel indicator page that costs 18 calls per refresh and is hard to read.
+
+**Scope:**
+- Add a batched read to query-service and the gateway (for example `types=sma,ema,rsi` with a cap around 20) that returns each series in one response, with per-type validation and the existing period semantics.
+- One chart with overlay toggles and separate panes only where scale requires it (RSI, MACD), instead of a panel per indicator.
+- Keep single-type requests working for existing clients.
+
+**Done when:** the page issues one indicator request per refresh, unknown types still return `400`, and the existing single-type contract is unchanged.
 
 ## Prioritized confirmed bugs
 
@@ -131,6 +257,8 @@ Configuration gaps recorded while writing that page, none verified against a liv
 
 ## Capability follow-ups
 
+The high-priority product features proposed on November 28, 2026 are tracked in **Product feature priorities** above. HP-1 backtesting is implemented; HP-2 cross-venue spreads, HP-3 trade-stream volume/order flow, HP-4 screener, HP-5 multi-series live tape, HP-6 composite rules, HP-7 notification routing, and HP-8 batched indicators remain unimplemented and are the current build order ahead of the capability questions below.
+
 - [ ] Decide whether to add persistent market-source coverage/quality status.
 - [x] Revisit analytics breadth after data-series semantics are corrected. (November 27, 2026) Added ATR, Stochastic (%K/%D), Williams %R, CCI, OBV, VWAP, and ROC indicators on top of the separated USD/USDT candle series.
 - [ ] Keep SSE behavior and authentication documented as it evolves; no WebSocket endpoint is implemented.
@@ -139,6 +267,7 @@ Configuration gaps recorded while writing that page, none verified against a liv
 
 | Measure | Target | Current evidence |
 | --- | --- | --- |
+| Product feature priorities | HP-1–HP-8 delivered with tests and docs | HP-1 implemented November 28, 2026 with alert-service, gateway, and frontend tests; HP-2–HP-8 remain proposals |
 | Tenant data isolation | No cross-tenant reads or writes | Alert-service routes scope from the gateway-forwarded tenant with cross-tenant route tests; SSE subscriptions are tenant- and series-bound with isolation tests; downstream services require the gateway's shared internal token, backed by loopback-only Compose ports and NetworkPolicies that admit only the gateway (plus alert-service's backfill reads of query-service) |
 | API p95 latency | Establish target after load test | Not measured in this review |
 | Availability objective | Define SLO and error budget | Not established |

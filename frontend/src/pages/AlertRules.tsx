@@ -1,6 +1,13 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { client } from "../api/client";
-import type { AlertRule, AlertTemplate, Comparator } from "../types";
+import CandleChart from "../components/CandleChart";
+import type {
+  AlertRule,
+  AlertTemplate,
+  BacktestRun,
+  Candle,
+  Comparator,
+} from "../types";
 
 const COMPARATORS: { value: Comparator; label: string }[] = [
   { value: "above", label: "Above" },
@@ -15,12 +22,32 @@ const COMPARATORS: { value: Comparator; label: string }[] = [
 
 const INTERVALS = ["1m", "5m", "1h"];
 
+// A run can cover 90 days of 1m bars, which is unreadable and heavy to render,
+// so the chart shows the most recent slice of the replayed window.
+const CHART_BARS = 300;
+const INTERVAL_MS: Record<string, number> = {
+  "1m": 60_000,
+  "5m": 300_000,
+  "1h": 3_600_000,
+};
+
 function comparatorLabel(value: string): string {
   return COMPARATORS.find((c) => c.value === value)?.label ?? value;
 }
 
 function isPctChange(value: string): boolean {
   return value.startsWith("pct_change");
+}
+
+function formatPct(value: number | null | undefined): string {
+  if (value == null) return "—";
+  return `${value > 0 ? "+" : ""}${value.toFixed(2)}%`;
+}
+
+function formatQuiet(seconds: number | null): string {
+  if (seconds == null) return "—";
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  return `${(seconds / 3600).toFixed(1)} h`;
 }
 
 export default function AlertRules() {
@@ -37,6 +64,23 @@ export default function AlertRules() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [backtestDays, setBacktestDays] = useState("7");
+  const [backtest, setBacktest] = useState<BacktestRun | null>(null);
+  const [backtestingId, setBacktestingId] = useState<string | null>(null);
+  const [backtestError, setBacktestError] = useState<string | null>(null);
+  const [chartCandles, setChartCandles] = useState<Candle[]>([]);
+  const [chartLoading, setChartLoading] = useState(false);
+  const [chartError, setChartError] = useState<string | null>(null);
+
+  const chartStep = backtest
+    ? (INTERVAL_MS[backtest.interval] ?? 60_000)
+    : 60_000;
+  const chartFrom = backtest
+    ? Math.max(backtest.from_ms, backtest.to_ms - chartStep * CHART_BARS)
+    : 0;
+  const visibleTriggers = backtest?.result
+    ? backtest.result.triggers.filter((t) => t.open_time_ms >= chartFrom)
+    : [];
 
   useEffect(() => {
     client.listSymbols().then((r) => {
@@ -62,6 +106,79 @@ export default function AlertRules() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // A backtest is queued by the API and replayed by the alert-service worker,
+  // so poll until the run reaches a terminal state.
+  useEffect(() => {
+    if (
+      !backtest ||
+      (backtest.status !== "pending" && backtest.status !== "running")
+    ) {
+      return;
+    }
+    const runId = backtest.id;
+    const timer = window.setInterval(() => {
+      client
+        .getBacktestRun(runId)
+        .then(setBacktest)
+        .catch((reason: unknown) => {
+          setBacktestError(
+            reason instanceof Error ? reason.message : 'Backtest status could not be loaded',
+          );
+        });
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [backtest]);
+
+  // Load the candles the run was replayed over so each trigger can be drawn on
+  // the bar that produced it. Only the tail of the window is requested.
+  useEffect(() => {
+    if (!backtest || backtest.status !== "succeeded" || !backtest.result) {
+      setChartCandles((previous) => (previous.length === 0 ? previous : []));
+      setChartError(null);
+      setChartLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setChartLoading(true);
+    setChartError(null);
+    client
+      .getCandles(backtest.symbol, backtest.interval, chartFrom, backtest.to_ms)
+      .then((r) => {
+        if (!cancelled) setChartCandles(r.candles);
+      })
+      .catch((reason: unknown) => {
+        if (cancelled) return;
+        setChartCandles([]);
+        setChartError(
+          reason instanceof Error
+            ? reason.message
+            : 'Candles for this backtest could not be loaded',
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setChartLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [backtest, chartFrom]);
+
+  const runBacktest = async (rule: AlertRule) => {
+    setBacktestError(null);
+    setSuccess(null);
+    setBacktestingId(rule.id);
+    try {
+      const run = await client.createBacktestRun(rule.id, Number(backtestDays));
+      setBacktest(run);
+    } catch (reason) {
+      setBacktestError(
+        reason instanceof Error ? reason.message : 'Backtest could not be queued',
+      );
+    } finally {
+      setBacktestingId(null);
+    }
+  };
 
   const applyTemplate = (id: string) => {
     setTemplateId(id);
@@ -255,8 +372,23 @@ export default function AlertRules() {
       </form>
 
       <section className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
-        <div className="border-b border-gray-800 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-800 px-4 py-3">
           <h3 className="text-sm font-medium text-gray-200">All Rules ({rules.length})</h3>
+          <label className="flex items-center gap-2 text-xs text-gray-400">
+            Backtest lookback
+            <select
+              aria-label="Backtest lookback"
+              className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-sm"
+              value={backtestDays}
+              onChange={(e) => setBacktestDays(e.target.value)}
+            >
+              {[1, 7, 30, 90].map((days) => (
+                <option key={days} value={days}>
+                  {days} {days === 1 ? "day" : "days"}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
         {rules.length === 0 ? (
           <p className="py-8 text-center text-sm text-gray-400">No alert rules configured.</p>
@@ -283,12 +415,126 @@ export default function AlertRules() {
                     <td className="whitespace-nowrap px-4 py-3 text-gray-300">{rule.interval}</td>
                     <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs ${rule.status === 'active' ? 'bg-emerald-900/40 text-emerald-300' : rule.status === 'paused' ? 'bg-amber-900/40 text-amber-300' : 'bg-gray-800 text-gray-300'}`}>{rule.status}</span></td>
                     <td className="whitespace-nowrap px-4 py-3 text-gray-400">{new Date(rule.created_at).toLocaleDateString()}</td>
-                    <td className="px-4 py-3"><button type="button" aria-label={`Delete rule for ${rule.symbol}`} disabled={deletingId === rule.id} onClick={() => void removeRule(rule)} className="min-h-10 rounded-lg border border-rose-900 px-3 text-xs font-medium text-rose-300 hover:bg-rose-950/60 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400">{deletingId === rule.id ? 'Deleting…' : 'Delete'}</button></td>
+                    <td className="px-4 py-3">
+                      <div className="flex gap-2">
+                        <button type="button" aria-label={`Backtest rule for ${rule.symbol}`} disabled={backtestingId === rule.id} onClick={() => void runBacktest(rule)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400">{backtestingId === rule.id ? 'Queueing…' : 'Test'}</button>
+                        <button type="button" aria-label={`Delete rule for ${rule.symbol}`} disabled={deletingId === rule.id} onClick={() => void removeRule(rule)} className="min-h-10 rounded-lg border border-rose-900 px-3 text-xs font-medium text-rose-300 hover:bg-rose-950/60 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400">{deletingId === rule.id ? 'Deleting…' : 'Delete'}</button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+        )}
+      </section>
+
+      <section aria-live="polite" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
+        <div className="border-b border-gray-800 px-4 py-3">
+          <h3 className="text-sm font-medium text-gray-200">Backtest result</h3>
+        </div>
+        {!backtest ? (
+          <p className="px-4 py-6 text-sm text-gray-400">
+            Pick a lookback and press Test on a rule to replay it over stored
+            candles. Backtests are evaluated on candle closes only.
+          </p>
+        ) : (
+          <div className="space-y-4 px-4 py-4">
+            <p className="text-sm text-gray-300">
+              <span className="font-mono text-gray-100">{backtest.symbol}</span>{" "}
+              {comparatorLabel(backtest.comparator)} {backtest.threshold} ·{" "}
+              {backtest.interval} · {Math.round((backtest.to_ms - backtest.from_ms) / 86_400_000)} days
+            </p>
+            {backtest.status === "pending" || backtest.status === "running" ? (
+              <p className="text-sm text-sky-300">Replaying candles…</p>
+            ) : backtest.status === "failed" ? (
+              <p className="text-sm text-rose-300">{backtest.error ?? "Backtest failed"}</p>
+            ) : backtest.result ? (
+              <>
+                <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                  <div>
+                    <dt className="text-xs text-gray-500">Bars evaluated</dt>
+                    <dd className="font-mono text-sm text-gray-100">{backtest.result.bars}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-gray-500">Triggers</dt>
+                    <dd className="font-mono text-sm text-gray-100">{backtest.result.trigger_count}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-gray-500">Longest quiet period</dt>
+                    <dd className="font-mono text-sm text-gray-100">
+                      {formatQuiet(backtest.result.longest_quiet_seconds)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-gray-500">Worst adverse move</dt>
+                    <dd className="font-mono text-sm text-gray-100">
+                      {formatPct(backtest.result.max_adverse_excursion_pct)}
+                    </dd>
+                  </div>
+                  {Object.entries(backtest.result.forward_returns).map(([horizon, value]) => (
+                    <div key={horizon}>
+                      <dt className="text-xs text-gray-500">
+                        {horizon.toUpperCase()} after trigger
+                      </dt>
+                      <dd className="font-mono text-sm text-gray-100">
+                        {formatPct(value.mean_pct)}{" "}
+                        <span className="text-xs text-gray-500">
+                          {value.samples > 0 ? `${value.samples} samples` : "no forward data"}
+                        </span>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                {!backtest.result.window_fits_history && (
+                  <p className="text-sm text-amber-300">
+                    This rule needs {backtest.result.warmup_bars} closes, more than
+                    the alert engine keeps, so it cannot fire in production.
+                  </p>
+                )}
+                <p className="text-xs text-gray-500">{backtest.result.note}</p>
+                <figure className="rounded-lg border border-gray-800 bg-gray-950/40 p-3">
+                  <figcaption className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-gray-300">
+                      Candles and triggers ({visibleTriggers.length} of{" "}
+                      {backtest.result.trigger_count} in view)
+                    </span>
+                    <span className="flex items-center gap-1.5 text-xs text-gray-500">
+                      <span
+                        aria-hidden="true"
+                        className="inline-block h-2 w-2 rounded-full bg-amber-400"
+                      />
+                      Trigger close
+                    </span>
+                  </figcaption>
+                  {chartLoading ? (
+                    <p className="py-8 text-center text-sm text-gray-400">
+                      Loading candles…
+                    </p>
+                  ) : chartError ? (
+                    <p role="alert" className="py-8 text-center text-sm text-rose-300">
+                      {chartError}
+                    </p>
+                  ) : (
+                    <CandleChart candles={chartCandles} markers={visibleTriggers} />
+                  )}
+                  <p className="mt-2 text-xs text-gray-500">
+                    {chartFrom > backtest.from_ms
+                      ? `Showing the last ${CHART_BARS} ${backtest.interval} bars of the window; earlier triggers appear in the metrics only. `
+                      : ""}
+                    {backtest.result.triggers_truncated
+                      ? "Only the first recorded triggers of a long run are recorded."
+                      : ""}
+                  </p>
+                </figure>
+              </>
+            ) : null}
+          </div>
+        )}
+        {backtestError && (
+          <p role="alert" className="px-4 pb-4 text-sm text-rose-300">
+            {backtestError}
+          </p>
         )}
       </section>
     </div>

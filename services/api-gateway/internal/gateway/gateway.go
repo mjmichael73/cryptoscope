@@ -119,6 +119,13 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Delete("/v1/triggers", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/triggers/{trigger_id}/ack", g.proxyToAlert)
 
+	// Rule backtests queue a tenant-owned alert-service run, so create returns
+	// 202 and the client polls the run instead of waiting for the replay.
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
+		Post("/v1/alert-rules/{rule_id}/backtests", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/backtests", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/backtests/{run_id}", g.proxyToAlert)
+
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/candles/stream-token", g.createStreamToken)
 
 	// Admin-only operations. DEV_MODE disables authentication, so the role

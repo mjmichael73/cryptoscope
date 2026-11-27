@@ -15,8 +15,12 @@ from app.api.schemas import (
     AlertTriggerOut,
     BackfillJobOut,
     BackfillRequest,
+    BacktestMetricsOut,
+    BacktestRequest,
+    BacktestRunOut,
     HealthResponse,
 )
+from app.domain.backtest import MAX_BARS, bar_count
 from app.infra.backfill import compute_window
 from app.infra.backfill_store import (
     cancel_job,
@@ -25,7 +29,13 @@ from app.infra.backfill_store import (
     list_jobs,
     retry_job,
 )
-from app.infra.db import AlertRuleModel, AlertTriggerModel, BackfillJobModel
+from app.infra.backtest_store import create_run, get_run, list_runs
+from app.infra.db import (
+    AlertRuleModel,
+    AlertTriggerModel,
+    BackfillJobModel,
+    BacktestRunModel,
+)
 from app.infra.history import DEFAULT_MAXLEN
 
 router = APIRouter()
@@ -246,6 +256,121 @@ def _job_out(job: BackfillJobModel) -> BackfillJobOut:
         created_at=job.created_at,
         started_at=job.started_at,
         finished_at=job.finished_at,
+    )
+
+
+@router.post(
+    "/v1/alert-rules/{rule_id}/backtests",
+    status_code=202,
+    response_model=BacktestRunOut,
+)
+async def create_backtest_run(
+    rule_id: str,
+    payload: BacktestRequest,
+    request: Request,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> BacktestRunOut:
+    """Queue a replay of one tenant-owned rule over stored candles.
+
+    The run snapshots the rule's parameters and returns immediately; the
+    alert-service worker fetches the range and records the metrics. Scope comes
+    from the gateway-forwarded tenant, so another tenant's rule is a 404.
+    """
+    async with session_factory() as session:
+        result = await session.execute(
+            select(AlertRuleModel).where(
+                AlertRuleModel.id == rule_id,
+                AlertRuleModel.tenant_id == tenant.id,
+            )
+        )
+        rule = result.scalar_one_or_none()
+    if rule is None:
+        raise HTTPException(status_code=404, detail="alert rule not found")
+
+    now_ms = int(time.time() * 1000)
+    to_ms = payload.to_ms or now_ms
+    if to_ms > now_ms + 60_000:
+        raise HTTPException(status_code=422, detail="to_ms must not be in the future")
+
+    bars = bar_count(payload.days, rule.interval)
+    if bars > MAX_BARS:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"backtest range covers {bars} bars at {rule.interval}, more than "
+                f"the {MAX_BARS}-bar limit; reduce days or use a larger interval"
+            ),
+        )
+
+    run = await create_run(
+        session_factory,
+        tenant_id=tenant.id,
+        rule_id=rule.id,
+        symbol=rule.symbol,
+        interval=rule.interval,
+        comparator=rule.comparator,
+        threshold=rule.threshold,
+        window_seconds=rule.window_seconds,
+        cooldown_seconds=rule.cooldown_seconds,
+        from_ms=to_ms - payload.days * 86_400_000,
+        to_ms=to_ms,
+    )
+    return _run_out(run)
+
+
+@router.get("/v1/backtests", response_model=list[BacktestRunOut])
+async def list_backtest_runs(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    rule_id: str | None = None,
+    limit: int = Query(default=20, ge=1, le=100),
+) -> list[BacktestRunOut]:
+    runs = await list_runs(
+        session_factory, tenant_id=tenant.id, rule_id=rule_id, limit=limit
+    )
+    return [_run_out(run) for run in runs]
+
+
+@router.get("/v1/backtests/{run_id}", response_model=BacktestRunOut)
+async def get_backtest_run(
+    run_id: str,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> BacktestRunOut:
+    try:
+        uuid.UUID(run_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="backtest run not found") from None
+    run = await get_run(session_factory, tenant_id=tenant.id, run_id=run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="backtest run not found")
+    return _run_out(run)
+
+
+def _run_out(run: BacktestRunModel) -> BacktestRunOut:
+    return BacktestRunOut(
+        id=run.id,
+        tenant_id=run.tenant_id,
+        rule_id=run.rule_id,
+        symbol=run.symbol,
+        interval=run.interval,
+        comparator=run.comparator,
+        threshold=run.threshold,
+        window_seconds=run.window_seconds,
+        cooldown_seconds=run.cooldown_seconds,
+        from_ms=run.from_ms,
+        to_ms=run.to_ms,
+        status=run.status,
+        bars=run.bars,
+        trigger_count=run.trigger_count,
+        result=(
+            BacktestMetricsOut.model_validate(run.result) if run.result else None
+        ),
+        error=run.error,
+        created_at=run.created_at,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
     )
 
 

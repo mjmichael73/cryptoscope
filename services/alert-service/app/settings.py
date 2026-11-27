@@ -26,6 +26,10 @@ class Settings(BaseServiceSettings):
     backfill_poll_interval_seconds: float = Field(
         default=2.0, alias="BACKFILL_POLL_INTERVAL_SECONDS"
     )
+    # How often the backtest worker looks for a queued run.
+    backtest_poll_interval_seconds: float = Field(
+        default=2.0, alias="BACKTEST_POLL_INTERVAL_SECONDS"
+    )
 
     # Notification channels (all optional — empty means notifications disabled)
     smtp_host: str = Field(default="", alias="SMTP_HOST")
