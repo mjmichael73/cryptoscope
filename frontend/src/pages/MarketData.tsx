@@ -17,6 +17,14 @@ const INDICATOR_TYPES = [
   { value: "bb_upper", label: "BB Upper", color: "#f87171" },
   { value: "bb_middle", label: "BB Middle", color: "#94a3b8" },
   { value: "bb_lower", label: "BB Lower", color: "#fb923c" },
+  { value: "atr", label: "ATR", color: "#38bdf8" },
+  { value: "stoch_k", label: "Stoch %K", color: "#4ade80" },
+  { value: "stoch_d", label: "Stoch %D", color: "#facc15" },
+  { value: "williams_r", label: "Williams %R", color: "#fb7185" },
+  { value: "cci", label: "CCI", color: "#c084fc" },
+  { value: "obv", label: "OBV", color: "#2dd4bf" },
+  { value: "vwap", label: "VWAP", color: "#f97316" },
+  { value: "roc", label: "ROC", color: "#818cf8" },
 ];
 
 export default function MarketData() {

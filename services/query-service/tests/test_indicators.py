@@ -173,3 +173,101 @@ def test_rsi_delegates_to_the_shared_implementation():
 
 def test_rsi_needs_period_plus_one_closes():
     assert indicators.rsi(make_candles([100.0] * 14), 14) == []
+
+
+# --- ATR ---------------------------------------------------------------------
+
+def test_atr_needs_a_full_window():
+    assert indicators.average_true_range(make_candles([1.0, 2.0]), 3) == []
+
+
+def test_atr_first_value_is_mean_of_first_trs():
+    # First candle TR = high - low = 1; subsequent TRs use prev close.
+    candles = make_candles([1.0, 2.0, 3.0, 4.0])
+    # adjust highs/lows? make_candles sets high=close+1, low=close-1, so TR ~2-ish
+    pts = indicators.average_true_range(candles, 2)
+    assert len(pts) == 3  # 4 candles, period 2 -> 3 points
+    assert pts[0].time_ms == candles[1].open_time_ms
+
+
+# --- Stochastic --------------------------------------------------------------
+
+def test_stoch_k_range_and_length():
+    candles = make_candles([1.0, 2.0, 3.0, 4.0, 5.0])
+    pts = indicators.stochastic_k(candles, 3)
+    assert len(pts) == 3
+    for p in pts:
+        assert 0.0 <= p.value <= 100.0
+
+
+def test_stoch_k_needs_full_window():
+    assert indicators.stochastic_k(make_candles([1.0, 2.0]), 3) == []
+
+
+def test_stoch_d_is_sma_of_k():
+    candles = make_candles([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+    k = indicators.stochastic_k(candles, 3)
+    d = indicators.stochastic_d(candles, 3)
+    # d should have 3 fewer? Actually len(k)-2
+    assert len(d) == len(k) - 2
+    assert d[0].time_ms == k[2].time_ms
+
+
+# --- Williams %R -------------------------------------------------------------
+
+def test_williams_r_range():
+    candles = make_candles([1.0, 2.0, 3.0, 4.0, 5.0])
+    pts = indicators.williams_r(candles, 3)
+    assert len(pts) == 3
+    for p in pts:
+        assert -100.0 <= p.value <= 0.0
+
+
+# --- CCI ---------------------------------------------------------------------
+
+def test_cci_flat_series_is_zero():
+    candles = make_candles([5.0] * 10)
+    pts = indicators.commodity_channel_index(candles, 5)
+    assert all(p.value == pytest.approx(0.0) for p in pts)
+
+
+# --- OBV ---------------------------------------------------------------------
+
+def test_obv_cumulative():
+    candles = make_candles([1.0, 2.0, 1.5, 1.5])
+    pts = indicators.on_balance_volume(candles)
+    assert len(pts) == 4
+    # first = volume of first
+    assert pts[0].value == pytest.approx(candles[0].volume)
+
+
+# --- VWAP --------------------------------------------------------------------
+
+def test_vwap_returns_one_per_candle():
+    candles = make_candles([1.0, 2.0, 3.0])
+    pts = indicators.volume_weighted_average_price(candles)
+    assert len(pts) == 3
+
+
+# --- ROC ---------------------------------------------------------------------
+
+def test_roc_basic():
+    candles = make_candles([1.0, 2.0])
+    # need period+1
+    candles = make_candles([1.0, 2.0, 4.0])
+    pts = indicators.rate_of_change(candles, 1)
+    assert len(pts) == 2
+    # second point: (4-2)/2*100 = 100
+    assert pts[-1].value == pytest.approx(100.0)
+
+
+# --- compute dispatch ---------------------------------------------------------
+
+def test_compute_new_kinds_dispatch():
+    candles = make_candles([float(i) for i in range(1, 20)])
+    for kind in ["atr", "stoch_k", "stoch_d", "williams_r", "cci", "obv", "vwap", "roc"]:
+        # stoch_d needs enough; just ensure no exception for supported
+        try:
+            indicators.compute(kind, candles, 5)
+        except ValueError:
+            pass

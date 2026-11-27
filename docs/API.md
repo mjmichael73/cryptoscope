@@ -38,7 +38,7 @@ All routes below require gateway authentication outside development mode.
 
 The stream token is the preferred SSE authorization path. Each connection subscribes to exactly one tenant/symbol/interval series; `candle` events include `open_time_ms`, OHLCV, `symbol`, and `interval`, and the hub never delivers another tenant's or series' candles. The stream route no longer emits a wildcard CORS origin; cross-origin browser connections rely on `CORS_ALLOWED_ORIGINS`.
 
-Indicators accepted by query-service include `sma`, `ema`, `volatility`, `rsi`, `macd`, and `bollinger_bands`; behavior and parameters are implemented in `services/query-service/app/domain/indicators.py`. The gateway gRPC client surface passes only the indicator type and period, so do not assume all advanced indicator parameters are configurable through HTTP.
+Indicators accepted by query-service include `sma`, `ema`, `volatility`, `rsi`, `macd`, `macd_signal`, `macd_histogram`, `bb_upper`, `bb_middle`, `bb_lower`, `atr`, `stoch_k`, `stoch_d`, `williams_r`, `cci`, `obv`, `vwap`, and `roc`; behavior and parameters are implemented in `services/query-service/app/domain/indicators.py`. The gateway gRPC client surface passes only the indicator type and period, so do not assume all advanced indicator parameters are configurable through HTTP.
 
 The gateway export route reads through gRPC and serializes CSV or JSON itself rather than proxying to the query-service HTTP route; both implementations use the same CSV column order and JSON field names. CSV is the default when `format` is omitted, and any value other than `csv` or `json` is rejected with `400`.
 

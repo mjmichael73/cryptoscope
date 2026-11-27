@@ -12,6 +12,8 @@ Status reviewed on **November 15, 2026** against the checked-in source and deplo
 
 **Update, November 27, 2026:** internal service authentication is implemented. The gateway presents a shared `INTERNAL_AUTH_TOKEN` on every request it proxies to the query (HTTP and gRPC), command, and alert services, and those services reject requests that do not carry it with `401`, so the tenant headers they trust can only arrive through the gateway. The token is required in production (mounted as a secret file, at least 16 characters), the Kubernetes secret and Deployment env wiring carry it, the Compose stack publishes the internal service ports on loopback only, and the existing Kubernetes NetworkPolicies already admit ingress only from the gateway and Prometheus. Details are in the annotated P1 entry below.
 
+**Update, November 27, 2026:** `docs/production-topology.md` now documents the supported production topologies and secret delivery for both Swarm and Kubernetes, written from the checked-in files and a `kubectl kustomize` render of both overlays rather than from the previous prose. Writing it surfaced configuration gaps in the Kubernetes path that were not recorded before, listed under delivery priority 3.
+
 **Update, November 26, 2026:** alert-service tenant enforcement is implemented and covered by route tests, ingestion dedupe now represents successful publication and is covered by a publish-failure retry test, the gateway allows `Idempotency-Key` in CORS preflight with a preflight test, and SSE now uses tenant-bound short-lived stream tokens with per-series fan-out and isolation tests, and gateway candle export serves real CSV and JSON downloads (see the annotated entries below). The staging overlay no longer enables the auth bypass: the gateway accepts `DEV_MODE=true` only in an explicitly development environment, and staging runs with `DEV_MODE=false` and `CRYPTOSCOPE_ENV=staging`, so it requires Keycloak like production. Local setup documentation now points at the existing `.env.example`, which already carries the shared PostgreSQL DSN; the external `shared-services-network` and shared PostgreSQL service remain prerequisites. The remaining findings and priorities are unchanged.
 
 ## Current capability
@@ -114,12 +116,23 @@ These were found by static inspection. The documentation change records them; it
 - [ ] Define service-level indicators, objectives, alert thresholds, and operational runbooks.
 - [ ] Verify backups and restore procedures for PostgreSQL, ClickHouse, MongoDB, Kafka, Redis, and observability state as applicable.
 - [ ] Exercise broker, database, and downstream outage recovery and consumer replay behavior.
-- [ ] Document supported production topology, required external infrastructure, and secret delivery for both Swarm and Kubernetes.
+- [x] Document supported production topology, required external infrastructure, and secret delivery for both Swarm and Kubernetes. (November 27, 2026)
+
+**Documented November 27, 2026:** `docs/production-topology.md` records what each path deploys (from a rendered `kubectl kustomize` of both overlays), the ports and replica counts, the per-secret delivery mechanism against the service config loaders, the production validation rules, rotation order, and the gaps below. Neither path was deployed to a cluster for this documentation.
+
+Configuration gaps recorded while writing that page, none verified against a live cluster:
+
+- The Kubernetes manifests have no secured Kafka wiring: every service points at plaintext `kafka:9092`, the Secret carries no SASL or CA keys, and the production overlay sets neither `CRYPTOSCOPE_ENV` nor `CORS_ALLOWED_ORIGINS`. Setting `CRYPTOSCOPE_ENV=production` there fails Python startup until `_FILE` mounts and SASL_SSL settings are added, so the file-backed production validation is currently bypassed on that path while Swarm satisfies it.
+- The Kubernetes datastore NetworkPolicies select in-namespace `app: postgres|clickhouse|mongo|redis|kafka` pods, but the base deploys none of them; with default deny in place, managed external endpoints are unreachable until `ipBlock` egress rules are added.
+- Neither path terminates TLS: the Swarm stack publishes plaintext 80/8080, and the Kubernetes Ingress omits a `tls` block. The Kubernetes path also has no `imagePullSecrets`, no external secret operator, and a committed placeholder Secret.
+- Kubernetes ships Fluent Bit and Loki but not the Prometheus, Grafana, Jaeger, or OpenTelemetry collector that services and NetworkPolicies reference.
+- `command-service` runs `alembic upgrade head` from every replica on both paths (an initContainer in Kubernetes, a shell prefix in Swarm with `replicas: 2` despite a comment asking for 1), so concurrent migrations are possible.
+- The Swarm stack defines no health checks and no autoscaling, and its Keycloak service runs `start-dev` without a published port, so browsers cannot reach that issuer without an external TLS front.
 
 ## Capability follow-ups
 
 - [ ] Decide whether to add persistent market-source coverage/quality status.
-- [ ] Revisit analytics breadth after data-series semantics are corrected.
+- [x] Revisit analytics breadth after data-series semantics are corrected. (November 27, 2026) Added ATR, Stochastic (%K/%D), Williams %R, CCI, OBV, VWAP, and ROC indicators on top of the separated USD/USDT candle series.
 - [ ] Keep SSE behavior and authentication documented as it evolves; no WebSocket endpoint is implemented.
 
 ## Targets and evidence
@@ -131,4 +144,4 @@ These were found by static inspection. The documentation change records them; it
 | Availability objective | Define SLO and error budget | Not established |
 | Tests | Meaningful tests for critical paths | Go, Python, and frontend test targets exist; not run for this review |
 | Notifications | Multiple optional channels | SMTP, Slack, Telegram, and generic webhook implementations exist |
-| Production deployment | Repeatable secure deploy and restore | Compose, Swarm, and Kustomize assets exist; integration and recovery not verified |
+| Production deployment | Repeatable secure deploy and restore | Compose, Swarm, and Kustomize assets exist and are documented in [production topologies](production-topology.md); integration and recovery not verified |

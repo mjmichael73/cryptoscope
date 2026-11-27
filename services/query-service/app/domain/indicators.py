@@ -25,6 +25,14 @@ SUPPORTED = {
     "bb_middle",
     "bb_lower",
     "rsi",
+    "atr",
+    "stoch_k",
+    "stoch_d",
+    "williams_r",
+    "cci",
+    "obv",
+    "vwap",
+    "roc",
 }
 
 # MACD standard constants.
@@ -57,6 +65,22 @@ def compute(kind: str, candles: list[Candle], period: int) -> list[IndicatorPoin
         return bollinger_middle(candles, period)
     if kind == "bb_lower":
         return bollinger_lower(candles, period)
+    if kind == "atr":
+        return average_true_range(candles, period)
+    if kind == "stoch_k":
+        return stochastic_k(candles, period)
+    if kind == "stoch_d":
+        return stochastic_d(candles, period)
+    if kind == "williams_r":
+        return williams_r(candles, period)
+    if kind == "cci":
+        return commodity_channel_index(candles, period)
+    if kind == "obv":
+        return on_balance_volume(candles)
+    if kind == "vwap":
+        return volume_weighted_average_price(candles)
+    if kind == "roc":
+        return rate_of_change(candles, period)
     return rsi(candles, period)
 
 
@@ -192,3 +216,171 @@ def rsi(candles: list[Candle], period: int) -> list[IndicatorPoint]:
         for i, value in enumerate(series)
         if value is not None
     ]
+
+
+# --- ATR ---------------------------------------------------------------------
+
+
+def _true_ranges(candles: list[Candle]) -> list[float]:
+    """True range for each candle, using the previous close where available."""
+    trs = [candles[0].high - candles[0].low]
+    for i in range(1, len(candles)):
+        prev_close = candles[i - 1].close
+        tr = max(
+            candles[i].high - candles[i].low,
+            abs(candles[i].high - prev_close),
+            abs(candles[i].low - prev_close),
+        )
+        trs.append(tr)
+    return trs
+
+
+def average_true_range(candles: list[Candle], period: int) -> list[IndicatorPoint]:
+    """Wilder's ATR: smoothed true range over ``period`` candles."""
+    if len(candles) < period:
+        return []
+    trs = _true_ranges(candles)
+    atr_value = sum(trs[:period]) / period
+    points = [IndicatorPoint(candles[period - 1].open_time_ms, atr_value)]
+    for i in range(period, len(candles)):
+        atr_value = (atr_value * (period - 1) + trs[i]) / period
+        points.append(IndicatorPoint(candles[i].open_time_ms, atr_value))
+    return points
+
+
+# --- Stochastic --------------------------------------------------------------
+
+
+def stochastic_k(candles: list[Candle], period: int) -> list[IndicatorPoint]:
+    """Stochastic %K: position of the close within the period's high/low range."""
+    if len(candles) < period:
+        return []
+    points: list[IndicatorPoint] = []
+    for i in range(period - 1, len(candles)):
+        window = candles[i - period + 1 : i + 1]
+        highest = max(c.high for c in window)
+        lowest = min(c.low for c in window)
+        denom = highest - lowest
+        if denom == 0:
+            value = 50.0
+        else:
+            value = (candles[i].close - lowest) / denom * 100.0
+        points.append(IndicatorPoint(candles[i].open_time_ms, value))
+    return points
+
+
+def stochastic_d(candles: list[Candle], period: int) -> list[IndicatorPoint]:
+    """Stochastic %D: 3-period SMA of %K."""
+    k_points = stochastic_k(candles, period)
+    if len(k_points) < 3:
+        return []
+    values = [p.value for p in k_points]
+    points: list[IndicatorPoint] = []
+    window_sum = sum(values[:3])
+    points.append(IndicatorPoint(k_points[2].time_ms, window_sum / 3))
+    for i in range(3, len(values)):
+        window_sum += values[i] - values[i - 3]
+        points.append(IndicatorPoint(k_points[i].time_ms, window_sum / 3))
+    return points
+
+
+# --- Williams %R -------------------------------------------------------------
+
+
+def williams_r(candles: list[Candle], period: int) -> list[IndicatorPoint]:
+    """Williams %R over ``period`` candles (range -100..0)."""
+    if len(candles) < period:
+        return []
+    points: list[IndicatorPoint] = []
+    for i in range(period - 1, len(candles)):
+        window = candles[i - period + 1 : i + 1]
+        highest = max(c.high for c in window)
+        lowest = min(c.low for c in window)
+        denom = highest - lowest
+        if denom == 0:
+            value = -50.0
+        else:
+            value = (highest - candles[i].close) / denom * -100.0
+        points.append(IndicatorPoint(candles[i].open_time_ms, value))
+    return points
+
+
+# --- CCI ---------------------------------------------------------------------
+
+
+def commodity_channel_index(candles: list[Candle], period: int) -> list[IndicatorPoint]:
+    """Commodity Channel Index over ``period`` candles."""
+    if len(candles) < period:
+        return []
+    typical = [(c.high + c.low + c.close) / 3.0 for c in candles]
+    points: list[IndicatorPoint] = []
+    for i in range(period - 1, len(candles)):
+        window = typical[i - period + 1 : i + 1]
+        sma = sum(window) / period
+        mean_dev = sum(abs(x - sma) for x in window) / period
+        tp = typical[i]
+        if mean_dev == 0:
+            value = 0.0
+        else:
+            value = (tp - sma) / (0.015 * mean_dev)
+        points.append(IndicatorPoint(candles[i].open_time_ms, value))
+    return points
+
+
+# --- OBV ---------------------------------------------------------------------
+
+
+def on_balance_volume(candles: list[Candle]) -> list[IndicatorPoint]:
+    """On-Balance Volume, cumulative across the whole series."""
+    if not candles:
+        return []
+    points: list[IndicatorPoint] = []
+    obv = candles[0].volume
+    points.append(IndicatorPoint(candles[0].open_time_ms, obv))
+    for i in range(1, len(candles)):
+        if candles[i].close > candles[i - 1].close:
+            obv += candles[i].volume
+        elif candles[i].close < candles[i - 1].close:
+            obv -= candles[i].volume
+        points.append(IndicatorPoint(candles[i].open_time_ms, obv))
+    return points
+
+
+# --- VWAP --------------------------------------------------------------------
+
+
+def volume_weighted_average_price(candles: list[Candle]) -> list[IndicatorPoint]:
+    """Cumulative volume-weighted average price using the typical price."""
+    if not candles:
+        return []
+    points: list[IndicatorPoint] = []
+    cum_pv = 0.0
+    cum_volume = 0.0
+    for c in candles:
+        tp = (c.high + c.low + c.close) / 3.0
+        cum_pv += tp * c.volume
+        cum_volume += c.volume
+        if cum_volume == 0:
+            value = c.close
+        else:
+            value = cum_pv / cum_volume
+        points.append(IndicatorPoint(c.open_time_ms, value))
+    return points
+
+
+# --- ROC ---------------------------------------------------------------------
+
+
+def rate_of_change(candles: list[Candle], period: int) -> list[IndicatorPoint]:
+    """Rate of change (percent) of the close over ``period`` candles."""
+    if len(candles) <= period:
+        return []
+    points: list[IndicatorPoint] = []
+    for i in range(period, len(candles)):
+        prev = candles[i - period].close
+        if prev == 0:
+            value = 0.0
+        else:
+            value = (candles[i].close - prev) / prev * 100.0
+        points.append(IndicatorPoint(candles[i].open_time_ms, value))
+    return points

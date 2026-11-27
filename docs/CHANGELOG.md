@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation — 2026-11-27
+- Added `docs/production-topology.md`: the deployed inventory, ports, replica counts, and secret-delivery mechanism for the Swarm stack and the Kubernetes overlays, taken from the checked-in files and a `kubectl kustomize` render. It records that Swarm satisfies the file-backed production validation while the Kubernetes path delivers secrets as environment variables without `CRYPTOSCOPE_ENV`, that the Kubernetes manifests assume plaintext in-cluster Kafka and in-namespace data-store pods behind default-deny NetworkPolicies, and that neither path terminates TLS; the roadmap gained those gaps as findings under delivery priority 3.
+
 ### Documentation review — 2026-11-15
 - Rewrote the project guide, agent instructions, architecture, API, deployment, security, testing, contributor, usage, and service-level documentation against the checked-in implementation.
 - Recorded confirmed tenant-isolation, ingestion retry, CORS, SSE, export, and local Compose setup findings in `docs/roadmap.md`.
@@ -14,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - No application code was changed and test suites were not run as part of this review.
 
 ### Added
+- New technical indicators on the query service: ATR, Stochastic (%K/%D), Williams %R, CCI, OBV, VWAP, and ROC, joining the existing SMA/EMA/volatility/RSI/MACD/Bollinger set behind `GET /v1/indicators?type=...`; the Market Data page now plots all of them
 - Persisted alert price history and admin backfill: `candle_updated` closes are upserted into the new `price_history` table (Alembic `0006_price_history`) keyed by tenant, symbol, interval, and open time, pruned to `PRICE_HISTORY_MAXLEN`, and restored on startup so percent-change, crossing, and RSI rules no longer restart warm; a Keycloak `admin`-role user can queue a backfill from the Admin page, which the gateway exposes and the alert service imports through its internal-token boundary
 - Asynchronous backfill jobs: `POST /v1/admin/price-history/backfill` now returns `202` with a persisted job (`0007_backfill_jobs`), a SKIP-LOCKED alert-service worker fetches the bounded candle range from query-service and records `pending`/`running`/`succeeded`/`failed` with imported and stored counts, list and detail routes let the Admin page poll progress, stale running jobs are failed after a 15-minute lease, and the query-service NetworkPolicy admits alert-service on port 8001
 - Backfill job cancellation: `POST /v1/admin/price-history/backfill/{job_id}/cancel` cancels a queued or running job (`409` for terminal jobs, `404` across tenants), the worker checks the status before fetching and before writing, and a late completion can no longer overwrite a cancellation
