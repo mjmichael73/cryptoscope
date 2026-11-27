@@ -5,6 +5,7 @@ import {
   decodeJwt,
   oidcConfigFromEnv,
   refreshToken,
+  rolesFromToken,
   type TokenResponse,
 } from './oidc';
 import { clearSession, loadSession, saveSession, type AuthSession } from './storage';
@@ -15,6 +16,7 @@ export type AuthContextValue = {
   user: AuthUser;
   token: string | null;
   status: AuthStatus;
+  isAdmin: boolean;
   login(from?: string): void;
   loginDemo(): void;
   logout(): void;
@@ -22,6 +24,9 @@ export type AuthContextValue = {
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+// Local demo sign-in bypasses Keycloak; the development gateway also disables
+// auth, so the demo session is treated as an administrator.
+const demoAccessToken = 'demo-local-session';
 const oauthStateKey = 'cryptoscope.auth.oauth_state';
 const verifierKey = 'cryptoscope.auth.pkce_verifier';
 const returnToKey = 'cryptoscope.auth.return_to';
@@ -140,7 +145,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loginDemo = useCallback(() => {
     const demo: AuthSession = {
-      accessToken: 'demo-local-session',
+      accessToken: demoAccessToken,
       refreshToken: null,
       expiresAt: Date.now() + 8 * 60 * 60 * 1000,
       idToken: null,
@@ -151,15 +156,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('authenticated');
   }, []);
 
+  const isAdmin = useMemo(() => {
+    if (!session) return false;
+    if (session.accessToken === demoAccessToken) return true;
+    return rolesFromToken(session.accessToken).includes('admin');
+  }, [session]);
+
   const value = useMemo<AuthContextValue>(() => ({
     user: { username: session?.username ?? null },
     token: session?.accessToken ?? null,
     status,
+    isAdmin,
     login,
     loginDemo,
     logout,
     completeLogin,
-  }), [session, status, login, loginDemo, logout, completeLogin]);
+  }), [session, status, isAdmin, login, loginDemo, logout, completeLogin]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

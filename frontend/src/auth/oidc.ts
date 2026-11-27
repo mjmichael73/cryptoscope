@@ -15,6 +15,7 @@ type JwtPayload = {
   preferred_username?: string;
   exp?: number;
   tenant_id?: string;
+  realm_access?: { roles?: string[] };
 };
 
 const tokenEndpoint = (config: OidcConfig) =>
@@ -92,6 +93,16 @@ async function tokenRequestAt(config: OidcConfig, body: URLSearchParams): Promis
   });
   if (!response.ok) throw new Error(`Token request failed: HTTP ${response.status}`);
   return (await response.json()) as TokenResponse;
+}
+
+// rolesFromToken reads the Keycloak realm roles used to gate admin-only UI.
+// The gateway independently enforces the same role on admin endpoints.
+export function rolesFromToken(token: string): string[] {
+  try {
+    return decodeJwt(token).realm_access?.roles ?? [];
+  } catch {
+    return [];
+  }
 }
 
 export function decodeJwt(token: string): JwtPayload {

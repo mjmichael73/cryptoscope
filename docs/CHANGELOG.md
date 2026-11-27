@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - No application code was changed and test suites were not run as part of this review.
 
 ### Added
+- Persisted alert price history and admin backfill: `candle_updated` closes are upserted into the new `price_history` table (Alembic `0006_price_history`) keyed by tenant, symbol, interval, and open time, pruned to `PRICE_HISTORY_MAXLEN`, and restored on startup so percent-change, crossing, and RSI rules no longer restart warm; a Keycloak `admin`-role user can queue a backfill from the Admin page, which the gateway exposes and the alert service imports through its internal-token boundary
+- Asynchronous backfill jobs: `POST /v1/admin/price-history/backfill` now returns `202` with a persisted job (`0007_backfill_jobs`), a SKIP-LOCKED alert-service worker fetches the bounded candle range from query-service and records `pending`/`running`/`succeeded`/`failed` with imported and stored counts, list and detail routes let the Admin page poll progress, stale running jobs are failed after a 15-minute lease, and the query-service NetworkPolicy admits alert-service on port 8001
+- Backfill job cancellation: `POST /v1/admin/price-history/backfill/{job_id}/cancel` cancels a queued or running job (`409` for terminal jobs, `404` across tenants), the worker checks the status before fetching and before writing, and a late completion can no longer overwrite a cancellation
+- Backfill job retry: `POST /v1/admin/price-history/backfill/{job_id}/retry` resets a failed job to `pending` (clearing its error and counts) and returns `202`; non-failed jobs return `409`, and the conditional update prevents duplicate concurrent retries. The Admin page shows a Retry action on failed jobs
 - Ingest-service poll coverage reporting: each provider poll returns a `FetchResult` with the ticks it priced plus a reasoned miss (`not_listed`, `unparsable_price`, `unsupported_symbol`, `request_failed`) for every requested symbol it could not price; the scheduler warns on empty and partial batches with the missing symbols, and the metrics server exports `cryptoscope_ingest_fetch_total{source,outcome}`, `cryptoscope_ingest_ticks_fetched_total{source}`, `cryptoscope_ingest_missing_symbols_total{source,symbol}`, and `cryptoscope_ingest_last_success_timestamp_seconds{source}`
 - Stream-processor dead-letter handling: unparseable tick payloads are published to `KAFKA_TOPIC_TICKS_DLQ` (`market.ticks.dlq` by default) with their source topic, partition, offset, key, parse error, and original bytes, and the source offset is committed only after that copy is durable
 - Keycloak OIDC login with PKCE, a local demo account, authenticated frontend routes, and token refresh
@@ -23,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SSE reconnect backoff for live candle streams
 
 ### Changed
+- Alert close history is now keyed by tenant as well as symbol and interval, so one tenant's candle events cannot fill another tenant's comparator windows
 - Gateway routes watchlist management and trigger clearing through authenticated, rate-limited middleware
 - Frontend API requests attach bearer tokens and idempotency keys to create requests
 - SSE connections now require a short-lived `POST /v1/candles/stream-token` token (or a bearer token for non-browser clients); the frontend mints one per connection attempt

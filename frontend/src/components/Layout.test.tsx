@@ -4,10 +4,22 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Layout from './Layout';
 
-const { logout } = vi.hoisted(() => ({ logout: vi.fn() }));
-vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ user: { username: 'mira' }, logout }) }));
+const { logout, auth } = vi.hoisted(() => ({
+  logout: vi.fn(),
+  auth: { isAdmin: false },
+}));
+vi.mock('../auth/AuthContext', () => ({
+  useAuth: () => ({
+    user: { username: 'mira' },
+    logout,
+    isAdmin: auth.isAdmin,
+  }),
+}));
 
-beforeEach(() => logout.mockClear());
+beforeEach(() => {
+  logout.mockClear();
+  auth.isAdmin = false;
+});
 
 describe('Layout', () => {
   it('shows the authenticated username and logs out', async () => {
@@ -16,6 +28,15 @@ describe('Layout', () => {
     expect(screen.getByText('mira')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Logout' }));
     expect(logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the admin link only to administrators', () => {
+    const { rerender } = render(<MemoryRouter><Layout /></MemoryRouter>);
+    expect(screen.queryByRole('link', { name: /Admin/ })).not.toBeInTheDocument();
+
+    auth.isAdmin = true;
+    rerender(<MemoryRouter><Layout /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: /Admin/ })).toBeInTheDocument();
   });
 
   it('toggles the mobile navigation drawer', async () => {

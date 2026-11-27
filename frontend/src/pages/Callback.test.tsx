@@ -9,6 +9,7 @@ vi.mock('../auth/oidc', () => ({
   oidcConfigFromEnv: () => ({ issuer: '/auth/realms/cryptoscope', clientId: 'client' }),
   exchangeCode: mockedExchangeCode,
   decodeJwt: mockedDecodeJwt,
+  rolesFromToken: () => [],
 }));
 
 beforeEach(() => {

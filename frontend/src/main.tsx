@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
 import RequireAuth from './auth/RequireAuth';
 import Layout from './components/Layout';
+import Admin from './pages/Admin';
 import AlertRules from './pages/AlertRules';
 import AlertTriggers from './pages/AlertTriggers';
 import Callback from './pages/Callback';
@@ -26,6 +27,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/watchlists" element={<Watchlists />} />
             <Route path="/alert-rules" element={<AlertRules />} />
             <Route path="/triggers" element={<AlertTriggers />} />
+            <Route path="/admin" element={<Admin />} />
             <Route path="/health" element={<Health />} />
           </Route>
         </Route>

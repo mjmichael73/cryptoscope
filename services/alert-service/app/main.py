@@ -12,9 +12,11 @@ from fastapi import FastAPI
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
 from app.api.routes import router
+from app.infra.backfill import BackfillWorker
 from app.infra.consumer import AlertEngine
 from app.infra.db import build_engine, build_session_factory
 from app.infra.history import PriceHistory
+from app.infra.history_store import load_recent
 from app.infra.notify import (
     EmailChannel,
     NotificationDispatcher,
@@ -51,18 +53,45 @@ async def lifespan(app: FastAPI) -> Any:
     else:
         logger.info("no notification channels configured")
 
+    # Hydrate the comparator windows from PostgreSQL so a restart does not lose
+    # the closes percent-change and RSI rules depend on. If the table is not
+    # reachable the service still runs, but with a documented warm-up.
+    history = PriceHistory(maxlen=settings.price_history_maxlen)
+    try:
+        rows = await load_recent(
+            app.state.session_factory, settings.price_history_maxlen
+        )
+        history.restore(rows)
+        logger.info("price history restored", closes=len(rows))
+    except Exception:
+        logger.exception("failed to restore price history, starting warm")
+    app.state.price_history = history
+
     alert_engine = AlertEngine(
         consumer, producer, settings.alerts_topic,
         app.state.session_factory, logger, dispatcher,
-        history=PriceHistory(maxlen=settings.price_history_maxlen),
+        history=history,
     )
     engine_task = asyncio.create_task(alert_engine.run())
+
+    # Admin backfills run here so the HTTP request only queues the job. The
+    # worker claims one job at a time and records progress in PostgreSQL.
+    backfill_worker = BackfillWorker(
+        session_factory=app.state.session_factory,
+        history=history,
+        settings=settings,
+        logger=logger,
+    )
+    app.state.backfill_worker = backfill_worker
+    backfill_task = asyncio.create_task(backfill_worker.run())
 
     logger.info("alert service started", port=settings.http_port)
     try:
         yield
     finally:
         engine_task.cancel()
+        backfill_task.cancel()
+        await asyncio.gather(backfill_task, return_exceptions=True)
         await consumer.stop()
         await producer.stop()
         await engine.dispose()

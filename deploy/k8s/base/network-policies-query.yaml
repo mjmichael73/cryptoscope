@@ -4,6 +4,7 @@
 #   - OTel Collector (traces)
 # Ingress:
 #   - api-gateway (gRPC 9001, HTTP 8001)
+#   - alert-service (HTTP 8001, asynchronous backfill reads)
 #   - Prometheus scrape (HTTP 8001)
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -30,6 +31,14 @@ spec:
           port: 8001
         - protocol: TCP
           port: 9001
+    # alert-service → query-service (backfill candle reads)
+    - from:
+        - podSelector:
+            matchLabels:
+              app: alert-service
+      ports:
+        - protocol: TCP
+          port: 8001
     # Prometheus scrape
     - from:
         - namespaceSelector: {}

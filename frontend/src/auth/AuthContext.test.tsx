@@ -16,6 +16,7 @@ vi.mock('./oidc', () => ({
   createPkcePair: mockedCreatePkcePair,
   buildAuthorizeUrl: mockedBuildAuthorizeUrl,
   decodeJwt: mockedDecodeJwt,
+  rolesFromToken: () => [],
 }));
 
 function Probe() {

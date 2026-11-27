@@ -208,6 +208,39 @@ func ExtractTenantSlug(claims *jwt.MapClaims) string {
 	return ""
 }
 
+// ExtractRealmRoles returns the roles Keycloak places in the token's
+// realm_access claim, for example {"realm_access":{"roles":["admin"]}}.
+func ExtractRealmRoles(claims *jwt.MapClaims) []string {
+	if claims == nil {
+		return nil
+	}
+	realm, ok := (*claims)["realm_access"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	raw, ok := realm["roles"].([]any)
+	if !ok {
+		return nil
+	}
+	roles := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		if role, ok := entry.(string); ok && role != "" {
+			roles = append(roles, role)
+		}
+	}
+	return roles
+}
+
+// HasRealmRole reports whether the token carries the named realm role.
+func HasRealmRole(claims *jwt.MapClaims, role string) bool {
+	for _, candidate := range ExtractRealmRoles(claims) {
+		if candidate == role {
+			return true
+		}
+	}
+	return false
+}
+
 func AuthMiddleware(keystore *CachingKeyStore) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

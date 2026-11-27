@@ -126,6 +126,45 @@ class FakeSessionFactory:
         return self._session()
 
 
+@pytest.mark.asyncio
+async def test_candle_event_persists_close(monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded: list[dict[str, Any]] = []
+
+    async def fake_record(*args: Any, **kwargs: Any) -> None:
+        recorded.append(kwargs)
+
+    monkeypatch.setattr("app.infra.consumer.record_close", fake_record)
+    engine = make_engine([rule_dict()])
+
+    await engine._process(candle_payload(close=51000.0))
+
+    assert len(recorded) == 1
+    assert recorded[0]["tenant_id"] == "tenant-1"
+    assert recorded[0]["symbol"] == "BTCUSDT"
+    assert recorded[0]["interval"] == "1m"
+    assert recorded[0]["open_time_ms"] == 1_710_000_000_000
+    assert recorded[0]["close"] == 51000.0
+    assert recorded[0]["maxlen"] == PriceHistory().maxlen
+
+
+@pytest.mark.asyncio
+async def test_history_persistence_failure_does_not_stop_evaluation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def failing_record(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr("app.infra.consumer.record_close", failing_record)
+    producer = FakeProducer()
+    logger = FakeLogger()
+    engine = make_engine([rule_dict()], producer=producer, logger=logger)
+
+    await engine._process(candle_payload(close=51000.0))
+
+    assert len(producer.published) == 1, "a history write failure must not suppress the alert"
+    assert any(m["level"] == "exception" for m in logger.messages)
+
+
 class FakeLogger:
     def __init__(self) -> None:
         self.messages: list[dict[str, Any]] = []
@@ -305,7 +344,7 @@ async def test_crossing_rule_uses_previous_close_from_history() -> None:
     engine = make_engine([rule_dict(comparator="crosses_above", threshold=50000.0)], producer=producer)
     history: PriceHistory = engine._history
 
-    history.append("BTCUSDT", "1m", 1_710_000_000_000, 49000.0)
+    history.append("tenant-1", "BTCUSDT", "1m", 1_710_000_000_000, 49000.0)
     await engine._process(candle_payload(open_time_ms=1_710_000_060_000, close=50100.0))
     assert len(producer.published) == 1
 

@@ -75,6 +75,26 @@ These paths are proxied to alert-service:
 
 Scope comes from the identity the gateway forwards, never from a request parameter; a `tenant_id` query parameter is ignored. Alert-service routes return `401` when the forwarded tenant identity is missing or not a UUID.
 
+## Admin operations
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /v1/admin/price-history/backfill` | Queue an asynchronous job that rebuilds one series' persisted closes; returns `202` with the job |
+| `GET /v1/admin/price-history/backfill?limit=20` | List the caller tenant's recent backfill jobs (`limit` 1–100) |
+| `GET /v1/admin/price-history/backfill/{job_id}` | Fetch one job; another tenant's job is `404` |
+| `POST /v1/admin/price-history/backfill/{job_id}/cancel` | Cancel a queued or running job; a terminal job is `409` |
+| `POST /v1/admin/price-history/backfill/{job_id}/retry` | Re-queue a failed job (`202`); any other status is `409` |
+
+Queue body fields: `symbol` (3–24 alphanumeric characters, case-insensitive), `interval` (`1m`, `5m`, `1h`, `1d`), `days` (1–90, default 7), and optional `to_ms` (defaults to now; a future value is rejected). The alert service narrows the candle range to roughly `PRICE_HISTORY_MAXLEN` closes, so a large `days` value cannot pull an unbounded range.
+
+A job has `id`, `tenant_id`, `symbol`, `interval`, `from_ms`, `to_ms`, `status`, `imported`, `stored`, optional `error`, and `created_at`/`started_at`/`finished_at`. Status moves from `pending` to `running` and then `succeeded`, `failed`, or `cancelled`. `imported` counts closes written by the job, and `stored` is the series length after pruning. The alert-service worker fetches candles through query-service using the shared internal token, writes `price_history`, and refreshes the in-memory window; a running job whose worker disappears is marked failed after a 15-minute lease.
+
+Cancellation is cooperative. A `pending` job is marked `cancelled` and never claimed. A `running` job is marked immediately, and the worker stops before fetching or before writing if it observes the cancellation; a job that already finished its write keeps its closes but its status stays `cancelled`. Cancelling a `succeeded`, `failed`, or already-`cancelled` job returns `409` and does not rewrite it.
+
+Retrying is only valid for `failed` jobs. It resets the same row to `pending`, clears the previous error and counts, and preserves the job id, request window, and creation time, so the next worker pass re-runs it. A concurrent second retry sees no failed row and returns `409`, preventing duplicate queued work.
+
+These routes require an authenticated Keycloak token carrying the `admin` realm role; other authenticated callers receive `403`. With `DEV_MODE=true` the gateway disables authentication and therefore also skips the role check, which is why development mode is restricted to a development environment. Jobs do not modify candles or alert rules.
+
 ## Errors and rate limits
 
 The gateway uses JSON `error` responses for its own validation and backend failures; FastAPI validation errors may use `detail`. Common statuses include `400` for gateway input checks, `401` for missing/invalid JWT, `404` for tenant-owned records not found in command-service or alert-service, `409` for conflicts, `422` for FastAPI validation, `429` for rate limits, and `500` for backend failures. Exact mappings vary by route; consult the route implementation for edge cases.

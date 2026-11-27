@@ -8,11 +8,13 @@ const links = [
   { to: '/watchlists', label: 'Watchlists', icon: '☰' },
   { to: '/alert-rules', label: 'Alert Rules', icon: '⚑' },
   { to: '/triggers', label: 'Triggers', icon: '⚡' },
+  { to: '/admin', label: 'Admin', icon: '⚙', adminOnly: true },
   { to: '/health', label: 'System', icon: '◎' },
 ];
 
 function SidebarContents({ onNavigate, onClose }: { onNavigate?: () => void; onClose?: () => void }) {
-  const { user, logout } = useAuth();
+  const { user, logout, isAdmin } = useAuth();
+  const visibleLinks = links.filter((link) => !link.adminOnly || isAdmin);
   return <>
     <div className="flex items-center justify-between border-b border-gray-800 px-5 py-4">
       <div>
@@ -22,7 +24,7 @@ function SidebarContents({ onNavigate, onClose }: { onNavigate?: () => void; onC
       {onClose && <button type="button" aria-label="Close navigation" aria-expanded="true" onClick={onClose} className="grid min-h-11 min-w-11 place-items-center rounded-lg text-gray-300 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">×</button>}
     </div>
     <nav aria-label={onClose ? 'Mobile navigation' : 'Primary navigation'} className="flex-1 py-3">
-      {links.map((link) => <NavLink
+      {visibleLinks.map((link) => <NavLink
         key={link.to}
         to={link.to}
         end={link.to === '/'}

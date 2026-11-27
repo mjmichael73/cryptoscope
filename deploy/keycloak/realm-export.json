@@ -3,6 +3,18 @@
   "enabled": true,
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "admin",
+        "description": "Can run administrative operations such as price-history backfill"
+      },
+      {
+        "name": "user",
+        "description": "Standard authenticated user"
+      }
+    ]
+  },
   "clients": [
     {
       "clientId": "cryptoscope-frontend",
@@ -78,6 +90,7 @@
       "lastName": "User",
       "emailVerified": true,
       "enabled": true,
+      "realmRoles": ["admin"],
       "credentials": [
         {
           "type": "password",

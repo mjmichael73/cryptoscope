@@ -349,6 +349,8 @@ services:
       KAFKA_TOPIC_ALERTS: alerts.triggers
       ALERT_SERVICE_HTTP_PORT: "8003"
       INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:?Set INTERNAL_AUTH_TOKEN in .env}
+      # Async price-history backfill reads candles through query-service.
+      QUERY_SERVICE_URL: http://query-service:8001
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       OTEL_SERVICE_NAMESPACE: cryptoscope
       # --- Notification channels (all optional, empty = disabled) ---

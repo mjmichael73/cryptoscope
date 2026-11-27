@@ -13,6 +13,7 @@ from app.domain.evaluation import evaluate
 from app.domain.models import AlertRule, AlertRuleStatus
 from app.infra.db import AlertRuleModel, AlertTriggerModel
 from app.infra.history import PriceHistory
+from app.infra.history_store import record_close
 from app.infra.notify import NotificationDispatcher, TriggerPayload
 
 
@@ -107,8 +108,28 @@ class AlertEngine:
         close = float(event.data.get("close", 0.0))
         tenant_id = event.tenant_id
 
-        self._history.append(symbol, interval, open_time_ms, close)
-        closes = self._history.closes(symbol, interval)
+        self._history.append(tenant_id, symbol, interval, open_time_ms, close)
+        # Persist the close so a restart does not empty the comparator windows.
+        # History is an evaluation aid, not the alert itself: a database error
+        # must not stop rule evaluation for the event that just arrived.
+        if tenant_id:
+            try:
+                await record_close(
+                    self._session_factory,
+                    tenant_id=tenant_id,
+                    symbol=symbol,
+                    interval=interval,
+                    open_time_ms=open_time_ms,
+                    close=close,
+                    maxlen=self._history.maxlen,
+                )
+            except Exception:
+                self._logger.exception(
+                    "failed to persist price history",
+                    symbol=symbol,
+                    interval=interval,
+                )
+        closes = self._history.closes(tenant_id, symbol, interval)
 
         rules = await self._fetch_active_rules(tenant_id, symbol)
         for rule in rules:

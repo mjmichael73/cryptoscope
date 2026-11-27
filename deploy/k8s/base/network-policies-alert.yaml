@@ -1,6 +1,7 @@
 # Alert-service egress:
-#   - PostgreSQL (write triggers, read rules)
+#   - PostgreSQL (write triggers and price history, read rules and jobs)
 #   - Kafka (consume domain events, publish trigger events)
+#   - Query-service (read candles for asynchronous backfill jobs)
 #   - OTel Collector (traces)
 # Ingress:
 #   - api-gateway (HTTP 8003)
@@ -54,6 +55,14 @@ spec:
       ports:
         - protocol: TCP
           port: 9092
+    # Query-service (backfill candle reads)
+    - to:
+        - podSelector:
+            matchLabels:
+              app: query-service
+      ports:
+        - protocol: TCP
+          port: 8001
     # OTel Collector
     - to:
         - podSelector:

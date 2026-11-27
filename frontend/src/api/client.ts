@@ -4,6 +4,7 @@ import type {
   AlertRule,
   AlertTemplate,
   AlertTrigger,
+  BackfillJob,
   Candle,
   IndicatorPoint,
   SymbolSummary,
@@ -184,6 +185,33 @@ export const client = {
 
   ackTrigger(triggerId: string): Promise<AlertTrigger> {
     return alertApi(`/v1/triggers/${encodeURIComponent(triggerId)}/ack`, { method: 'POST' });
+  },
+
+  createBackfillJob(input: {
+    symbol: string;
+    interval: string;
+    days: number;
+  }): Promise<BackfillJob> {
+    return api('/v1/admin/price-history/backfill', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  listBackfillJobs(limit = 20): Promise<BackfillJob[]> {
+    return api(`/v1/admin/price-history/backfill?limit=${limit}`);
+  },
+
+  cancelBackfillJob(id: string): Promise<BackfillJob> {
+    return api(`/v1/admin/price-history/backfill/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+    });
+  },
+
+  retryBackfillJob(id: string): Promise<BackfillJob> {
+    return api(`/v1/admin/price-history/backfill/${encodeURIComponent(id)}/retry`, {
+      method: 'POST',
+    });
   },
 
   exportCandles(

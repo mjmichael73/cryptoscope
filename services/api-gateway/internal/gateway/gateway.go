@@ -40,6 +40,10 @@ type Gateway struct {
 	// internalAuth is presented to the downstream services so they can reject
 	// callers that did not come through the gateway.
 	internalAuth string
+	// alertBaseURL is the internal alert-service origin used for admin imports
+	// that need a transformed payload rather than a plain reverse proxy.
+	alertBaseURL string
+	httpClient   *http.Client
 }
 
 func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *ratelimit.Limiter, keystore *auth.CachingKeyStore) *Gateway {
@@ -48,6 +52,8 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 		logger:       logger,
 		streamTokens: NewStreamTokenIssuer(cfg.StreamTokenSecret, cfg.StreamTokenTTL, logger),
 		internalAuth: cfg.InternalAuthToken,
+		alertBaseURL: strings.TrimRight(cfg.AlertHTTP, "/"),
+		httpClient:   &http.Client{Timeout: 30 * time.Second},
 	}
 
 	target, err := url.Parse(cfg.CommandHTTP)
@@ -114,6 +120,24 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/triggers/{trigger_id}/ack", g.proxyToAlert)
 
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/candles/stream-token", g.createStreamToken)
+
+	// Admin-only operations. DEV_MODE disables authentication, so the role
+	// check is skipped there just like AuthMiddleware; production always
+	// requires the realm role from the validated token.
+	adminMW := RequireRealmRole("admin", logger)
+	if cfg.DevMode {
+		adminMW = func(next http.Handler) http.Handler { return next }
+	}
+	g.mux.With(authMW, adminMW, RateLimitMiddleware(limiter, logger)).
+		Post("/v1/admin/price-history/backfill", g.backfillPriceHistory)
+	g.mux.With(authMW, adminMW, RateLimitMiddleware(limiter, logger)).
+		Get("/v1/admin/price-history/backfill", g.proxyToAlert)
+	g.mux.With(authMW, adminMW, RateLimitMiddleware(limiter, logger)).
+		Get("/v1/admin/price-history/backfill/{job_id}", g.proxyToAlert)
+	g.mux.With(authMW, adminMW, RateLimitMiddleware(limiter, logger)).
+		Post("/v1/admin/price-history/backfill/{job_id}/cancel", g.proxyToAlert)
+	g.mux.With(authMW, adminMW, RateLimitMiddleware(limiter, logger)).
+		Post("/v1/admin/price-history/backfill/{job_id}/retry", g.proxyToAlert)
 
 	g.sseLimiter = NewSSEConnectionLimiter(5, limiter, logger)
 	g.mux.With(g.streamAuthMiddleware(authMW), g.sseLimiter.Middleware).Get("/v1/candles/stream", g.handleSSE)

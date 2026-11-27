@@ -17,6 +17,16 @@ class Settings(BaseServiceSettings):
 
     http_port: int = Field(default=8003, alias="ALERT_SERVICE_HTTP_PORT")
 
+    # Read side used by asynchronous price-history backfill jobs. The alert
+    # service fetches candles through query-service with the shared internal
+    # token rather than reading ClickHouse directly.
+    query_service_url: str = Field(
+        default="http://query-service:8001", alias="QUERY_SERVICE_URL"
+    )
+    backfill_poll_interval_seconds: float = Field(
+        default=2.0, alias="BACKFILL_POLL_INTERVAL_SECONDS"
+    )
+
     # Notification channels (all optional — empty means notifications disabled)
     smtp_host: str = Field(default="", alias="SMTP_HOST")
     smtp_port: int = Field(default=587, alias="SMTP_PORT")
@@ -30,8 +40,9 @@ class Settings(BaseServiceSettings):
     telegram_bot_token: str = Field(default="", alias="TELEGRAM_BOT_TOKEN")
     telegram_chat_id: str = Field(default="", alias="TELEGRAM_CHAT_ID")
 
-    # Rolling close history per (symbol, interval) used by crossing, percent
-    # change and RSI comparators. 480 closes of 1m candles ≈ 8 hours.
+    # Rolling close history per (tenant, symbol, interval) used by crossing,
+    # percent change and RSI comparators. 480 closes of 1m candles ≈ 8 hours.
+    # Backfill jobs also use it to bound how many candles they request.
     price_history_maxlen: int = Field(default=480, alias="PRICE_HISTORY_MAXLEN")
 
     webhook_url: str = Field(default="", alias="ALERT_WEBHOOK_URL")

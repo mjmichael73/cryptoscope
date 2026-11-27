@@ -398,3 +398,279 @@ async def test_clear_acknowledged_only_leaves_other_tenant_history(
     assert resp.status_code == 200
     assert resp.json() == {"deleted": 1}
     assert [trigger.id for trigger in factory.triggers] == ["trg-b-1"]
+
+
+# ---------------------------------------------------------------------------
+# Admin price-history backfill jobs
+# ---------------------------------------------------------------------------
+
+BACKFILL_BODY = {
+    "symbol": "btcusdt",
+    "interval": "5m",
+    "days": 2,
+    "to_ms": 1_700_000_000_000,
+}
+
+JOB_ID = "33333333-3333-3333-3333-333333333333"
+
+
+def _job(**overrides: Any) -> SimpleNamespace:
+    defaults: dict[str, Any] = {
+        "id": JOB_ID,
+        "tenant_id": TENANT_A,
+        "symbol": "BTCUSDT",
+        "interval": "5m",
+        "from_ms": 1_699_855_700_000,
+        "to_ms": 1_700_000_000_000,
+        "status": "pending",
+        "imported": 0,
+        "stored": 0,
+        "error": None,
+        "created_at": datetime.now(UTC),
+        "started_at": None,
+        "finished_at": None,
+    }
+    defaults.update(overrides)
+    return SimpleNamespace(**defaults)
+
+
+async def test_backfill_requires_tenant(app: FastAPI) -> None:
+    async with await _client(app) as ac:
+        resp = await ac.post("/v1/admin/price-history/backfill", json=BACKFILL_BODY)
+    assert resp.status_code == 401
+
+
+async def test_create_backfill_enqueues_a_job(
+    app: FastAPI, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: dict[str, Any] = {}
+
+    async def fake_create(session_factory: Any, **kwargs: Any) -> SimpleNamespace:
+        calls.update(kwargs)
+        return _job(**kwargs)
+
+    monkeypatch.setattr("app.api.routes.create_job", fake_create)
+    app.state.settings = SimpleNamespace(price_history_maxlen=480)
+
+    resp = await client.post("/v1/admin/price-history/backfill", json=BACKFILL_BODY)
+
+    assert resp.status_code == 202
+    body = resp.json()
+    assert body["id"] == JOB_ID
+    assert body["status"] == "pending"
+    assert body["symbol"] == "BTCUSDT"
+    assert body["interval"] == "5m"
+
+    assert calls["tenant_id"] == TENANT_A
+    assert calls["symbol"] == "BTCUSDT"
+    assert calls["interval"] == "5m"
+    # The window is capped at enough candles to fill the 480-close history:
+    # (480 + 1) * 5m = 144,300,000 ms, not the full two days.
+    assert calls["to_ms"] - calls["from_ms"] == 144_300_000
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {**BACKFILL_BODY, "symbol": "BTC-USDT"},
+        {**BACKFILL_BODY, "interval": "2h"},
+        {**BACKFILL_BODY, "days": 0},
+        {**BACKFILL_BODY, "to_ms": 4_000_000_000_000},
+    ],
+)
+async def test_create_backfill_rejects_invalid_input(
+    app: FastAPI,
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    payload: dict[str, Any],
+) -> None:
+    async def unexpected(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("invalid input must not be enqueued")
+
+    monkeypatch.setattr("app.api.routes.create_job", unexpected)
+
+    resp = await client.post("/v1/admin/price-history/backfill", json=payload)
+
+    assert resp.status_code == 422
+
+
+async def test_list_backfill_jobs_is_tenant_scoped(
+    app: FastAPI, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: dict[str, Any] = {}
+
+    async def fake_list(
+        session_factory: Any, **kwargs: Any
+    ) -> list[SimpleNamespace]:
+        calls.update(kwargs)
+        return [_job(), _job(id="44444444-4444-4444-4444-444444444444", status="failed")]
+
+    monkeypatch.setattr("app.api.routes.list_jobs", fake_list)
+
+    resp = await client.get("/v1/admin/price-history/backfill?limit=5")
+
+    assert resp.status_code == 200
+    assert [job["status"] for job in resp.json()] == ["pending", "failed"]
+    assert calls == {"tenant_id": TENANT_A, "limit": 5}
+
+
+async def test_get_backfill_job_is_tenant_scoped(
+    app: FastAPI, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: dict[str, Any] = {}
+
+    async def fake_get(session_factory: Any, **kwargs: Any) -> SimpleNamespace:
+        calls.update(kwargs)
+        return _job(status="succeeded", imported=480, stored=480)
+
+    monkeypatch.setattr("app.api.routes.get_job", fake_get)
+
+    resp = await client.get(f"/v1/admin/price-history/backfill/{JOB_ID}")
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "succeeded"
+    assert resp.json()["stored"] == 480
+    assert calls == {"tenant_id": TENANT_A, "job_id": JOB_ID}
+
+
+async def test_get_other_tenants_backfill_job_returns_404(
+    app: FastAPI, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fake_get(session_factory: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr("app.api.routes.get_job", fake_get)
+
+    resp = await client.get(f"/v1/admin/price-history/backfill/{JOB_ID}")
+
+    assert resp.status_code == 404
+
+
+async def test_get_backfill_job_rejects_invalid_id(client: AsyncClient) -> None:
+    resp = await client.get("/v1/admin/price-history/backfill/not-a-uuid")
+    assert resp.status_code == 404
+
+
+async def test_cancel_backfill_job(
+    app: FastAPI, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: dict[str, Any] = {}
+
+    async def fake_cancel(session_factory: Any, **kwargs: Any) -> SimpleNamespace:
+        calls.update(kwargs)
+        return _job(status="cancelled", error="cancelled by administrator")
+
+    monkeypatch.setattr("app.api.routes.cancel_job", fake_cancel)
+
+    resp = await client.post(f"/v1/admin/price-history/backfill/{JOB_ID}/cancel")
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "cancelled"
+    assert calls == {"tenant_id": TENANT_A, "job_id": JOB_ID}
+
+
+async def test_cancel_terminal_backfill_job_returns_409(
+    app: FastAPI, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def nothing_to_cancel(session_factory: Any, **kwargs: Any) -> None:
+        return None
+
+    async def fake_get(session_factory: Any, **kwargs: Any) -> SimpleNamespace:
+        return _job(status="succeeded")
+
+    monkeypatch.setattr("app.api.routes.cancel_job", nothing_to_cancel)
+    monkeypatch.setattr("app.api.routes.get_job", fake_get)
+
+    resp = await client.post(f"/v1/admin/price-history/backfill/{JOB_ID}/cancel")
+
+    assert resp.status_code == 409
+    assert "already succeeded" in resp.json()["detail"]
+
+
+async def test_cancel_missing_backfill_job_returns_404(
+    app: FastAPI, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def nothing_to_cancel(session_factory: Any, **kwargs: Any) -> None:
+        return None
+
+    async def fake_get(session_factory: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr("app.api.routes.cancel_job", nothing_to_cancel)
+    monkeypatch.setattr("app.api.routes.get_job", fake_get)
+
+    resp = await client.post(f"/v1/admin/price-history/backfill/{JOB_ID}/cancel")
+
+    assert resp.status_code == 404
+
+
+async def test_cancel_backfill_job_rejects_invalid_id(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def unexpected(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("an invalid id must not reach storage")
+
+    monkeypatch.setattr("app.api.routes.cancel_job", unexpected)
+
+    resp = await client.post("/v1/admin/price-history/backfill/not-a-uuid/cancel")
+
+    assert resp.status_code == 404
+
+
+async def test_retry_backfill_job(
+    app: FastAPI, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: dict[str, Any] = {}
+
+    async def fake_retry(session_factory: Any, **kwargs: Any) -> SimpleNamespace:
+        calls.update(kwargs)
+        return _job(status="pending", imported=0, stored=0, error=None)
+
+    monkeypatch.setattr("app.api.routes.retry_job", fake_retry)
+
+    resp = await client.post(f"/v1/admin/price-history/backfill/{JOB_ID}/retry")
+
+    assert resp.status_code == 202
+    assert resp.json()["status"] == "pending"
+    assert calls == {"tenant_id": TENANT_A, "job_id": JOB_ID}
+
+
+async def test_retry_non_failed_backfill_job_returns_409(
+    app: FastAPI, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def nothing_to_retry(session_factory: Any, **kwargs: Any) -> None:
+        return None
+
+    async def fake_get(session_factory: Any, **kwargs: Any) -> SimpleNamespace:
+        return _job(status="succeeded")
+
+    monkeypatch.setattr("app.api.routes.retry_job", nothing_to_retry)
+    monkeypatch.setattr("app.api.routes.get_job", fake_get)
+
+    resp = await client.post(f"/v1/admin/price-history/backfill/{JOB_ID}/retry")
+
+    assert resp.status_code == 409
+    assert "only failed" in resp.json()["detail"]
+
+
+async def test_retry_missing_backfill_job_returns_404(
+    app: FastAPI, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def nothing_to_retry(session_factory: Any, **kwargs: Any) -> None:
+        return None
+
+    async def fake_get(session_factory: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr("app.api.routes.retry_job", nothing_to_retry)
+    monkeypatch.setattr("app.api.routes.get_job", fake_get)
+
+    resp = await client.post(f"/v1/admin/price-history/backfill/{JOB_ID}/retry")
+
+    assert resp.status_code == 404
+
+
+async def test_cancel_backfill_job_requires_tenant(app: FastAPI) -> None:
+    async with await _client(app) as ac:
+        resp = await ac.post(f"/v1/admin/price-history/backfill/{JOB_ID}/cancel")
+    assert resp.status_code == 401

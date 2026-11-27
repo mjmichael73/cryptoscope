@@ -6,6 +6,7 @@ import {
   decodeJwt,
   exchangeCode,
   refreshToken,
+  rolesFromToken,
   type OidcConfig,
 } from './oidc';
 
@@ -63,5 +64,14 @@ describe('OIDC helpers', () => {
   it('decodes the JWT payload without treating it as verified', () => {
     const token = `header.${base64url(JSON.stringify({ sub: '123', preferred_username: 'mira', exp: 1, tenant_id: 'tenant-a' }))}.signature`;
     expect(decodeJwt(token)).toEqual({ sub: '123', preferred_username: 'mira', exp: 1, tenant_id: 'tenant-a' });
+  });
+
+  it('reads Keycloak realm roles and tolerates unusable tokens', () => {
+    const admin = `header.${base64url(JSON.stringify({ realm_access: { roles: ['user', 'admin'] } }))}.signature`;
+    expect(rolesFromToken(admin)).toEqual(['user', 'admin']);
+
+    const plain = `header.${base64url(JSON.stringify({ sub: '123' }))}.signature`;
+    expect(rolesFromToken(plain)).toEqual([]);
+    expect(rolesFromToken('demo-local-session')).toEqual([]);
   });
 });

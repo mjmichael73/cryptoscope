@@ -1,15 +1,32 @@
 from __future__ import annotations
 
+import time
+import uuid
 from typing import Annotated
 
 from cryptoscope_shared.tenant import TenantIdentity
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.deps import require_tenant
-from app.api.schemas import AlertRuleOut, AlertTriggerOut, HealthResponse
-from app.infra.db import AlertRuleModel, AlertTriggerModel
+from app.api.schemas import (
+    AlertRuleOut,
+    AlertTriggerOut,
+    BackfillJobOut,
+    BackfillRequest,
+    HealthResponse,
+)
+from app.infra.backfill import compute_window
+from app.infra.backfill_store import (
+    cancel_job,
+    create_job,
+    get_job,
+    list_jobs,
+    retry_job,
+)
+from app.infra.db import AlertRuleModel, AlertTriggerModel, BackfillJobModel
+from app.infra.history import DEFAULT_MAXLEN
 
 router = APIRouter()
 
@@ -40,6 +57,9 @@ def _rule_out(rule: AlertRuleModel) -> AlertRuleOut:
     )
 
 
+BACKFILL_INTERVALS = {"1m", "5m", "1h", "1d"}
+
+
 def _trigger_out(trigger: AlertTriggerModel) -> AlertTriggerOut:
     return AlertTriggerOut(
         id=trigger.id,
@@ -59,6 +79,174 @@ def _trigger_out(trigger: AlertTriggerModel) -> AlertTriggerOut:
 @router.get("/healthz", response_model=HealthResponse)
 async def healthz() -> HealthResponse:
     return HealthResponse(status="ok")
+
+
+@router.post(
+    "/v1/admin/price-history/backfill",
+    status_code=202,
+    response_model=BackfillJobOut,
+)
+async def create_backfill_price_history_job(
+    payload: BackfillRequest,
+    request: Request,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> BackfillJobOut:
+    """Queue a background job that rebuilds one series' persisted closes.
+
+    Only the gateway reaches this route, and the gateway requires the admin
+    realm role; the tenant identity is the gateway-forwarded one, never a
+    caller-supplied value. The alert-service worker fetches the candles and
+    records progress on the job.
+    """
+    symbol = payload.symbol.strip().upper()
+    if len(symbol) < 3 or len(symbol) > 24 or not symbol.isalnum():
+        raise HTTPException(
+            status_code=422, detail="symbol must be 3-24 alphanumeric characters"
+        )
+    if payload.interval not in BACKFILL_INTERVALS:
+        raise HTTPException(
+            status_code=422, detail="interval must be one of 1m, 5m, 1h, 1d"
+        )
+
+    now_ms = int(time.time() * 1000)
+    to_ms = payload.to_ms or now_ms
+    if to_ms > now_ms + 60_000:
+        raise HTTPException(status_code=422, detail="to_ms must not be in the future")
+
+    settings = getattr(request.app.state, "settings", None)
+    maxlen = getattr(settings, "price_history_maxlen", DEFAULT_MAXLEN)
+    from_ms, to_ms = compute_window(
+        to_ms=to_ms,
+        days=payload.days,
+        interval=payload.interval,
+        maxlen=maxlen,
+    )
+
+    job = await create_job(
+        session_factory,
+        tenant_id=tenant.id,
+        symbol=symbol,
+        interval=payload.interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+    )
+    return _job_out(job)
+
+
+@router.get(
+    "/v1/admin/price-history/backfill",
+    response_model=list[BackfillJobOut],
+)
+async def list_backfill_price_history_jobs(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    limit: int = Query(default=20, ge=1, le=100),
+) -> list[BackfillJobOut]:
+    jobs = await list_jobs(session_factory, tenant_id=tenant.id, limit=limit)
+    return [_job_out(job) for job in jobs]
+
+
+@router.get(
+    "/v1/admin/price-history/backfill/{job_id}",
+    response_model=BackfillJobOut,
+)
+async def get_backfill_price_history_job(
+    job_id: str,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> BackfillJobOut:
+    try:
+        uuid.UUID(job_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="backfill job not found") from None
+    job = await get_job(session_factory, tenant_id=tenant.id, job_id=job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="backfill job not found")
+    return _job_out(job)
+
+
+@router.post(
+    "/v1/admin/price-history/backfill/{job_id}/cancel",
+    response_model=BackfillJobOut,
+)
+async def cancel_backfill_price_history_job(
+    job_id: str,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> BackfillJobOut:
+    """Cancel a queued or running job owned by the caller's tenant.
+
+    A queued job never runs; a running job stops at the worker's next
+    checkpoint. Completed, failed, or already-cancelled jobs are not rewritten
+    and return 409.
+    """
+    try:
+        uuid.UUID(job_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="backfill job not found") from None
+
+    job = await cancel_job(session_factory, tenant_id=tenant.id, job_id=job_id)
+    if job is not None:
+        return _job_out(job)
+
+    existing = await get_job(session_factory, tenant_id=tenant.id, job_id=job_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="backfill job not found")
+    raise HTTPException(
+        status_code=409, detail=f"backfill job is already {existing.status}"
+    )
+
+
+@router.post(
+    "/v1/admin/price-history/backfill/{job_id}/retry",
+    response_model=BackfillJobOut,
+    status_code=202,
+)
+async def retry_backfill_price_history_job(
+    job_id: str,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> BackfillJobOut:
+    """Re-queue a failed job owned by the caller's tenant.
+
+    The job keeps its id and requested window, is reset to pending with its
+    previous counts and error cleared, and is claimed by the next worker pass.
+    """
+    try:
+        uuid.UUID(job_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="backfill job not found") from None
+
+    job = await retry_job(session_factory, tenant_id=tenant.id, job_id=job_id)
+    if job is not None:
+        return _job_out(job)
+
+    existing = await get_job(session_factory, tenant_id=tenant.id, job_id=job_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="backfill job not found")
+    raise HTTPException(
+        status_code=409,
+        detail=f"only failed backfill jobs can be retried (status: {existing.status})",
+    )
+
+
+def _job_out(job: BackfillJobModel) -> BackfillJobOut:
+    return BackfillJobOut(
+        id=job.id,
+        tenant_id=job.tenant_id,
+        symbol=job.symbol,
+        interval=job.interval,
+        from_ms=job.from_ms,
+        to_ms=job.to_ms,
+        status=job.status,
+        imported=job.imported,
+        stored=job.stored,
+        error=job.error,
+        created_at=job.created_at,
+        started_at=job.started_at,
+        finished_at=job.finished_at,
+    )
 
 
 @router.get("/v1/alert-rules", response_model=list[AlertRuleOut])

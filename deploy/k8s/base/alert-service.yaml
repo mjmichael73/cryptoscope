@@ -38,6 +38,8 @@ spec:
               value: "alerts.triggers"
             - name: ALERT_SERVICE_HTTP_PORT
               value: "8003"
+            - name: QUERY_SERVICE_URL
+              value: "http://query-service:8001"
             - name: INTERNAL_AUTH_TOKEN
               valueFrom:
                 secretKeyRef:

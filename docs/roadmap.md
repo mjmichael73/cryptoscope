@@ -2,6 +2,8 @@
 
 Status reviewed on **November 15, 2026** against the checked-in source and deployment configuration. Checkboxes describe repository evidence, not production verification. No test suites or deployments were run for this review.
 
+**Update, November 27, 2026:** alert-service rolling close history is now persisted. Every `candle_updated` event upserts its close into the `price_history` table (migration `0006_price_history`), writes prune each series to `PRICE_HISTORY_MAXLEN`, and startup hydrates the comparator windows from PostgreSQL instead of starting warm. Closes are keyed by tenant as well as symbol and interval, and an administrator with the Keycloak `admin` realm role can queue a backfill from the new Admin page: `POST /v1/admin/price-history/backfill` returns `202` with a persisted job, an alert-service worker fetches a bounded candle range from query-service and records progress in `backfill_jobs`, and the page polls the job list until it succeeds or fails.
+
 **Update, November 27, 2026:** ingest-service now reports source coverage. Each provider poll returns the ticks it priced plus a reasoned miss for every requested symbol it could not price, the scheduler logs empty and partial batches with the missing symbols, and the metrics server exports `cryptoscope_ingest_fetch_total{source,outcome}`, `cryptoscope_ingest_ticks_fetched_total`, `cryptoscope_ingest_missing_symbols_total{source,symbol}`, and `cryptoscope_ingest_last_success_timestamp_seconds`. A batch where every symbol failed is no longer indistinguishable from a healthy empty poll.
 
 **Update, November 27, 2026:** malformed tick payloads are no longer dropped silently. The stream processor copies them to `market.ticks.dlq` with their source topic, partition, offset, key, and parse error, and commits the source offset only after that copy is durable; a failed dead-letter publish leaves the message uncommitted for redelivery.
@@ -14,7 +16,7 @@ Status reviewed on **November 15, 2026** against the checked-in source and deplo
 
 ## Current capability
 
-The repository contains application paths for polling Binance/Coinbase, producing Kafka ticks, creating interval candles, querying candle and symbol coverage, managing watchlists and alert rules, evaluating alert triggers, sending optional notifications, and presenting the data through a React SPA. Ingestion classifies every provider poll as success, partial, empty, or error and records the symbols it could not price. The gateway supports Keycloak JWT validation, rate limiting, tenant propagation, and a tenant-bound SSE candle stream authorized by short-lived stream tokens. Every gateway-to-service request also carries a shared internal token that the downstream services verify, so their tenant headers are only trusted on that path. The local Compose file relies on external PostgreSQL/network setup and is not a self-contained stack.
+The repository contains application paths for polling Binance/Coinbase, producing Kafka ticks, creating interval candles, querying candle and symbol coverage, managing watchlists and alert rules, evaluating alert triggers, sending optional notifications, and presenting the data through a React SPA. Ingestion classifies every provider poll as success, partial, empty, or error and records the symbols it could not price. Alert evaluation keeps its rolling closes in PostgreSQL and can rebuild one series from historical candles through an admin-only backfill. The gateway supports Keycloak JWT validation, rate limiting, tenant propagation, and a tenant-bound SSE candle stream authorized by short-lived stream tokens. Every gateway-to-service request also carries a shared internal token that the downstream services verify, so their tenant headers are only trusted on that path. The local Compose file relies on external PostgreSQL/network setup and is not a self-contained stack.
 
 Kubernetes and Swarm deployment definitions exist, but their presence does not establish a complete or secure production deployment. Kubernetes base manifests expect external infrastructure/secrets, the staging overlay now runs with gateway authentication enabled, and the Swarm file wires external services and secrets. Resolve the findings below before exposing a multi-tenant deployment.
 
@@ -84,7 +86,9 @@ These were found by static inspection. The documentation change records them; it
 - **P2 — Coinbase USD prices are labeled as USDT symbols (resolved November 27, 2026).** `toProduct` maps `BTCUSDT` to Coinbase `BTC-USD`, but the resulting USD price was published with the original `BTCUSDT` symbol and combined with Binance USDT prices. That mixed quote currencies in candle aggregation.
 
   **Resolved November 27, 2026:** the source now labels each tick with the quote it was actually priced in. `toProduct` still resolves the request to the Coinbase product, but `fetchOne` publishes the symbol derived from that product (`BTC-USD` becomes `BTCUSD`), so USD and USDT quotes aggregate into separate candle series instead of one blended bar. No conversion is applied; clients that want a USDT series read the Binance series, and symbol search now shows both. `TestCoinbaseFetchUsesThePricedQuoteSymbol` and `TestProductSymbol` cover the mapping.
-- **P2 — Alert evaluation uses process-local price history.** `services/alert-service/app/infra/consumer.py` keeps rolling closes in `PriceHistory`; a restart loses prior samples required for percentage-change/window comparisons. Persist or reconstruct history, or document and surface the warm-up behavior.
+- **P2 — Alert evaluation uses process-local price history (resolved November 27, 2026).** `services/alert-service/app/infra/consumer.py` kept rolling closes only in `PriceHistory`; a restart lost prior samples required for percentage-change/window comparisons, leaving those rules unable to fire until a full window refilled.
+
+  **Resolved November 27, 2026:** closes are written to the new `price_history` table on every `candle_updated` event and pruned to `PRICE_HISTORY_MAXLEN` per series, and startup restores the in-memory windows from PostgreSQL. The series key now includes the tenant, so one tenant's closes can no longer feed another tenant's evaluation. A database write failure is logged and does not suppress evaluation of the event that arrived. Administrators can repopulate a series from historical ClickHouse candles with `POST /v1/admin/price-history/backfill`, which the gateway exposes only to tokens carrying the `admin` realm role and which the alert service accepts only from the gateway's internal token. Import runs as an asynchronous job: the request returns `202`, an alert-service worker claims the row with `FOR UPDATE SKIP LOCKED`, reads a range capped by the history size from query-service, and records `pending`/`running`/`succeeded`/`failed`/`cancelled` plus imported and stored counts for the polling Admin UI; stale running jobs fail after a 15-minute lease, and admins can cancel a queued or running job from the same page, with the worker stopping at its next checkpoint. Failed jobs can be retried in place, which clears the error and queues one new attempt. Tests cover history restore and pruning semantics, tenant isolation, write-failure tolerance, job creation and tenant-scoped list/detail, the worker's success and failure paths, the query-service client, the admin role guard, and the Admin UI.
 
 ## Delivery priorities
 
@@ -102,7 +106,7 @@ These were found by static inspection. The documentation change records them; it
 - [x] Decide and implement dead-letter handling for malformed processor messages. (November 27, 2026)
 - [x] Prevent mixed USD/USDT source values from entering the same candle series. (November 27, 2026)
 - [x] Add explicit partial-source/empty-poll observability. (November 27, 2026)
-- [ ] Define restart behavior for alert windows and preserve required history.
+- [x] Define restart behavior for alert windows and preserve required history. (November 27, 2026)
 
 ### 3. Production operations
 
@@ -122,7 +126,7 @@ These were found by static inspection. The documentation change records them; it
 
 | Measure | Target | Current evidence |
 | --- | --- | --- |
-| Tenant data isolation | No cross-tenant reads or writes | Alert-service routes scope from the gateway-forwarded tenant with cross-tenant route tests; SSE subscriptions are tenant- and series-bound with isolation tests; downstream services require the gateway's shared internal token, backed by loopback-only Compose ports and NetworkPolicies that admit only the gateway |
+| Tenant data isolation | No cross-tenant reads or writes | Alert-service routes scope from the gateway-forwarded tenant with cross-tenant route tests; SSE subscriptions are tenant- and series-bound with isolation tests; downstream services require the gateway's shared internal token, backed by loopback-only Compose ports and NetworkPolicies that admit only the gateway (plus alert-service's backfill reads of query-service) |
 | API p95 latency | Establish target after load test | Not measured in this review |
 | Availability objective | Define SLO and error budget | Not established |
 | Tests | Meaningful tests for critical paths | Go, Python, and frontend test targets exist; not run for this review |

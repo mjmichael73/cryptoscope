@@ -69,6 +69,24 @@ export interface Watchlist {
   created_at?: string;
 }
 
+export type BackfillStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+
+export interface BackfillJob {
+  id: string;
+  tenant_id: string;
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  status: BackfillStatus;
+  imported: number;
+  stored: number;
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
 export interface SymbolSummary {
   symbol: string;
   first_open_time_ms: number;

@@ -57,8 +57,9 @@ Kustomize assets are under `deploy/k8s/base` with `staging` and `production` ove
 - Provide Kafka SASL_SSL credentials and CA trust as mounted files for Kafka clients.
 - Provide PostgreSQL, MongoDB, ClickHouse, and Redis endpoints and credentials. Components use `_FILE` settings selectively; inspect `docs/production.md` and each service config because not every secret is uniformly file-backed.
 - Set the same `INTERNAL_AUTH_TOKEN` (mounted as `INTERNAL_AUTH_TOKEN_FILE` in production) on the gateway and on query-service, command-service, and alert-service. The services reject requests that do not carry it, so resolve it before the gateway starts.
+- Set `QUERY_SERVICE_URL` for alert-service (default `http://query-service:8001`). Its backfill worker calls query-service's HTTP API with the shared internal token; allow alert-service → query-service on port 8001. The Kubernetes NetworkPolicy and Compose stack already include this path, and `make migrate` creates the `price_history` and `backfill_jobs` tables via migrations `0006` and `0007`.
 - Configure durable storage, retention, backups, restore procedures, alerting, and restricted network access for internal service ports.
-- Resolve the remaining reliability issues in [the roadmap](roadmap.md), such as source-failure observability and alert-window persistence, before multi-tenant exposure.
+- Review the remaining items in [the roadmap](roadmap.md) — primarily production operations such as load tests, SLOs, and restore drills — before multi-tenant exposure.
 - Provision `KAFKA_TOPIC_TICKS_DLQ` (default `market.ticks.dlq`) alongside the tick and event topics, with enough retention to inspect and replay malformed ticks.
 - Note that Coinbase supplies USD quotes: a requested `BTCUSDT` is ingested as the `BTCUSD` series, so USD and USDT candles are deliberately separate and not converted.
 
