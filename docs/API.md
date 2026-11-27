@@ -43,6 +43,8 @@ Indicators accepted by query-service include `sma`, `ema`, `volatility`, `rsi`, 
 
 The batched read computes every requested series from a single candle query and returns them keyed by type, so a page that displays many indicators makes one request per refresh instead of one per series. Unknown types, an empty `types` list, and more than 20 types return `422` before any candles are read, and the single-type route keeps its existing response shape. The gateway reaches this route over query-service's HTTP surface with the shared internal token; the tenant still comes from the gateway identity.
 
+The Market Data spread chart is computed in the browser from two `GET /v1/candles` reads — the page's symbol and a chosen quote symbol — and pairs only identical `open_time_ms` values, reporting `(symbol - quote) / quote * 10000` in basis points. Its p10–p90 band and percentile rank summarize the candles loaded for that view, not a stored baseline; there is no spread endpoint, and unaligned candles are skipped rather than interpolated.
+
 The gateway export route reads through gRPC and serializes CSV or JSON itself rather than proxying to the query-service HTTP route; both implementations use the same CSV column order and JSON field names. CSV is the default when `format` is omitted, and any value other than `csv` or `json` is rejected with `400`.
 
 ## Watchlists and alert rules

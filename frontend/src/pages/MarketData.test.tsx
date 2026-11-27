@@ -31,6 +31,22 @@ vi.mock('../components/IndicatorChart', () => ({
   ),
 }));
 
+vi.mock('../components/SpreadChart', () => ({
+  default: ({
+    points,
+    band,
+  }: {
+    points: unknown[];
+    band: { lower: number; upper: number } | null;
+  }) => (
+    <div
+      data-testid="spread-chart"
+      data-points={String(points.length)}
+      data-band={band ? `${band.lower}/${band.upper}` : 'none'}
+    />
+  ),
+}));
+
 beforeEach(() => {
   listSymbols.mockReset().mockResolvedValue({ symbols: ['BTCUSDT'] });
   getCandles.mockReset().mockResolvedValue({ candles: [] });
@@ -68,6 +84,45 @@ describe('MarketData page', () => {
     expect(await screen.findByText(/Momentum — BTCUSDT/)).toBeInTheDocument();
     expect(screen.getByText(/^MACD — BTCUSDT/)).toBeInTheDocument();
     expect(screen.getAllByTestId('indicator-chart')).toHaveLength(2);
+  });
+
+  it('charts the spread and its percentile band against a quote venue', async () => {
+    const user = userEvent.setup();
+    listSymbols.mockResolvedValue({ symbols: ['BTCUSDT', 'BTCUSD'] });
+    const series = (closes: number[]) =>
+      closes.map((close, index) => ({
+        open_time_ms: index * 60_000,
+        open: close,
+        high: close,
+        low: close,
+        close,
+        volume: 1,
+      }));
+    getCandles.mockImplementation((requested: string) =>
+      Promise.resolve({
+        candles: series(
+          requested === 'BTCUSD'
+            ? [100, 100, 100, 100, 100]
+            : [101, 102, 103, 104, 105],
+        ),
+      }),
+    );
+    render(<MarketData />);
+    await screen.findByText(/Indicators — BTCUSDT/);
+
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Quote symbol' }),
+      'BTCUSD',
+    );
+
+    expect(
+      await screen.findByText(/Spread — BTCUSDT \/ BTCUSD/),
+    ).toBeInTheDocument();
+    const chart = await screen.findByTestId('spread-chart');
+    expect(chart).toHaveAttribute('data-points', '5');
+    expect(chart).not.toHaveAttribute('data-band', 'none');
+    expect(screen.getByText('500.00 bps')).toBeInTheDocument();
+    expect(getCandles).toHaveBeenCalledWith('BTCUSD', '1m');
   });
 
   it('hides a series and its empty pane when toggled off', async () => {

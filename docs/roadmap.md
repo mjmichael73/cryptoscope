@@ -2,7 +2,7 @@
 
 Status reviewed on **November 15, 2026** against the checked-in source and deployment configuration. Checkboxes describe repository evidence, not production verification. No test suites or deployments were run for this review.
 
-**Update, November 28, 2026:** the roadmap now carries a **Product feature priorities** section (HP-1 through HP-8), all tracked as high priority. **HP-1, rule backtesting, and HP-8, batched indicators, are implemented**, and **HP-2's cross-venue rule and evaluation slice is implemented** — see the annotated entries for the routes, tables, worker, metrics, batching, and spread semantics. HP-2's spread chart and HP-3 through HP-7 remain proposals: none of the routes, tables, indicators, or UI described for them exist. The November 15 findings below are unchanged and remain the correctness and production-operations record.
+**Update, November 28, 2026:** the roadmap now carries a **Product feature priorities** section (HP-1 through HP-8), all tracked as high priority. **HP-1, rule backtesting, HP-2, cross-venue spreads, and HP-8, batched indicators, are implemented** — see the annotated entries for the routes, tables, worker, metrics, batching, and spread semantics. HP-3 through HP-7 remain proposals: none of the routes, tables, indicators, or UI described for them exist. The November 15 findings below are unchanged and remain the correctness and production-operations record.
 
 **Update, November 27, 2026:** alert-service rolling close history is now persisted. Every `candle_updated` event upserts its close into the `price_history` table (migration `0006_price_history`), writes prune each series to `PRICE_HISTORY_MAXLEN`, and startup hydrates the comparator windows from PostgreSQL instead of starting warm. Closes are keyed by tenant as well as symbol and interval, and an administrator with the Keycloak `admin` realm role can queue a backfill from the new Admin page: `POST /v1/admin/price-history/backfill` returns `202` with a persisted job, an alert-service worker fetches a bounded candle range from query-service and records progress in `backfill_jobs`, and the page polls the job list until it succeeds or fails.
 
@@ -28,12 +28,12 @@ Rule backtesting (HP-1) is implemented: a rule's parameters are snapshotted, rep
 
 ## Product feature priorities (high priority, proposed November 28, 2026)
 
-HP-1 and HP-8 are implemented, and HP-2 is implemented for rule creation, evaluation, and triggers; its spread chart is not. HP-3 through HP-7 are **proposed** features: no route, schema, migration, indicator, or UI described for them exists in the repository. All eight are recorded as high priority; the numbering is the recommended build order rather than a strict ranking. Each item names the existing code it reuses so the work stays inside the current architecture (gateway edge, tenant-scoped services, ClickHouse candles, PostgreSQL rule state).
+HP-1, HP-2, and HP-8 are implemented. HP-3 through HP-7 are **proposed** features: no route, schema, migration, indicator, or UI described for them exists in the repository. All eight are recorded as high priority; the numbering is the recommended build order rather than a strict ranking. Each item names the existing code it reuses so the work stays inside the current architecture (gateway edge, tenant-scoped services, ClickHouse candles, PostgreSQL rule state).
 
 | # | Feature | Effort | Reuses |
 | --- | --- | --- | --- |
 | HP-1 | Strategy Lab: backtest an alert rule against stored history (**implemented November 28, 2026**) | Medium | alert-service evaluator, `backfill_jobs` worker pattern, ClickHouse candles |
-| HP-2 | Cross-venue spread monitor (`BTCUSD` vs `BTCUSDT`) (**rule and evaluation slice implemented November 28, 2026**) | Medium | `price_history`, alert evaluator, the separated USD/USDT series from November 27 |
+| HP-2 | Cross-venue spread monitor (`BTCUSD` vs `BTCUSDT`) (**implemented November 28, 2026**) | Medium | `price_history`, alert evaluator, the separated USD/USDT series from November 27 |
 | HP-3 | Trade-stream ingestion: real volume and order flow (CVD) | Large | ingest-service sources/scheduler, stream-processor aggregator, ClickHouse candle schema |
 | HP-4 | Market screener with relative strength and anomaly badges | Medium | query-service ClickHouse reads, Market Data page |
 | HP-5 | Multi-series live tape and live watchlist grid | Medium | gateway `StreamHub`, stream tokens, `useCandleStream` |
@@ -41,7 +41,7 @@ HP-1 and HP-8 are implemented, and HP-2 is implemented for rule creation, evalua
 | HP-7 | Per-rule notification routing, quiet hours, daily digest | Small | `notify.py` channels, alert-service trigger path |
 | HP-8 | Market Data page: batched indicator request and overlay chart (**implemented November 28, 2026**) | Small | query-service indicator surface, `MarketData.tsx` |
 
-HP-1 and HP-8 are done, and HP-2's rule and evaluation slice is implemented; its spread chart with a percentile band remains. HP-3 is the largest item and should follow HP-2's UI, because spread work only needs prices, while order-flow work needs the ingestion path replaced.
+HP-1, HP-2, and HP-8 are done. HP-3 is the natural next step and the largest item: spread work only needed prices, while order-flow work needs the ingestion path replaced.
 
 ### HP-1 — Strategy Lab: backtest an alert rule against stored history (implemented November 28, 2026)
 
@@ -74,7 +74,7 @@ HP-1 and HP-8 are done, and HP-2's rule and evaluation slice is implemented; its
 
 **Done when:** a spread rule fires only on aligned closes, a missing leg suppresses the trigger, and cross-tenant series can never form a pair.
 
-**Implemented November 28, 2026 (rule and evaluation slice):** the shared comparator vocabulary gained `spread_above`, `spread_below`, and `spread_zscore_above`, which require a `symbol_b` and reject `window_seconds`. `alert_rules` and `alert_triggers` carry the optional second leg (migration `0009_alert_rule_spread`), command-service validates the pairing and publishes it, and the Alert Rules page can create such a rule with a quote-symbol selector. `evaluate_spread` pairs the two series by candle open time, converts to basis points relative to the quote leg, and computes the z-score against the pair's retained aligned spreads; the engine evaluates only when both legs' newest candle has the same open time, so a missing or older leg suppresses the trigger instead of comparing a stale price. Both legs are read from the same tenant's history, so a cross-tenant pair cannot form. Triggers record `symbol_b` and the compared value. Cross-venue backtests are rejected with `422`. Still open: the spread chart and percentile band on the Market Data page, a percentile (rather than z-score only) metric, a baseline longer than the retained close window, and spread-rule backtesting.
+**Implemented November 28, 2026:** the shared comparator vocabulary gained `spread_above`, `spread_below`, and `spread_zscore_above`, which require a `symbol_b` and reject `window_seconds`. `alert_rules` and `alert_triggers` carry the optional second leg (migration `0009_alert_rule_spread`), command-service validates the pairing and publishes it, and the Alert Rules page can create such a rule with a quote-symbol selector. `evaluate_spread` pairs the two series by candle open time, converts to basis points relative to the quote leg, and computes the z-score against the pair's retained aligned spreads; the engine evaluates only when both legs' newest candle has the same open time, so a missing or older leg suppresses the trigger instead of comparing a stale price. Both legs are read from the same tenant's history, so a cross-tenant pair cannot form. Triggers record `symbol_b` and the compared value. Cross-venue backtests are rejected with `422`. The Market Data page gained a spread view: choosing a quote venue reads that venue's candles from the same tenant-scoped endpoint, pairs only identical `open_time_ms` values, and draws the bps spread with a zero line and a p10–p90 band plus the newest spread's percentile rank; the card states how many unaligned candles were skipped and that the band summarizes the loaded window rather than a stored baseline. Still open: a percentile-based comparator, a baseline longer than the retained close window, and spread-rule backtesting.
 
 ### HP-3 — Trade-stream ingestion: real volume and order flow
 
@@ -261,7 +261,7 @@ Configuration gaps recorded while writing that page, none verified against a liv
 
 ## Capability follow-ups
 
-The high-priority product features proposed on November 28, 2026 are tracked in **Product feature priorities** above. HP-1 backtesting and HP-8 batched indicators are implemented, and HP-2 cross-venue spreads are implemented for rules and evaluation but not the spread chart; HP-3 trade-stream volume/order flow, HP-4 screener, HP-5 multi-series live tape, HP-6 composite rules, and HP-7 notification routing remain unimplemented and are the current build order ahead of the capability questions below.
+The high-priority product features proposed on November 28, 2026 are tracked in **Product feature priorities** above. HP-1 backtesting, HP-2 cross-venue spreads, and HP-8 batched indicators are implemented; HP-3 trade-stream volume/order flow, HP-4 screener, HP-5 multi-series live tape, HP-6 composite rules, and HP-7 notification routing remain unimplemented and are the current build order ahead of the capability questions below.
 
 - [ ] Decide whether to add persistent market-source coverage/quality status.
 - [x] Revisit analytics breadth after data-series semantics are corrected. (November 27, 2026) Added ATR, Stochastic (%K/%D), Williams %R, CCI, OBV, VWAP, and ROC indicators on top of the separated USD/USDT candle series.
@@ -271,7 +271,7 @@ The high-priority product features proposed on November 28, 2026 are tracked in 
 
 | Measure | Target | Current evidence |
 | --- | --- | --- |
-| Product feature priorities | HP-1–HP-8 delivered with tests and docs | HP-1 and HP-8 implemented, and HP-2's rule/evaluation slice implemented, on November 28, 2026 with service, gateway, and frontend tests; HP-2's spread chart and HP-3–HP-7 remain proposals |
+| Product feature priorities | HP-1–HP-8 delivered with tests and docs | HP-1, HP-2, and HP-8 implemented on November 28, 2026 with service, gateway, and frontend tests; HP-3–HP-7 remain proposals |
 | Tenant data isolation | No cross-tenant reads or writes | Alert-service routes scope from the gateway-forwarded tenant with cross-tenant route tests; SSE subscriptions are tenant- and series-bound with isolation tests; downstream services require the gateway's shared internal token, backed by loopback-only Compose ports and NetworkPolicies that admit only the gateway (plus alert-service's backfill reads of query-service) |
 | API p95 latency | Establish target after load test | Not measured in this review |
 | Availability objective | Define SLO and error budget | Not established |

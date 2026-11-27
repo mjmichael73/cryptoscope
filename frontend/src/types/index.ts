@@ -7,6 +7,12 @@ export interface Candle {
   volume: number;
 }
 
+/** One basis-point spread point for a pair of venues. */
+export interface SpreadPoint {
+  time_ms: number;
+  bps: number;
+}
+
 export interface IndicatorPoint {
   time_ms: number;
   value: number;

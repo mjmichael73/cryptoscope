@@ -4,7 +4,9 @@ import CandleChart from "../components/CandleChart";
 import IndicatorChart, {
   type IndicatorChartSeries,
 } from "../components/IndicatorChart";
+import SpreadChart from "../components/SpreadChart";
 import { downloadBlob, useCandleStream } from "../hooks/useCandleStream";
+import { MIN_BASELINE_POINTS, spreadStats, type SpreadStats } from "../lib/spread";
 import type { Candle, IndicatorPoint, IndicatorSeries } from "../types";
 
 const INTERVALS = ["1m", "5m", "1h", "1d"];
@@ -66,6 +68,9 @@ export default function MarketData() {
   const [loadingCandles, setLoadingCandles] = useState(false);
   const [initialCandles, setInitialCandles] = useState<Candle[]>([]);
   const { candles, connected, reconnects } = useCandleStream(symbol, interval_, initialCandles);
+  const [quoteSymbol, setQuoteSymbol] = useState("");
+  const [spread, setSpread] = useState<SpreadStats | null>(null);
+  const [loadingSpread, setLoadingSpread] = useState(false);
   const [indicatorSeries, setIndicatorSeries] = useState<IndicatorSeries>({});
   const [visibleSeries, setVisibleSeries] = useState<Set<string>>(
     () => new Set(DEFAULT_VISIBLE),
@@ -124,6 +129,28 @@ export default function MarketData() {
     }
   }, [symbol, interval_]);
 
+  // The spread view reads the same tenant-scoped candle endpoint for both legs,
+  // so the pair is always aligned by candle open time and never interpolated.
+  const loadSpread = useCallback(async () => {
+    if (!quoteSymbol || quoteSymbol === symbol) {
+      setSpread(null);
+      return;
+    }
+    setLoadingSpread(true);
+    try {
+      const [base, quote] = await Promise.all([
+        client.getCandles(symbol, interval_),
+        client.getCandles(quoteSymbol, interval_),
+      ]);
+      setSpread(spreadStats(base.candles, quote.candles));
+    } catch (e) {
+      setSpread(null);
+      setError(e instanceof Error ? e.message : "failed to load the spread");
+    } finally {
+      setLoadingSpread(false);
+    }
+  }, [symbol, quoteSymbol, interval_]);
+
   useEffect(() => {
     if (!symbol) return;
 
@@ -136,6 +163,14 @@ export default function MarketData() {
     const timer = window.setInterval(refresh, 60_000);
     return () => window.clearInterval(timer);
   }, [loadCandles, loadIndicators, symbol, interval_]);
+
+  useEffect(() => {
+    if (!symbol) return;
+
+    void loadSpread();
+    const timer = window.setInterval(() => void loadSpread(), 60_000);
+    return () => window.clearInterval(timer);
+  }, [loadSpread, symbol]);
 
   const toggleSeries = (value: string) => {
     setVisibleSeries((previous) => {
@@ -180,7 +215,10 @@ export default function MarketData() {
           <select
             className="bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm"
             value={symbol}
-            onChange={(e) => setSymbol(e.target.value)}
+            onChange={(e) => {
+              setSymbol(e.target.value);
+              if (quoteSymbol === e.target.value) setQuoteSymbol("");
+            }}
           >
             {symbols.map((s) => (
               <option key={s} value={s}>
@@ -289,6 +327,97 @@ export default function MarketData() {
           </div>
         ) : (
           <CandleChart candles={candles} overlays={overlaySeries} />
+        )}
+      </div>
+
+      <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-medium text-gray-300">
+            Spread — {symbol}
+            {quoteSymbol ? ` / ${quoteSymbol}` : ""} ({interval_})
+          </h3>
+          <div className="flex items-center gap-2">
+            <label className="text-xs text-gray-500" htmlFor="quote-symbol">
+              Quote venue
+            </label>
+            <select
+              id="quote-symbol"
+              aria-label="Quote symbol"
+              className="bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm"
+              value={quoteSymbol}
+              onChange={(e) => setQuoteSymbol(e.target.value)}
+            >
+              <option value="">None</option>
+              {symbols
+                .filter((s) => s !== symbol)
+                .map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+            </select>
+          </div>
+        </div>
+        {!quoteSymbol ? (
+          <p className="text-xs text-gray-500">
+            Choose a quote venue to compare its closes with {symbol} in basis
+            points. Only candle open times both venues have are compared.
+          </p>
+        ) : loadingSpread ? (
+          <div className="flex h-56 items-center justify-center text-gray-500">
+            Loading...
+          </div>
+        ) : !spread || spread.aligned === 0 ? (
+          <p className="text-xs text-amber-400">
+            No aligned candles for {symbol} / {quoteSymbol} in this window. Both
+            venue series need a candle at the same open time.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-4 text-xs text-gray-400">
+              <span>
+                Latest{" "}
+                <strong className="font-mono text-gray-100">
+                  {spread.current?.toFixed(2)} bps
+                </strong>
+              </span>
+              <span>
+                Percentile rank{" "}
+                <strong className="font-mono text-gray-100">
+                  {Math.round(spread.percentileRank ?? 0)}
+                </strong>
+                of the loaded window
+              </span>
+              <span>
+                Band{" "}
+                {spread.p10 !== null && spread.p90 !== null ? (
+                  <strong className="font-mono text-gray-100">
+                    p10–p90 {spread.p10.toFixed(1)} … {spread.p90.toFixed(1)} bps
+                  </strong>
+                ) : (
+                  <span className="text-gray-500">
+                    needs at least {MIN_BASELINE_POINTS} aligned candles
+                  </span>
+                )}
+              </span>
+            </div>
+            <SpreadChart
+              points={spread.points}
+              band={
+                spread.p10 !== null && spread.p90 !== null
+                  ? { lower: spread.p10, upper: spread.p90 }
+                  : null
+              }
+            />
+            <p className="text-xs text-gray-500">
+              {spread.aligned} aligned candles compared
+              {spread.missing > 0
+                ? ` · ${spread.missing} unaligned candles skipped`
+                : ""}
+              . The band is the p10–p90 of this loaded window, not a stored
+              baseline.
+            </p>
+          </div>
         )}
       </div>
 
