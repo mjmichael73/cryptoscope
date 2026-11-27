@@ -5,7 +5,7 @@ import warnings
 
 from cryptoscope_proto.cryptoscope.v1 import query_pb2 as cryptoscope_dot_v1_dot_query__pb2
 
-GRPC_GENERATED_VERSION = '1.85.1'
+GRPC_GENERATED_VERSION = '1.78.0'
 GRPC_VERSION = grpc.__version__
 _version_not_supported = False
 
@@ -25,7 +25,7 @@ if _version_not_supported:
     )
 
 
-class QueryServiceStub:
+class QueryServiceStub(object):
     """QueryService is the read side of the platform. It serves analytics derived
     from the market data pipeline and denormalized configuration read models.
     """
@@ -58,7 +58,7 @@ class QueryServiceStub:
                 _registered_method=True)
 
 
-class QueryServiceServicer:
+class QueryServiceServicer(object):
     """QueryService is the read side of the platform. It serves analytics derived
     from the market data pipeline and denormalized configuration read models.
     """
@@ -118,7 +118,7 @@ def add_QueryServiceServicer_to_server(servicer, server):
 
 
  # This class is part of an EXPERIMENTAL API.
-class QueryService:
+class QueryService(object):
     """QueryService is the read side of the platform. It serves analytics derived
     from the market data pipeline and denormalized configuration read models.
     """
