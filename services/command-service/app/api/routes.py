@@ -85,6 +85,7 @@ async def create_alert_rule(
                 tenant_id=tenant.id,
                 idempotency_key=idempotency_key,
                 symbol=body.symbol,
+                symbol_b=body.symbol_b,
                 comparator=body.comparator,
                 threshold=body.threshold,
                 interval=body.interval,

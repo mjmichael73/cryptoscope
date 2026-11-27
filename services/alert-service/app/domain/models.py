@@ -28,6 +28,8 @@ class AlertRule:
     interval: str = "1m"
     window_seconds: int | None = None
     cooldown_seconds: int = 300
+    # Second leg of a cross-venue spread rule; ``None`` for single-series rules.
+    symbol_b: str | None = None
 
 
 @dataclass
@@ -43,6 +45,7 @@ class AlertTrigger:
     acknowledged: bool
     interval: str = "1m"
     window_seconds: int | None = None
+    symbol_b: str | None = None
 
 
 @dataclass

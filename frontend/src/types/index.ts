@@ -23,12 +23,16 @@ export type Comparator =
   | "pct_change_above"
   | "pct_change_below"
   | "rsi_above"
-  | "rsi_below";
+  | "rsi_below"
+  | "spread_above"
+  | "spread_below"
+  | "spread_zscore_above";
 
 export interface AlertRule {
   id: string;
   tenant_id: string;
   symbol: string;
+  symbol_b?: string | null;
   comparator: Comparator;
   threshold: number;
   status: string;
@@ -44,6 +48,7 @@ export interface AlertTrigger {
   tenant_id: string;
   rule_id: string;
   symbol: string;
+  symbol_b?: string | null;
   comparator: string;
   threshold: number;
   current_value: number;

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.domain.evaluation import evaluate, rsi
+from app.domain.evaluation import evaluate, evaluate_spread, rsi, spread_bps
 
 MINUTE_MS = 60_000
 HOUR_MS = 3_600_000
@@ -139,6 +139,68 @@ def test_rsi_balanced_series_is_fifty() -> None:
 # ---------------------------------------------------------------------------
 # Robustness
 # ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# Cross-venue spread comparators
+# ---------------------------------------------------------------------------
+
+
+def test_spread_bps_is_relative_to_the_quote_leg() -> None:
+    assert spread_bps(101.0, 100.0) == pytest.approx(100.0)
+    assert spread_bps(99.0, 100.0) == pytest.approx(-100.0)
+
+
+def test_spread_bps_handles_a_zero_quote() -> None:
+    assert spread_bps(101.0, 0.0) == 0.0
+
+
+def test_spread_above_triggers_on_an_aligned_pair() -> None:
+    triggered, value = evaluate_spread(
+        "spread_above", 50.0, closes(100.0, 101.0), closes(100.0, 100.0)
+    )
+
+    assert triggered is True
+    assert value == pytest.approx(100.0)
+
+
+def test_spread_below_triggers_on_a_discount() -> None:
+    triggered, value = evaluate_spread("spread_below", 50.0, closes(99.0), closes(100.0))
+
+    assert triggered is True
+    assert value == pytest.approx(-100.0)
+
+
+def test_spread_ignores_timestamps_only_one_leg_has() -> None:
+    base = [(1_700_000_000_000, 101.0)]
+    quote = [(1_700_000_060_000, 100.0)]
+
+    assert evaluate_spread("spread_above", 1.0, base, quote) == (False, 0.0)
+
+
+def test_spread_needs_both_legs() -> None:
+    assert evaluate_spread("spread_above", 1.0, closes(101.0), []) == (False, 0.0)
+
+
+def test_spread_zscore_triggers_on_an_outlier() -> None:
+    # Nine flat pairs and one 100 bps print: mean 10 bps, population sd 30.
+    base = closes(*([100.0] * 9 + [101.0]))
+    quote = closes(*([100.0] * 10))
+
+    triggered, value = evaluate_spread("spread_zscore_above", 2.0, base, quote)
+
+    assert triggered is True
+    assert value == pytest.approx(3.0)
+
+
+def test_spread_zscore_needs_a_varying_baseline() -> None:
+    flat_base = closes(*([100.0] * 5))
+    flat_quote = closes(*([100.0] * 5))
+
+    assert evaluate_spread("spread_zscore_above", 1.0, flat_base, flat_quote) == (
+        False,
+        0.0,
+    )
 
 
 def test_unknown_comparator_never_triggers() -> None:

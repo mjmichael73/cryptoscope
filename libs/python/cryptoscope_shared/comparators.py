@@ -13,6 +13,14 @@ Semantics (evaluated by the alert service over a rolling series of closes):
 - ``pct_change_above`` / ``_below`` — percent change over ``window_seconds`` crosses
   +/-threshold (threshold is a positive percentage)
 - ``rsi_above`` / ``rsi_below``  — RSI(14) of the rolling close window vs threshold
+- ``spread_above`` / ``spread_below`` — basis-point spread of two venues' closes vs
+  +/-threshold, evaluated only on timestamps both series have
+- ``spread_zscore_above``        — the current spread's z-score against the pair's
+  own aligned spread history vs threshold
+
+Spread comparators need a second symbol (``symbol_b``) and never take a
+``window_seconds`` baseline; the baseline is the aligned history both series
+retain.
 """
 
 from __future__ import annotations
@@ -37,6 +45,21 @@ class Comparator(str, Enum):
     PCT_CHANGE_BELOW = "pct_change_below"
     RSI_ABOVE = "rsi_above"
     RSI_BELOW = "rsi_below"
+    SPREAD_ABOVE = "spread_above"
+    SPREAD_BELOW = "spread_below"
+    SPREAD_ZSCORE_ABOVE = "spread_zscore_above"
+
+
+SPREAD_COMPARATORS = {
+    Comparator.SPREAD_ABOVE.value,
+    Comparator.SPREAD_BELOW.value,
+    Comparator.SPREAD_ZSCORE_ABOVE.value,
+}
+
+
+def spread_pair_required(comparator: str) -> bool:
+    """Whether the comparator compares two symbols instead of one series."""
+    return comparator in SPREAD_COMPARATORS
 
 
 def window_required(comparator: str) -> bool:

@@ -15,8 +15,9 @@ class CreateWatchlistRequest(BaseModel):
 
 class CreateAlertRuleRequest(BaseModel):
     symbol: str = Field(min_length=1, max_length=32)
+    symbol_b: str | None = Field(default=None, min_length=1, max_length=32)
     comparator: str = Field(
-        pattern="^(above|below|crosses_above|crosses_below|pct_change_above|pct_change_below|rsi_above|rsi_below)$"
+        pattern="^(above|below|crosses_above|crosses_below|pct_change_above|pct_change_below|rsi_above|rsi_below|spread_above|spread_below|spread_zscore_above)$"
     )
     threshold: float
     interval: str = "1m"

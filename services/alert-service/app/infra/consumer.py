@@ -9,7 +9,7 @@ from cryptoscope_shared.events import ALERT_RULE_DELETED, CANDLE_UPDATED, Domain
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.domain.evaluation import evaluate
+from app.domain.evaluation import evaluate, evaluate_spread
 from app.domain.models import AlertRule, AlertRuleStatus
 from app.infra.db import AlertRuleModel, AlertTriggerModel
 from app.infra.history import PriceHistory
@@ -144,9 +144,26 @@ class AlertEngine:
                     symbol=rule.symbol,
                 )
                 continue
-            triggered, current_value = evaluate(
-                rule.comparator.value, rule.threshold, rule.window_seconds, closes
-            )
+            if rule.symbol_b:
+                closes_b = self._history.closes(tenant_id, rule.symbol_b, interval)
+                # Only compare candles both venues have. If the quote leg has
+                # not produced the same candle yet, wait for the next update
+                # instead of comparing a stale price.
+                if not closes_b or closes_b[-1][0] != closes[-1][0]:
+                    self._logger.debug(
+                        "spread legs are not aligned",
+                        rule_id=rule.id,
+                        symbol=rule.symbol,
+                        symbol_b=rule.symbol_b,
+                    )
+                    continue
+                triggered, current_value = evaluate_spread(
+                    rule.comparator.value, rule.threshold, closes, closes_b
+                )
+            else:
+                triggered, current_value = evaluate(
+                    rule.comparator.value, rule.threshold, rule.window_seconds, closes
+                )
             if triggered:
                 await self._fire_trigger(rule, current_value, tenant_id)
 
@@ -173,6 +190,7 @@ class AlertEngine:
                     interval=m.interval,
                     window_seconds=m.window_seconds,
                     cooldown_seconds=m.cooldown_seconds,
+                    symbol_b=m.symbol_b,
                 )
                 for m in models
             ]
@@ -208,6 +226,7 @@ class AlertEngine:
             "current_value": current_value,
             "interval": rule.interval,
             "window_seconds": rule.window_seconds,
+            "symbol_b": rule.symbol_b,
             "triggered_at": now.isoformat(),
         }
 
@@ -222,6 +241,7 @@ class AlertEngine:
                 current_value=current_value,
                 interval=rule.interval,
                 window_seconds=rule.window_seconds,
+                symbol_b=rule.symbol_b,
                 triggered_at=now,
             )
             session.add(trigger)

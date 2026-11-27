@@ -14,7 +14,11 @@ from __future__ import annotations
 import uuid
 from typing import Protocol
 
-from cryptoscope_shared.comparators import ALLOWED_INTERVALS, validate_rule_params
+from cryptoscope_shared.comparators import (
+    ALLOWED_INTERVALS,
+    spread_pair_required,
+    validate_rule_params,
+)
 
 from app.domain import events
 from app.domain.commands import CreateAlertRule, CreateWatchlist, UpdateWatchlist
@@ -70,6 +74,16 @@ class CommandService:
             raise ValidationError("cooldown_seconds must be positive")
         if not cmd.symbol.strip():
             raise ValidationError("symbol must not be empty")
+        symbol_b = (cmd.symbol_b or "").strip().upper() or None
+        if spread_pair_required(cmd.comparator):
+            if symbol_b is None:
+                raise ValidationError(f"{cmd.comparator} requires symbol_b")
+            if symbol_b == cmd.symbol.strip().upper():
+                raise ValidationError("symbol_b must differ from symbol")
+        elif symbol_b is not None:
+            raise ValidationError(
+                f"{cmd.comparator} compares one series and does not take symbol_b"
+            )
 
         existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)
         if existing is not None:
@@ -84,6 +98,7 @@ class CommandService:
             interval=cmd.interval,
             window_seconds=cmd.window_seconds,
             cooldown_seconds=cmd.cooldown_seconds,
+            symbol_b=symbol_b,
         )
         await self._repo.add_alert_rule(rule)
         await self._repo.record_command(cmd.tenant_id, cmd.idempotency_key, rule.id)
@@ -99,6 +114,7 @@ class CommandService:
                 interval=rule.interval,
                 window_seconds=rule.window_seconds,
                 cooldown_seconds=rule.cooldown_seconds,
+                symbol_b=rule.symbol_b,
             )
         )
         return rule.id

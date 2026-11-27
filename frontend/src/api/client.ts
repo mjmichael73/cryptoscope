@@ -161,6 +161,7 @@ export const client = {
 
   createAlertRule(input: {
     symbol: string;
+    symbol_b?: string | null;
     comparator: string;
     threshold: number;
     interval?: string;

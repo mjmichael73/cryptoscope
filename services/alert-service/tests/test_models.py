@@ -47,6 +47,9 @@ def test_comparator_enum_is_the_shared_vocabulary() -> None:
         "pct_change_below",
         "rsi_above",
         "rsi_below",
+        "spread_above",
+        "spread_below",
+        "spread_zscore_above",
     }
 
 

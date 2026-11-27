@@ -6,13 +6,15 @@ import pytest
 
 from cryptoscope_shared.comparators import (
     ALLOWED_INTERVALS,
+    SPREAD_COMPARATORS,
     Comparator,
+    spread_pair_required,
     validate_rule_params,
     window_required,
 )
 
 
-def test_comparator_covers_all_eight_kinds() -> None:
+def test_comparator_covers_every_kind() -> None:
     assert {c.value for c in Comparator} == {
         "above",
         "below",
@@ -22,7 +24,28 @@ def test_comparator_covers_all_eight_kinds() -> None:
         "pct_change_below",
         "rsi_above",
         "rsi_below",
+        "spread_above",
+        "spread_below",
+        "spread_zscore_above",
     }
+
+
+def test_spread_pair_required_only_for_spread_comparators() -> None:
+    assert spread_pair_required("spread_above") is True
+    assert spread_pair_required("spread_zscore_above") is True
+    assert spread_pair_required("above") is False
+    assert SPREAD_COMPARATORS == {
+        "spread_above",
+        "spread_below",
+        "spread_zscore_above",
+    }
+
+
+def test_spread_comparator_takes_no_window() -> None:
+    validate_rule_params("spread_above", None)
+    assert window_required("spread_above") is False
+    with pytest.raises(ValueError):
+        validate_rule_params("spread_above", 3600)
 
 
 @pytest.mark.parametrize(

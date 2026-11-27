@@ -179,6 +179,7 @@ def _rule(**overrides: Any) -> SimpleNamespace:
         "interval": "1m",
         "window_seconds": None,
         "cooldown_seconds": 300,
+        "symbol_b": None,
     }
     defaults.update(overrides)
     return SimpleNamespace(**defaults)
@@ -197,6 +198,7 @@ def _trigger(**overrides: Any) -> SimpleNamespace:
         "acknowledged": False,
         "interval": "1m",
         "window_seconds": None,
+        "symbol_b": None,
     }
     defaults.update(overrides)
     return SimpleNamespace(**defaults)

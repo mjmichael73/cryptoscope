@@ -108,6 +108,30 @@ describe('AlertRules page', () => {
     expect(await screen.findByText('No alert rules configured.')).toBeInTheDocument();
   });
 
+  it('creates a cross-venue spread rule with both symbols', async () => {
+    const user = userEvent.setup();
+    listSymbols.mockResolvedValue({ symbols: ['BTCUSDT', 'BTCUSD'] });
+    render(<AlertRules />);
+    await screen.findByRole('table', { name: 'Alert rules' });
+
+    const selects = screen.getAllByRole('combobox');
+    await user.selectOptions(selects[1], 'spread_above');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Quote symbol' }), 'BTCUSD');
+    await user.type(screen.getByPlaceholderText('10000.0'), '25');
+    await user.click(screen.getByRole('button', { name: 'Create Rule' }));
+
+    await waitFor(() =>
+      expect(createAlertRule).toHaveBeenCalledWith(
+        expect.objectContaining({
+          symbol: 'BTCUSDT',
+          symbol_b: 'BTCUSD',
+          comparator: 'spread_above',
+          threshold: 25,
+        }),
+      ),
+    );
+  });
+
   it('queues a backtest and renders its metrics', async () => {
     const user = userEvent.setup();
     createBacktestRun.mockResolvedValue(backtestRun);

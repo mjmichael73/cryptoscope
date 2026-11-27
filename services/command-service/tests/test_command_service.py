@@ -120,12 +120,55 @@ def _rule_cmd(key: str, comparator: str = "above", **overrides):
 async def test_create_alert_rule_accepts_every_shared_comparator(repo, publisher, comparator):
     service = CommandService(repo, publisher)
     window = 3600 if comparator.startswith("pct_change") else None
+    pair = {"symbol_b": "BTCUSD"} if comparator.startswith("spread_") else {}
     rule_id = await service.create_alert_rule(
-        _rule_cmd(f"k-{comparator}", comparator, window_seconds=window)
+        _rule_cmd(f"k-{comparator}", comparator, window_seconds=window, **pair)
     )
 
     assert rule_id in repo.alert_rules
     assert repo.alert_rules[rule_id].comparator == comparator
+
+
+async def test_spread_rule_requires_a_quote_symbol(repo, publisher):
+    service = CommandService(repo, publisher)
+
+    with pytest.raises(ValidationError):
+        await service.create_alert_rule(_rule_cmd("k-spread", "spread_above"))
+
+    assert publisher.published == []
+
+
+async def test_spread_rule_rejects_the_same_quote_symbol(repo, publisher):
+    service = CommandService(repo, publisher)
+
+    with pytest.raises(ValidationError):
+        await service.create_alert_rule(
+            _rule_cmd("k-spread-same", "spread_above", symbol_b="btcusdt")
+        )
+
+    assert publisher.published == []
+
+
+async def test_single_series_rule_rejects_a_quote_symbol(repo, publisher):
+    service = CommandService(repo, publisher)
+
+    with pytest.raises(ValidationError):
+        await service.create_alert_rule(_rule_cmd("k-pair", "above", symbol_b="BTCUSD"))
+
+    assert publisher.published == []
+
+
+async def test_spread_rule_persists_both_legs_and_emits_them(repo, publisher):
+    service = CommandService(repo, publisher)
+
+    rule_id = await service.create_alert_rule(
+        _rule_cmd("k-spread-ok", "spread_above", symbol_b="btcusd")
+    )
+
+    rule = repo.alert_rules[rule_id]
+    assert rule.symbol == "BTCUSDT"
+    assert rule.symbol_b == "BTCUSD"
+    assert publisher.published[0].data["symbol_b"] == "BTCUSD"
 
 
 async def test_create_alert_rule_defaults_interval_and_cooldown(repo, publisher):

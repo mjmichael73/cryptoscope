@@ -18,6 +18,9 @@ const COMPARATORS: { value: Comparator; label: string }[] = [
   { value: "pct_change_below", label: "Drop ≥ %" },
   { value: "rsi_above", label: "RSI above" },
   { value: "rsi_below", label: "RSI below" },
+  { value: "spread_above", label: "Spread ≥ (bps)" },
+  { value: "spread_below", label: "Spread ≤ −(bps)" },
+  { value: "spread_zscore_above", label: "Spread z-score ≥" },
 ];
 
 const INTERVALS = ["1m", "5m", "1h"];
@@ -39,6 +42,10 @@ function isPctChange(value: string): boolean {
   return value.startsWith("pct_change");
 }
 
+function isSpread(value: string): boolean {
+  return value.startsWith("spread_");
+}
+
 function formatPct(value: number | null | undefined): string {
   if (value == null) return "—";
   return `${value > 0 ? "+" : ""}${value.toFixed(2)}%`;
@@ -55,6 +62,7 @@ export default function AlertRules() {
   const [templates, setTemplates] = useState<AlertTemplate[]>([]);
   const [templateId, setTemplateId] = useState("");
   const [symbol, setSymbol] = useState("");
+  const [symbolB, setSymbolB] = useState("");
   const [comparator, setComparator] = useState<Comparator>("above");
   const [threshold, setThreshold] = useState("");
   const [interval_, setInterval_] = useState("1m");
@@ -242,6 +250,10 @@ export default function AlertRules() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!symbol || !threshold) return;
+    if (isSpread(comparator) && !symbolB) {
+      setError("A spread rule needs a second symbol");
+      return;
+    }
     setCreating(true);
     setError(null);
     setSuccess(null);
@@ -254,6 +266,7 @@ export default function AlertRules() {
       const template = templates.find((t) => t.id === templateId);
       await client.createAlertRule({
         symbol,
+        symbol_b: isSpread(comparator) ? symbolB : null,
         comparator,
         threshold: value,
         interval: interval_,
@@ -264,6 +277,7 @@ export default function AlertRules() {
         `Rule created: ${symbol} ${comparatorLabel(comparator)} ${value} (${interval_})`,
       );
       setThreshold("");
+      setSymbolB("");
       setTemplateId("");
       load();
     } catch (e) {
@@ -328,6 +342,29 @@ export default function AlertRules() {
               ))}
             </select>
           </div>
+          {isSpread(comparator) && (
+            <div>
+              <label className="block text-xs text-gray-500 mb-1">
+                Quote symbol
+              </label>
+              <select
+                aria-label="Quote symbol"
+                className="w-full bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm"
+                value={symbolB}
+                onChange={(e) => setSymbolB(e.target.value)}
+                required
+              >
+                <option value="">Select pair…</option>
+                {symbolList
+                  .filter((s) => s !== symbol)
+                  .map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
           <div>
             <label className="block text-xs text-gray-500 mb-1">
               Comparator
@@ -440,7 +477,10 @@ export default function AlertRules() {
               <tbody className="divide-y divide-gray-800">
                 {rules.map((rule) => (
                   <tr key={rule.id}>
-                    <td className="whitespace-nowrap px-4 py-3 font-mono font-medium text-gray-100">{rule.symbol}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono font-medium text-gray-100">
+                      {rule.symbol}
+                      {rule.symbol_b ? ` / ${rule.symbol_b}` : ""}
+                    </td>
                     <td className="whitespace-nowrap px-4 py-3 text-gray-300">{comparatorLabel(rule.comparator)}</td>
                     <td className="whitespace-nowrap px-4 py-3 font-mono text-gray-200">{rule.threshold}{rule.comparator.startsWith('pct_change') ? '%' : ''}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-gray-300">{rule.interval}</td>

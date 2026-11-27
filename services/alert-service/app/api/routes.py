@@ -56,6 +56,7 @@ def _rule_out(rule: AlertRuleModel) -> AlertRuleOut:
         id=rule.id,
         tenant_id=rule.tenant_id,
         symbol=rule.symbol,
+        symbol_b=rule.symbol_b,
         comparator=rule.comparator,
         threshold=rule.threshold,
         status=rule.status,
@@ -76,6 +77,7 @@ def _trigger_out(trigger: AlertTriggerModel) -> AlertTriggerOut:
         tenant_id=trigger.tenant_id,
         rule_id=trigger.rule_id,
         symbol=trigger.symbol,
+        symbol_b=trigger.symbol_b,
         comparator=trigger.comparator,
         threshold=trigger.threshold,
         current_value=trigger.current_value,
@@ -287,6 +289,11 @@ async def create_backtest_run(
         rule = result.scalar_one_or_none()
     if rule is None:
         raise HTTPException(status_code=404, detail="alert rule not found")
+    if rule.symbol_b:
+        raise HTTPException(
+            status_code=422,
+            detail="cross-venue spread rules cannot be backtested yet",
+        )
 
     now_ms = int(time.time() * 1000)
     to_ms = payload.to_ms or now_ms

@@ -35,6 +35,7 @@ def alert_rule_created(
     interval: str = "1m",
     window_seconds: int | None = None,
     cooldown_seconds: int = 300,
+    symbol_b: str | None = None,
 ) -> DomainEvent:
     return DomainEvent(
         event_type=ALERT_RULE_CREATED,
@@ -48,6 +49,7 @@ def alert_rule_created(
             "interval": interval,
             "window_seconds": window_seconds,
             "cooldown_seconds": cooldown_seconds,
+            "symbol_b": symbol_b,
         },
     )
 

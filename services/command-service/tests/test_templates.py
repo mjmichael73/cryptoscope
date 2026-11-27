@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
-from cryptoscope_shared.comparators import ALLOWED_INTERVALS, Comparator, validate_rule_params
+from cryptoscope_shared.comparators import (
+    ALLOWED_INTERVALS,
+    SPREAD_COMPARATORS,
+    Comparator,
+    validate_rule_params,
+)
 
 from app.domain.templates import ALERT_TEMPLATES
 
 _PRICE_LEVEL_COMPARATORS = {"above", "below", "crosses_above", "crosses_below"}
 
 
-def test_catalog_covers_every_comparator() -> None:
+def test_catalog_covers_every_single_series_comparator() -> None:
+    # Templates prefill one-symbol rules, so they cannot express a spread pair.
     comparators = {t["comparator"] for t in ALERT_TEMPLATES}
-    assert comparators == {c.value for c in Comparator}
+    assert comparators == {c.value for c in Comparator} - SPREAD_COMPARATORS
 
 
 def test_each_template_is_valid_and_complete() -> None:

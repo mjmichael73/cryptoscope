@@ -50,6 +50,14 @@ def test_create_alert_rule_request_accepts_new_comparator_and_window() -> None:
     assert req.window_seconds == 3600
 
 
+def test_create_alert_rule_request_accepts_a_spread_pair() -> None:
+    req = CreateAlertRuleRequest(
+        symbol="BTCUSDT", symbol_b="BTCUSD", comparator="spread_above", threshold=25.0
+    )
+    assert req.symbol_b == "BTCUSD"
+    assert req.comparator == "spread_above"
+
+
 def test_create_alert_rule_request_rejects_bad_comparator() -> None:
     with pytest.raises(ValidationError):
         CreateAlertRuleRequest(

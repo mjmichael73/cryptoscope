@@ -60,7 +60,9 @@ Command-service routes are proxied by the gateway:
 | `DELETE /v1/alert-rules/{rule_id}` | Soft-delete an alert rule |
 | `GET /v1/alert-templates` | List built-in rule templates |
 
-Create alert-rule body fields: `symbol`, `comparator`, `threshold`; optional `interval` (`1m`, `5m`, `1h`, `1d`), `window_seconds` (60–86400), and `cooldown_seconds` (minimum 1, default 300). Comparators are `above`, `below`, `crosses_above`, `crosses_below`, `pct_change_above`, `pct_change_below`, `rsi_above`, and `rsi_below`.
+Create alert-rule body fields: `symbol`, `comparator`, `threshold`; optional `symbol_b`, `interval` (`1m`, `5m`, `1h`, `1d`), `window_seconds` (60–86400), and `cooldown_seconds` (minimum 1, default 300). Comparators are `above`, `below`, `crosses_above`, `crosses_below`, `pct_change_above`, `pct_change_below`, `rsi_above`, and `rsi_below`.
+
+Spread comparators `spread_above`, `spread_below`, and `spread_zscore_above` compare two tenant-owned series. They require `symbol_b` (the quote leg), which must differ from `symbol`, and they never take `window_seconds`. The spread is reported in basis points as `(symbol - symbol_b) / symbol_b * 10000`; `spread_above` fires at or above `threshold` bps, `spread_below` at or below `-threshold` bps, and `spread_zscore_above` when the newest spread's z-score against the pair's aligned history reaches `threshold`. Single-series comparators reject `symbol_b`. The alert engine evaluates a spread rule only when both legs have a candle with the same open time; a missing or older quote leg suppresses the trigger rather than interpolating, and the pair is always scoped to one tenant. Triggers from spread rules include `symbol_b` and the compared value (bps, or the z-score for the z-score comparator). Cross-venue rules cannot be backtested yet and return `422`.
 
 Watchlist names must contain 1–128 characters. The response includes `id`, `tenant_id`, `name`, `symbols`, and `created_at`. Command-service is the owner of these writes.
 
@@ -81,7 +83,7 @@ These paths are proxied to alert-service:
 | `POST /v1/backtests/{run_id}/cancel` | Cancel a queued or running run; a terminal run is `409` |
 | `POST /v1/backtests/{run_id}/retry` | Re-queue a failed run (`202`); any other status is `409` |
 
-Scope comes from the identity the gateway forwards, never from a request parameter; a `tenant_id` query parameter is ignored. Alert-service routes return `401` when the forwarded tenant identity is missing or not a UUID.
+Scope comes from the identity the gateway forwards, never from a request parameter; a `tenant_id` query parameter is ignored. Alert-service routes return `401` when the forwarded tenant identity is missing or not a UUID. Rules and triggers expose the optional second leg as `symbol_b`.
 
 A backtest request body is optional: `{ "days": 1-90, "to_ms": int }`, defaulting to 7 days ending now. The run snapshots the rule's symbol, comparator, threshold, window, and cooldown at queue time, so editing or deleting the rule later does not change a stored result. A range that would cover more than 5,000 candles (for example 90 days of `1m` bars) is rejected with `422`; reduce `days` or use a larger interval. Runs move from `pending` to `running` and then `succeeded`, `failed`, or `cancelled`; a running run whose worker disappears fails after a 15-minute lease.
 

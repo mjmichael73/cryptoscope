@@ -408,6 +408,7 @@ def _rule(**overrides: Any) -> SimpleNamespace:
         "interval": "1m",
         "window_seconds": None,
         "cooldown_seconds": 300,
+        "symbol_b": None,
     }
     defaults.update(overrides)
     return SimpleNamespace(**defaults)
@@ -464,6 +465,25 @@ async def test_create_backtest_requires_tenant() -> None:
         json={"days": 7},
     )
     assert resp.status_code == 401
+
+
+async def test_create_backtest_rejects_a_spread_rule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def unexpected(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a cross-venue rule must not be queued")
+
+    monkeypatch.setattr("app.api.routes.create_run", unexpected)
+
+    resp = await _request(
+        _app([_rule(comparator="spread_above", symbol_b="BTCUSD")]),
+        "POST",
+        f"/v1/alert-rules/{RULE_ID}/backtests",
+        json={"days": 1},
+    )
+
+    assert resp.status_code == 422
+    assert "spread" in resp.json()["detail"]
 
 
 async def test_create_backtest_snapshots_the_rule_and_window(

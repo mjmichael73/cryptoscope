@@ -243,6 +243,7 @@ def rule_dict(**overrides: Any) -> dict[str, Any]:
         "interval": "1m",
         "window_seconds": None,
         "cooldown_seconds": 300,
+        "symbol_b": None,
         "created_at": now,
         "updated_at": now,
     }
@@ -314,6 +315,56 @@ async def test_below_rule_triggers_on_low_close() -> None:
     await engine._process(candle_payload(close=51000.0))
 
     assert len(producer.published) == 1
+
+
+@pytest.mark.asyncio
+async def test_spread_rule_triggers_on_aligned_closes() -> None:
+    producer = FakeProducer()
+    engine = make_engine(
+        [rule_dict(comparator="spread_above", threshold=50.0, symbol_b="BTCUSD")],
+        producer=producer,
+    )
+    # The quote leg's matching candle is already in history; the base leg arrives
+    # with the event at 100 bps above it.
+    engine._history.append("tenant-1", "BTCUSD", "1m", 1_710_000_000_000, 51_000.0)
+
+    await engine._process(candle_payload(close=51_510.0))
+
+    assert len(producer.published) == 1
+    _, key, data = producer.published[0]
+    assert key == "BTCUSDT"
+    assert data["symbol_b"] == "BTCUSD"
+    assert data["current_value"] == pytest.approx(100.0)
+
+
+@pytest.mark.asyncio
+async def test_spread_rule_waits_for_the_quote_leg() -> None:
+    producer = FakeProducer()
+    engine = make_engine(
+        [rule_dict(comparator="spread_above", threshold=1.0, symbol_b="BTCUSD")],
+        producer=producer,
+    )
+    # The quote leg has only an older candle, so the legs are not aligned.
+    engine._history.append(
+        "tenant-1", "BTCUSD", "1m", 1_710_000_000_000 - 60_000, 51_000.0
+    )
+
+    await engine._process(candle_payload(close=52_000.0))
+
+    assert producer.published == []
+
+
+@pytest.mark.asyncio
+async def test_spread_rule_without_the_quote_leg_never_fires() -> None:
+    producer = FakeProducer()
+    engine = make_engine(
+        [rule_dict(comparator="spread_above", threshold=1.0, symbol_b="BTCUSD")],
+        producer=producer,
+    )
+
+    await engine._process(candle_payload(close=52_000.0))
+
+    assert producer.published == []
 
 
 @pytest.mark.asyncio

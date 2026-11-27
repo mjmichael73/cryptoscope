@@ -9,6 +9,7 @@ class AlertRuleOut(BaseModel):
     id: str
     tenant_id: str
     symbol: str
+    symbol_b: str | None = None
     comparator: str
     threshold: float
     status: str
@@ -24,6 +25,7 @@ class AlertTriggerOut(BaseModel):
     tenant_id: str
     rule_id: str
     symbol: str
+    symbol_b: str | None = None
     comparator: str
     threshold: float
     current_value: float

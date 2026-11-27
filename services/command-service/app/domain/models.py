@@ -113,6 +113,7 @@ class AlertRule(Base):
         UUIDType(), ForeignKey("tenants.id"), nullable=False
     )
     symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    symbol_b: Mapped[str | None] = mapped_column(String(32), nullable=True)
     comparator: Mapped[str] = mapped_column(String(32), nullable=False)
     threshold: Mapped[float] = mapped_column(Float, nullable=False)
     interval: Mapped[str] = mapped_column(String(8), nullable=False, default="1m")

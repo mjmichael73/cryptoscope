@@ -27,6 +27,7 @@ class CreateAlertRule:
     interval: str = "1m"
     window_seconds: int | None = None
     cooldown_seconds: int = 300
+    symbol_b: str | None = None
 
 
 @dataclass(frozen=True)
