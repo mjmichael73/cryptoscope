@@ -47,7 +47,7 @@ Check the Compose file for exact published ports and credentials before relying 
 
 ## Kubernetes
 
-Kustomize assets are under `deploy/k8s/base` with `staging` and `production` overlays. Build/apply through `make k8s-build`, `make k8s-deploy K8S_OVERLAY=overlays/staging`, or `make k8s-deploy K8S_OVERLAY=overlays/production`. These manifests are deployment templates, not a turnkey cluster: supply the required secrets, data stores, ingress/TLS, image registry, DNS, and metrics-server for HPAs. The staging overlay labels the gateway with `CRYPTOSCOPE_ENV=staging` and inherits the base `DEV_MODE=false`, so staging requires Keycloak credentials and refuses to start with the auth bypass enabled.
+Kustomize assets are under `deploy/k8s/base` with `staging` and `production` overlays. Build/apply through `make k8s-build`, `make k8s-deploy K8S_OVERLAY=overlays/staging`, or `make k8s-deploy K8S_OVERLAY=overlays/production`. These manifests are deployment templates, not a turnkey cluster: supply the required secrets, data stores, ingress/TLS, image registry, DNS, and metrics-server for HPAs. See [production topologies and secret delivery](production-topology.md#topology-b-kubernetes) for the rendered inventory and the edits required before applying the production overlay against managed Kafka and external data stores. The staging overlay labels the gateway with `CRYPTOSCOPE_ENV=staging` and inherits the base `DEV_MODE=false`, so staging requires Keycloak credentials and refuses to start with the auth bypass enabled.
 
 ## Production configuration checklist
 
@@ -62,5 +62,7 @@ Kustomize assets are under `deploy/k8s/base` with `staging` and `production` ove
 - Review the remaining items in [the roadmap](roadmap.md) — primarily production operations such as load tests, SLOs, and restore drills — before multi-tenant exposure.
 - Provision `KAFKA_TOPIC_TICKS_DLQ` (default `market.ticks.dlq`) alongside the tick and event topics, with enough retention to inspect and replay malformed ticks.
 - Note that Coinbase supplies USD quotes: a requested `BTCUSDT` is ingested as the `BTCUSD` series, so USD and USDT candles are deliberately separate and not converted.
+
+- Compare a rendered overlay against the documented inventory before applying: [production topologies and secret delivery](production-topology.md) records what each path deploys, every secret's delivery mechanism, and the Kubernetes gaps (no secured Kafka wiring, in-namespace data-store NetworkPolicies, no TLS on the Ingress, no `CRYPTOSCOPE_ENV`/`CORS_ALLOWED_ORIGINS`).
 
 Full environment variables and limitations are listed in [production deployment](production.md). Authentication and known gaps are covered in [security](SECURITY.md).

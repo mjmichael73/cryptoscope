@@ -52,7 +52,7 @@ The Makefile and [development guide](docs/guides/development.md) are the authori
 
 - [Architecture](docs/architecture.md) and [ADRs](docs/adr/README.md)
 - [API reference](docs/API.md) and [usage examples](docs/guides/usage.md)
-- [Deployment](docs/DEPLOYMENT.md), [production notes](docs/production.md), and [security](docs/SECURITY.md)
+- [Deployment](docs/DEPLOYMENT.md), [production notes](docs/production.md), [production topologies and secret delivery](docs/production-topology.md), and [security](docs/SECURITY.md)
 - [Development](docs/guides/development.md), [testing](docs/testing.md), and [contributing](docs/CONTRIBUTING.md)
 - [Roadmap and review findings](docs/roadmap.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md) and [changelog](docs/CHANGELOG.md)

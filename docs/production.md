@@ -2,6 +2,8 @@
 
 This document describes the checked-in deployment options and the external infrastructure they expect. Compose/Kubernetes assets have not been validated against a live production cluster in this documentation review.
 
+For the deployed resource inventory of each path, what the repository provides versus what you supply, and the per-secret delivery mechanism on Swarm and Kubernetes, see [supported production topologies and secret delivery](production-topology.md). That page also records the configuration gaps that block a Kubernetes deployment as checked in.
+
 ## Deployment choices
 
 `docker-compose.prod.yml` is written for Docker Swarm. It deploys application and observability containers, mounts Swarm secrets, and expects Kafka, Redis, PostgreSQL, MongoDB, and ClickHouse endpoints to be supplied externally. Use `make swarm-secrets` after preparing the expected files under `./secrets/`, then `make swarm-deploy`. Swarm ignores Compose `depends_on`; configure restart behavior and operational checks accordingly.
@@ -36,7 +38,7 @@ Supported file-backed settings include:
 | `stream-processor` | `MONGO_URI_FILE`, `CLICKHOUSE_USER_FILE`, `CLICKHOUSE_PASSWORD_FILE` |
 | `query-service` | `CLICKHOUSE_USER_FILE`, `CLICKHOUSE_PASSWORD_FILE` |
 
-Exact production validation differs by service. Set `CRYPTOSCOPE_ENV=production` as required, provide mounted files with restrictive permissions, and confirm the corresponding config loader before deploying. The Swarm YAML also references external secret names; create them using the Makefile workflow and its required filenames. Avoid assuming Kubernetes secret manifests automatically make the containers consume file variables.
+Exact production validation differs by service. Set `CRYPTOSCOPE_ENV=production` as required, provide mounted files with restrictive permissions, and confirm the corresponding config loader before deploying. The Swarm YAML also references external secret names; create them using the Makefile workflow and its required filenames. Avoid assuming Kubernetes secret manifests automatically make the containers consume file variables: the checked-in Kubernetes Secrets are consumed as plain environment variables, and those overlays do not set `CRYPTOSCOPE_ENV`, so the file-backed production validation does not run there. See [secret delivery on each path](production-topology.md#swarm-secret-delivery) for the per-path mapping.
 
 ## Gateway identity and network boundary
 
