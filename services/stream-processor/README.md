@@ -2,7 +2,7 @@
 
 Go Kafka consumer that archives raw ticks in MongoDB, aggregates configured intervals, persists candles to ClickHouse, and publishes `candle_updated` events for alert evaluation. Its offset handling aims for at-least-once processing after durable work.
 
-Configuration includes `KAFKA_TOPIC_TICKS`, `KAFKA_TOPIC_TICKS_DLQ`, `KAFKA_CONSUMER_GROUP`, `TENANT_ID`, `INTERVALS`, ClickHouse settings, and MongoDB settings. ClickHouse creates a `ReplacingMergeTree` candle table on startup and adds the `buy_volume` column in place on existing installations.
+Configuration includes `KAFKA_TOPIC_TICKS`, `KAFKA_TOPIC_TICKS_DLQ`, `KAFKA_CONSUMER_GROUP`, `TENANT_ID`, `PROCESSOR_INTERVALS`, ClickHouse settings, and MongoDB settings. `PROCESSOR_INTERVALS` is a comma-separated subset of `1m`, `5m`, `1h`, and `1d`; an unknown value fails startup instead of being silently ignored. `TENANT_ID` must be the UUID the gateway forwards in the JWT `tenant_id` claim, because the command and alert services store tenant ids as UUIDs. ClickHouse creates a `ReplacingMergeTree` candle table on startup and adds the `buy_volume` column in place on existing installations.
 
 A tick carries trade volume, its taker-buy split, and a trade count. Candles add those per observation, so `volume` is interval volume (not a rolling provider figure), `buy_volume` is the taker-buy part, taker sell is `volume - buy_volume`, and `trade_count` counts the trades behind the bar. A tick with `trade_count` 0, which is what older producers send, counts as one trade. The `candle_updated` event carries the same fields.
 

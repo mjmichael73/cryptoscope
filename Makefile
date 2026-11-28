@@ -191,6 +191,10 @@ test-command: ## Run command-service tests
 test-query: ## Run query-service tests
 	$(COMPOSE_TEST) run --rm test-query
 
+.PHONY: test-query-integration
+test-query-integration: ## Run query-service integration tests against a real ClickHouse
+	$(COMPOSE_TEST) run --rm test-query-integration
+
 .PHONY: test-alert
 test-alert: ## Run alert-service tests
 	$(COMPOSE_TEST) run --rm test-alert

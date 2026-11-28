@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { client } from "../api/client";
-import type { AlertRule, AlertTrigger, Candle } from "../types";
+import Sparkline from "../components/Sparkline";
+import type { AlertRule, AlertTrigger, Candle, ScreenerRow } from "../types";
+
+// The screener already ranks by 24-hour return, so the dashboard only slices.
+const TOP_MOVERS = 5;
 
 function StatCard({
   label,
@@ -26,18 +30,21 @@ export default function Dashboard() {
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [triggers, setTriggers] = useState<AlertTrigger[]>([]);
   const [btcCandle, setBtcCandle] = useState<Candle | null>(null);
+  const [movers, setMovers] = useState<ScreenerRow[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [s, r, t] = await Promise.all([
+      const [s, r, t, screener] = await Promise.all([
         client.listSymbols(),
         client.listAlertRules(),
         client.listTriggers(),
+        client.getScreener("1h", 7, 2),
       ]);
       setSymbols(s.symbols);
       setRules(r);
       setTriggers(t);
+      setMovers(screener.rows.slice(0, TOP_MOVERS));
 
       if (s.symbols.length > 0) {
         const sym = s.symbols[0];
@@ -162,6 +169,60 @@ export default function Dashboard() {
               </p>
             </div>
           </div>
+        )}
+      </div>
+
+      <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
+        <div className="mb-3 flex items-baseline justify-between gap-2">
+          <h3 className="text-sm font-medium text-gray-300">Top Movers</h3>
+          <span className="text-xs text-gray-500">24h return</span>
+        </div>
+        {movers.length === 0 ? (
+          <p className="text-sm text-gray-500">
+            No symbols have enough history in the 7-day window yet.
+          </p>
+        ) : (
+          <ul className="divide-y divide-gray-800/60">
+            {movers.map((row) => (
+              <li
+                key={row.symbol}
+                className="flex items-center gap-3 py-2 first:pt-0 last:pb-0"
+              >
+                <span className="w-24 shrink-0 font-mono text-sm text-gray-200">
+                  {row.symbol}
+                </span>
+                <Sparkline
+                  values={row.sparkline}
+                  positive={
+                    row.return_24h_pct === null
+                      ? null
+                      : row.return_24h_pct >= 0
+                  }
+                />
+                <span
+                  className={`ml-auto font-mono text-sm ${
+                    row.return_24h_pct === null
+                      ? "text-gray-500"
+                      : row.return_24h_pct >= 0
+                        ? "text-green-400"
+                        : "text-red-400"
+                  }`}
+                >
+                  {row.return_24h_pct === null
+                    ? "—"
+                    : `${row.return_24h_pct >= 0 ? "+" : ""}${row.return_24h_pct.toFixed(2)}%`}
+                </span>
+                {row.anomalies.length > 0 && (
+                  <span
+                    title={`Beyond 2σ of this symbol's own recent distribution: ${row.anomalies.join(", ")}`}
+                    className="rounded-full bg-amber-900/40 px-2 py-0.5 text-xs text-amber-300"
+                  >
+                    σ
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
         )}
       </div>
 

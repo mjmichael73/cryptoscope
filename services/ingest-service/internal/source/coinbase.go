@@ -114,6 +114,12 @@ func (c *Coinbase) fetchProduct(
 
 	cursor, seeded := c.cursors[product]
 	if !seeded {
+		// An empty page is not evidence of a complete history: stay unseeded
+		// so the next non-empty page seeds the cursor instead of replaying
+		// every visible trade from id 0.
+		if len(trades) == 0 {
+			return domain.Tick{}, nil, 0, false, nil
+		}
 		// Seed from the newest trade so trades already counted by a previous
 		// process are not counted twice.
 		c.cursors[product] = newest
@@ -164,7 +170,12 @@ func (c *Coinbase) fetchProduct(
 			gap = oldest - cursor - 1
 		}
 	}
-	c.cursors[product] = newest
+	// Keep the cursor monotonic. A lagging response whose newest id is below
+	// the cursor must not move it backwards, or the next poll would re-count
+	// trades that were already folded into an earlier tick.
+	if newest > c.cursors[product] {
+		c.cursors[product] = newest
+	}
 
 	if newTrades == 0 {
 		return domain.Tick{}, nil, gap, false, nil

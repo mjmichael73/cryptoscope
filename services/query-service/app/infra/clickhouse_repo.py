@@ -113,6 +113,44 @@ class ClickHouseReadRepository:
             for row in rows
         ]
 
+    async def screener_candles(
+        self, tenant_id: str, interval: str, from_ms: int, to_ms: int
+    ) -> dict[str, list[Candle]]:
+        """Every tracked symbol's candles for one interval, in a single query.
+
+        The screener needs all symbols at once, so the range is read with one
+        scan grouped by symbol rather than one query per symbol.
+        """
+        query = """
+            SELECT symbol, open_time, open, high, low, close, volume, buy_volume
+            FROM candles
+            WHERE tenant_id = %(tenant_id)s
+              AND interval = %(interval)s
+              AND open_time BETWEEN %(from_ms)s AND %(to_ms)s
+            ORDER BY symbol, open_time
+        """
+        params = {
+            "tenant_id": tenant_id,
+            "interval": interval,
+            "from_ms": from_ms,
+            "to_ms": to_ms,
+        }
+        rows = await self._pool.query(query, params)
+        series: dict[str, list[Candle]] = {}
+        for row in rows:
+            series.setdefault(str(row[0]), []).append(
+                Candle(
+                    open_time_ms=int(row[1]),
+                    open=float(row[2]),
+                    high=float(row[3]),
+                    low=float(row[4]),
+                    close=float(row[5]),
+                    volume=float(row[6]),
+                    buy_volume=float(row[7]),
+                )
+            )
+        return series
+
     async def symbols(self, tenant_id: str) -> list[str]:
         query = """
             SELECT DISTINCT symbol

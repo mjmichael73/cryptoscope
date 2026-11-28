@@ -29,6 +29,7 @@ Docker Compose v2 is the expected environment. Common Make targets:
 | `make migrate` / `make migrate-new msg="..."` | Apply or create command-service Alembic migrations |
 | `make proto` | Regenerate Go and Python protobuf bindings |
 | `make test`, `make test-go`, `make test-python`, `make test-frontend` | Run test suites in containers |
+| `make test-query-integration` | Run query-service tests against a real ClickHouse container |
 | `make lint` | Run Go, Python, and frontend checks in containers |
 | `make frontend` / `make frontend-dev` | Build or serve the frontend |
 | `make k8s-build`, `make k8s-deploy`, `make k8s-status` | Build images or operate the Kustomize deployment |

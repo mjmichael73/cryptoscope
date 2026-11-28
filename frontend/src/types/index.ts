@@ -151,6 +151,33 @@ export interface BacktestRun {
   finished_at: string | null;
 }
 
+/** One symbol's row from the market screener. */
+export interface ScreenerRow {
+  symbol: string;
+  close: number;
+  return_1h_pct: number | null;
+  return_24h_pct: number | null;
+  return_7d_pct: number | null;
+  rsi: number | null;
+  atr_pct: number | null;
+  /** Standard deviations from the symbol's own recent volume mean. */
+  volume_zscore: number | null;
+  /** Standard deviations from the symbol's own recent 24h-return mean. */
+  return_24h_zscore: number | null;
+  /** Metrics that crossed the requested sigma threshold: "return" or "volume". */
+  anomalies: string[];
+  sparkline: number[];
+}
+
+/** A screener snapshot; rows arrive ranked by 24-hour return, strongest first. */
+export interface ScreenerSnapshot {
+  interval: string;
+  sigma: number;
+  from_ms: number;
+  to_ms: number;
+  rows: ScreenerRow[];
+}
+
 export interface SymbolSummary {
   symbol: string;
   first_open_time_ms: number;

@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthContext';
 const links = [
   { to: '/', label: 'Dashboard', icon: '◉' },
   { to: '/market-data', label: 'Market Data', icon: '▤' },
+  { to: '/screener', label: 'Screener', icon: '⌗' },
   { to: '/watchlists', label: 'Watchlists', icon: '☰' },
   { to: '/alert-rules', label: 'Alert Rules', icon: '⚑' },
   { to: '/triggers', label: 'Triggers', icon: '⚡' },

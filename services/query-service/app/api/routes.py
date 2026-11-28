@@ -20,10 +20,13 @@ from app.api.schemas import (
     CandleOut,
     IndicatorBatchOut,
     IndicatorPointOut,
+    ScreenerOut,
+    ScreenerRowOut,
     SymbolSearchOut,
     SymbolsOut,
     SymbolSummaryOut,
 )
+from app.domain import screening
 from app.domain.errors import ValidationError
 from app.domain.service import QueryService
 
@@ -110,6 +113,49 @@ async def get_indicators(
             kind: [IndicatorPointOut(time_ms=p.time_ms, value=p.value) for p in points]
             for kind, points in series.items()
         }
+    )
+
+
+@router.get("/screener", response_model=ScreenerOut)
+async def get_screener(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    interval: str = Query(default="1h"),
+    days: int = Query(default=7, ge=1, le=screening.MAX_DAYS),
+    sigma: float = Query(default=screening.DEFAULT_SIGMA),
+) -> ScreenerOut:
+    """Rank every tracked symbol from one tenant-scoped candle read.
+
+    ``sigma`` is the anomaly threshold in standard deviations against each
+    symbol's own recent distribution.
+    """
+    try:
+        result = await _service(request).screener(
+            tenant.id, interval, days, sigma
+        )
+    except ValidationError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    return ScreenerOut(
+        interval=result.interval,
+        sigma=result.sigma,
+        from_ms=result.from_ms,
+        to_ms=result.to_ms,
+        rows=[
+            ScreenerRowOut(
+                symbol=row.symbol,
+                close=row.close,
+                return_1h_pct=row.return_1h_pct,
+                return_24h_pct=row.return_24h_pct,
+                return_7d_pct=row.return_7d_pct,
+                rsi=row.rsi,
+                atr_pct=row.atr_pct,
+                volume_zscore=row.volume_zscore,
+                return_24h_zscore=row.return_24h_zscore,
+                anomalies=list(row.anomalies),
+                sparkline=list(row.sparkline),
+            )
+            for row in result.rows
+        ],
     )
 
 

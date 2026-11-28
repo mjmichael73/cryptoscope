@@ -26,6 +26,10 @@ import (
 func main() {
 	cfg := config.Load()
 	logger := logging.New("stream-processor", cfg.LogLevel)
+	if err := cfg.Validate(); err != nil {
+		logger.Error("invalid configuration", "error", err)
+		os.Exit(1)
+	}
 	kafkaConfig, err := kafka.LoadClientConfig()
 	if err != nil {
 		logger.Error("invalid Kafka configuration", "error", err)

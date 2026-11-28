@@ -17,6 +17,12 @@ x-volumes:
     - ./services:/app/services
     - ./go.work:/app/go.work
     - ./go.work.sum:/app/go.work.sum
+    # Read by the stream-processor config contract test, which checks that the
+    # deployment files set the env var names the service actually reads.
+    - ./docker-compose.yml:/app/docker-compose.yml:ro
+    - ./docker-compose.prod.yml:/app/docker-compose.prod.yml:ro
+    - ./.env.example:/app/.env.example:ro
+    - ./deploy/k8s/base/stream-processor.yaml:/app/deploy/k8s/base/stream-processor.yaml:ro
 
 services:
   # ── Go services ───────────────────────────────────────────────────────
@@ -83,6 +89,45 @@ services:
       args:
         SERVICE: query-service
     image: cryptoscope-test-query
+    volumes:
+      - ./services/query-service:/app
+      - ./libs/python:/libs/python
+    working_dir: /app
+
+  # ClickHouse for the query-service integration tests only; it uses its own
+  # database so it never shares state with a running dev stack.
+  clickhouse-test:
+    image: clickhouse/clickhouse-server:24.3-alpine
+    environment:
+      CLICKHOUSE_USER: cryptoscope
+      CLICKHOUSE_PASSWORD: cryptoscope
+      CLICKHOUSE_DB: cryptoscope_screener_test
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8123/ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Opt-in: `docker compose run` starts `clickhouse-test` first because of the
+  # service_healthy dependency, then runs only the integration-marked tests.
+  # `-o addopts=` clears the default "not integration" deselect.
+  test-query-integration:
+    build:
+      context: .
+      dockerfile: Dockerfile.test.python
+      args:
+        SERVICE: query-service
+    image: cryptoscope-test-query
+    environment:
+      CLICKHOUSE_HOST: clickhouse-test
+      CLICKHOUSE_HTTP_PORT: "8123"
+      CLICKHOUSE_DB: cryptoscope_screener_test
+      CLICKHOUSE_USER: cryptoscope
+      CLICKHOUSE_PASSWORD: cryptoscope
+    entrypoint: ["python", "-m", "pytest", "-v", "-o", "addopts=", "-m", "integration"]
+    depends_on:
+      clickhouse-test:
+        condition: service_healthy
     volumes:
       - ./services/query-service:/app
       - ./libs/python:/libs/python

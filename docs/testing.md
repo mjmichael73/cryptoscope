@@ -13,6 +13,16 @@ make test-frontend        # Vitest suite
 
 Focused targets include `make test-ingest`, `make test-processor`, `make test-gateway`, `make test-command`, `make test-query`, `make test-alert`, `make test-libs-go`, and `make test-libs-python`.
 
+## Integration tests
+
+Tests that need a live datastore carry the `integration` marker and are deselected from the default run (`addopts` in the service's `pyproject.toml`). They also skip themselves when nothing is listening, so a stray run reports skips rather than failures.
+
+```sh
+make test-query-integration   # query-service tests against a real ClickHouse
+```
+
+The target runs through the `test-query-integration` service in `docker-compose.tests.yml`, which starts the `clickhouse-test` container, waits for its health check, and runs only the marked tests against the `cryptoscope_screener_test` database. That database is separate from the dev stack's, and the suite creates its own `candles` table, so it can run alongside a local stack. Run these when a change touches ClickHouse SQL, such as the screener scan.
+
 ## Lint and type checks
 
 ```sh

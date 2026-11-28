@@ -25,6 +25,37 @@ class IndicatorBatchOut(BaseModel):
     series: dict[str, list[IndicatorPointOut]]
 
 
+class ScreenerRowOut(BaseModel):
+    """One symbol's screener metrics.
+
+    ``anomalies`` names the metric that crossed the threshold (``return`` or
+    ``volume``); a metric whose z-score is ``null`` had too little history to
+    judge, so it never produces a badge.
+    """
+
+    symbol: str
+    close: float
+    return_1h_pct: float | None
+    return_24h_pct: float | None
+    return_7d_pct: float | None
+    rsi: float | None
+    atr_pct: float | None
+    volume_zscore: float | None
+    return_24h_zscore: float | None
+    anomalies: list[str]
+    sparkline: list[float]
+
+
+class ScreenerOut(BaseModel):
+    """A screener snapshot; rows are ranked by 24-hour return, strongest first."""
+
+    interval: str
+    sigma: float
+    from_ms: int
+    to_ms: int
+    rows: list[ScreenerRowOut]
+
+
 class SymbolsOut(BaseModel):
     symbols: list[str]
 

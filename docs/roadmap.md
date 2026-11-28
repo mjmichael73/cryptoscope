@@ -2,7 +2,7 @@
 
 Status reviewed on **November 15, 2026** against the checked-in source and deployment configuration. Checkboxes describe repository evidence, not production verification. No test suites or deployments were run for this review.
 
-**Update, November 28, 2026:** the roadmap now carries a **Product feature priorities** section (HP-1 through HP-8), all tracked as high priority. **HP-1, rule backtesting, HP-2, cross-venue spreads, and HP-8, batched indicators, are implemented** — see the annotated entries for the routes, tables, worker, metrics, batching, and spread semantics. HP-3 through HP-7 remain proposals: none of the routes, tables, indicators, or UI described for them exist. The November 15 findings below are unchanged and remain the correctness and production-operations record.
+**Update, November 28, 2026:** the roadmap now carries a **Product feature priorities** section (HP-1 through HP-8), all tracked as high priority. **HP-1, rule backtesting, HP-2, cross-venue spreads, HP-4, the market screener, and HP-8, batched indicators, are implemented** — see the annotated entries for the routes, tables, worker, metrics, batching, screener semantics, and spread design. HP-3 is partially delivered (its trade-API slice; WebSocket streams remain), and HP-5 through HP-7 remain proposals: none of the routes, tables, indicators, or UI described for them exist. The November 15 findings below are unchanged and remain the correctness and production-operations record.
 
 **Update, November 27, 2026:** alert-service rolling close history is now persisted. Every `candle_updated` event upserts its close into the `price_history` table (migration `0006_price_history`), writes prune each series to `PRICE_HISTORY_MAXLEN`, and startup hydrates the comparator windows from PostgreSQL instead of starting warm. Closes are keyed by tenant as well as symbol and interval, and an administrator with the Keycloak `admin` realm role can queue a backfill from the new Admin page: `POST /v1/admin/price-history/backfill` returns `202` with a persisted job, an alert-service worker fetches a bounded candle range from query-service and records progress in `backfill_jobs`, and the page polls the job list until it succeeds or fails.
 
@@ -24,24 +24,24 @@ The repository contains application paths for polling Binance/Coinbase, producin
 
 Kubernetes and Swarm deployment definitions exist, but their presence does not establish a complete or secure production deployment. Kubernetes base manifests expect external infrastructure/secrets, the staging overlay now runs with gateway authentication enabled, and the Swarm file wires external services and secrets. Resolve the findings below before exposing a multi-tenant deployment.
 
-Rule backtesting (HP-1) is implemented: a rule's parameters are snapshotted, replayed over stored candles by a background worker, and returned as close-based metrics, with a Test action and a trigger-marked candle chart on the Alert Rules page. Batched indicators (HP-8) are implemented: query-service computes a list of series from one candle read, the gateway exposes the batch, and the Market Data page fetches every indicator in one request. The remaining high-priority features are not implemented: the platform cannot compare venues, report usable Binance volume, screen the market, stream more than one series per connection, combine conditions, or route notifications per rule.
+Rule backtesting (HP-1) is implemented: a rule's parameters are snapshotted, replayed over stored candles by a background worker, and returned as close-based metrics, with a Test action and a trigger-marked candle chart on the Alert Rules page. Batched indicators (HP-8) are implemented: query-service computes a list of series from one candle read, the gateway exposes the batch, and the Market Data page fetches every indicator in one request. The market screener (HP-4) is implemented: one tenant-scoped request returns every tracked symbol with trailing 1h/24h/7d returns, RSI, ATR-normalized volatility, and volume and return z-scores against each symbol's own recent distribution, ranked deterministically and flagged at a configurable sigma threshold. The remaining high-priority gaps are narrower: trade streams are still polled rather than subscribed, the platform cannot stream more than one series per connection, combine conditions, or route notifications per rule.
 
 ## Product feature priorities (high priority, proposed November 28, 2026)
 
-HP-1, HP-2, and HP-8 are implemented. HP-3 through HP-7 are **proposed** features: no route, schema, migration, indicator, or UI described for them exists in the repository. All eight are recorded as high priority; the numbering is the recommended build order rather than a strict ranking. Each item names the existing code it reuses so the work stays inside the current architecture (gateway edge, tenant-scoped services, ClickHouse candles, PostgreSQL rule state).
+HP-1, HP-2, HP-4, and HP-8 are implemented, and HP-3's trade-API slice is delivered. HP-5 through HP-7 are **proposed** features: no route, schema, migration, indicator, or UI described for them exists in the repository. All eight are recorded as high priority; the numbering is the recommended build order rather than a strict ranking. Each item names the existing code it reuses so the work stays inside the current architecture (gateway edge, tenant-scoped services, ClickHouse candles, PostgreSQL rule state).
 
 | # | Feature | Effort | Reuses |
 | --- | --- | --- | --- |
 | HP-1 | Strategy Lab: backtest an alert rule against stored history (**implemented November 28, 2026**) | Medium | alert-service evaluator, `backfill_jobs` worker pattern, ClickHouse candles |
 | HP-2 | Cross-venue spread monitor (`BTCUSD` vs `BTCUSDT`) (**implemented November 28, 2026**) | Medium | `price_history`, alert evaluator, the separated USD/USDT series from November 27 |
 | HP-3 | Trade-stream ingestion: real volume and order flow (CVD) (**trade-API slice implemented November 28, 2026**) | Large | ingest-service sources/scheduler, stream-processor aggregator, ClickHouse candle schema |
-| HP-4 | Market screener with relative strength and anomaly badges | Medium | query-service ClickHouse reads, Market Data page |
+| HP-4 | Market screener with relative strength and anomaly badges (**implemented November 28, 2026**) | Medium | query-service ClickHouse reads, Market Data page |
 | HP-5 | Multi-series live tape and live watchlist grid | Medium | gateway `StreamHub`, stream tokens, `useCandleStream` |
 | HP-6 | Composite (multi-condition, multi-symbol) alert rules | Medium | `evaluation.py` comparators, command-service rule schema |
 | HP-7 | Per-rule notification routing, quiet hours, daily digest | Small | `notify.py` channels, alert-service trigger path |
 | HP-8 | Market Data page: batched indicator request and overlay chart (**implemented November 28, 2026**) | Small | query-service indicator surface, `MarketData.tsx` |
 
-HP-1, HP-2, and HP-8 are done, and HP-3's trade-API slice now supplies real volume, a taker split, CVD, and taker-buy share; WebSocket streams, durable cursors, and large-print markers remain. HP-4 is the natural next step.
+HP-1, HP-2, HP-4, and HP-8 are done, and HP-3's trade-API slice now supplies real volume, a taker split, CVD, and taker-buy share; WebSocket streams, durable cursors, and large-print markers remain. HP-5, the multi-series live tape, is the natural next step.
 
 ### HP-1 — Strategy Lab: backtest an alert rule against stored history (implemented November 28, 2026)
 
@@ -103,6 +103,8 @@ HP-1, HP-2, and HP-8 are done, and HP-3's trade-API slice now supplies real volu
 - Sparklines per row and a "top movers" block on the dashboard.
 
 **Done when:** the page loads from one request, rankings are stable for a fixed time window, and the anomaly threshold is configurable and documented.
+
+**Implemented November 28, 2026:** `GET /v1/screener` returns one row per tracked symbol from a single tenant-scoped ClickHouse scan (`screener_candles` groups the range by symbol in one query), and the gateway proxies it to query-service's HTTP surface with the shared internal token. Each row carries trailing 1h/24h/7d returns measured over time windows rather than bar counts, 14-period Wilder RSI, ATR as a percentage of the close, the latest bar's volume z-score, and the z-score of the newest 24-hour return against the symbol's own preceding returns. Anomalies are reported when either z-score is at or beyond `sigma` (default 2, accepted 0.5–5); the badge never appears for a metric with too little history, which reports `null` instead of guessing from a handful of samples. The read is padded by one bar so a window of exactly `days` still has a base candle for the longest lookback, `interval=1m` over the full 7-day window is rejected against a 5,000-bar cap, and rows are ranked by 24-hour return with the symbol as tiebreaker so a fixed window always ranks the same way. The new Screener page loads that single request, filters by symbol and re-sorts locally (nulls last) without refetching, shows a sparkline per row, and states that anomalies compare each symbol with itself rather than with other symbols. The Dashboard gained a Top Movers block built from the same ranked rows. Tests cover the return and z-score math, the padding and bar cap, null metrics on short history, threshold suppression, ranking stability, tenant scoping, the gateway proxy, and the page's single request, filtering, sorting, and threshold refetch.
 
 ### HP-5 — Multi-series live tape and live watchlist grid
 
@@ -263,7 +265,7 @@ Configuration gaps recorded while writing that page, none verified against a liv
 
 ## Capability follow-ups
 
-The high-priority product features proposed on November 28, 2026 are tracked in **Product feature priorities** above. HP-1 backtesting, HP-2 cross-venue spreads, and HP-8 batched indicators are implemented, and HP-3's trade-API slice delivers real volume and order flow while its WebSocket work remains; HP-4 screener, HP-5 multi-series live tape, HP-6 composite rules, and HP-7 notification routing remain unimplemented and are the current build order ahead of the capability questions below.
+The high-priority product features proposed on November 28, 2026 are tracked in **Product feature priorities** above. HP-1 backtesting, HP-2 cross-venue spreads, HP-4 market screener, and HP-8 batched indicators are implemented, and HP-3's trade-API slice delivers real volume and order flow while its WebSocket work remains; HP-5 multi-series live tape, HP-6 composite rules, and HP-7 notification routing remain unimplemented and are the current build order ahead of the capability questions below.
 
 - [ ] Decide whether to add persistent market-source coverage/quality status.
 - [x] Revisit analytics breadth after data-series semantics are corrected. (November 27, 2026) Added ATR, Stochastic (%K/%D), Williams %R, CCI, OBV, VWAP, and ROC indicators on top of the separated USD/USDT candle series.
@@ -273,7 +275,7 @@ The high-priority product features proposed on November 28, 2026 are tracked in 
 
 | Measure | Target | Current evidence |
 | --- | --- | --- |
-| Product feature priorities | HP-1–HP-8 delivered with tests and docs | HP-1, HP-2, and HP-8 implemented, and HP-3's trade-API slice delivered, on November 28, 2026 with service, gateway, and frontend tests; HP-3's WebSocket work and HP-4–HP-7 remain proposals |
+| Product feature priorities | HP-1–HP-8 delivered with tests and docs | HP-1, HP-2, HP-4, and HP-8 implemented, and HP-3's trade-API slice delivered, on November 28, 2026 with service, gateway, and frontend tests; HP-3's WebSocket work and HP-5–HP-7 remain proposals |
 | Tenant data isolation | No cross-tenant reads or writes | Alert-service routes scope from the gateway-forwarded tenant with cross-tenant route tests; SSE subscriptions are tenant- and series-bound with isolation tests; downstream services require the gateway's shared internal token, backed by loopback-only Compose ports and NetworkPolicies that admit only the gateway (plus alert-service's backfill reads of query-service) |
 | API p95 latency | Establish target after load test | Not measured in this review |
 | Availability objective | Define SLO and error budget | Not established |

@@ -54,8 +54,11 @@ spec:
                   name: cryptoscope-secrets
                   key: CLICKHOUSE_PASSWORD
             - name: TENANT_ID
-              value: "prod-tenant"
-            - name: INTERVALS
+              valueFrom:
+                secretKeyRef:
+                  name: cryptoscope-secrets
+                  key: TENANT_ID
+            - name: PROCESSOR_INTERVALS
               value: "1m,5m,1h,1d"
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: "http://otel-collector:4317"

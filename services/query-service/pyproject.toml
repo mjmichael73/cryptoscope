@@ -38,6 +38,12 @@ target-version = "py311"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# Integration tests need a live ClickHouse; `make test-query-integration` runs
+# them with `-m integration`, which overrides this deselect.
+addopts = "-m 'not integration'"
+markers = [
+    "integration: needs a real ClickHouse, run with make test-query-integration",
+]
 
 [tool.mypy]
 python_version = "3.11"

@@ -16,6 +16,10 @@ class ReadRepository(Protocol):
         self, tenant_id: str, symbol: str, interval: str, from_ms: int, to_ms: int
     ) -> list[Candle]: ...
 
+    async def screener_candles(
+        self, tenant_id: str, interval: str, from_ms: int, to_ms: int
+    ) -> dict[str, list[Candle]]: ...
+
     async def symbols(self, tenant_id: str) -> list[str]: ...
 
     async def search_symbols(

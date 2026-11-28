@@ -7,7 +7,10 @@ the same instance serves both the REST and gRPC surfaces.
 
 from __future__ import annotations
 
-from app.domain import indicators
+import time
+from dataclasses import dataclass
+
+from app.domain import indicators, screening
 from app.domain.errors import ValidationError
 from app.domain.models import Candle, IndicatorPoint, SymbolSummary
 from app.domain.repository import ReadRepository
@@ -18,6 +21,17 @@ _INTERVALS = {"1m", "5m", "1h", "1d"}
 # every supported type, so the cap is a guard against unbounded work per call,
 # not a limit that clients hit in normal use.
 MAX_BATCH_INDICATORS = 20
+
+
+@dataclass(frozen=True)
+class ScreenerResult:
+    """A screener snapshot over one fixed window."""
+
+    interval: str
+    sigma: float
+    from_ms: int
+    to_ms: int
+    rows: list[screening.ScreenerRow]
 
 
 class QueryService:
@@ -81,6 +95,45 @@ class QueryService:
             tenant_id, symbol.upper(), interval, from_ms, to_ms
         )
         return {kind: indicators.compute(kind, candles, period) for kind in kinds}
+
+    async def screener(
+        self,
+        tenant_id: str,
+        interval: str = "1h",
+        days: int = 7,
+        sigma: float = screening.DEFAULT_SIGMA,
+        to_ms: int | None = None,
+    ) -> ScreenerResult:
+        """Rank every tracked symbol from one candle read.
+
+        Returns are measured over trailing windows rather than bar counts, so
+        the same request means the same thing at every interval. ``sigma`` is
+        the anomaly threshold: a symbol is flagged when its 24-hour return or
+        its latest volume sits that many standard deviations away from its own
+        recent distribution.
+        """
+        window_ms = screening.checked_window(interval, days)
+        sigma = screening.checked_sigma(sigma)
+        end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
+        # Pad by one bar so the longest lookback has a base candle: a window of
+        # exactly ``days`` would otherwise make a ``days``-long return null.
+        start_ms = end_ms - window_ms - screening.INTERVAL_MS[interval]
+
+        series = await self._repo.screener_candles(
+            tenant_id, interval, start_ms, end_ms
+        )
+        rows = [
+            screening.row_for(symbol, candles, interval, sigma)
+            for symbol, candles in series.items()
+            if candles
+        ]
+        return ScreenerResult(
+            interval=interval,
+            sigma=sigma,
+            from_ms=start_ms,
+            to_ms=end_ms,
+            rows=screening.rank(rows),
+        )
 
     async def list_symbols(self, tenant_id: str) -> list[str]:
         return await self._repo.symbols(tenant_id)

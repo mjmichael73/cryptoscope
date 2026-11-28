@@ -9,6 +9,7 @@ import type {
   Candle,
   IndicatorPoint,
   IndicatorSeries,
+  ScreenerSnapshot,
   SymbolSummary,
   Watchlist,
 } from '../types';
@@ -123,6 +124,19 @@ export const client = {
       period: String(period),
     });
     return api(`/v1/indicators/batch?${p}`);
+  },
+
+  getScreener(
+    interval = '1h',
+    days = 7,
+    sigma = 2,
+  ): Promise<ScreenerSnapshot> {
+    const p = new URLSearchParams({
+      interval,
+      days: String(days),
+      sigma: String(sigma),
+    });
+    return api(`/v1/screener?${p}`);
   },
 
   createStreamToken(

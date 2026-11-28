@@ -129,7 +129,7 @@ services:
       CLICKHOUSE_USER_FILE: /run/secrets/clickhouse_user
       CLICKHOUSE_PASSWORD_FILE: /run/secrets/clickhouse_password
       TENANT_ID: ${TENANT_ID:?Set TENANT_ID in .env}
-      INTERVALS: ${PROCESSOR_INTERVALS:-1m,5m,1h,1d}
+      PROCESSOR_INTERVALS: ${PROCESSOR_INTERVALS:-1m,5m,1h,1d}
       PROMETHEUS_METRICS_PORT: "9100"
     secrets:
       - kafka_sasl_username

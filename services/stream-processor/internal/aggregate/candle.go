@@ -62,6 +62,13 @@ func (a *Aggregator) Add(tick domain.Tick) []domain.Candle {
 			continue
 		}
 
+		// A tick for a bucket that already closed cannot be folded into the open
+		// candle: its price would rewrite that candle's OHLC and its volume
+		// would be counted in the wrong bar.
+		if bucket < current.OpenTimeMs {
+			continue
+		}
+
 		applyTick(current, tick)
 	}
 	return closed

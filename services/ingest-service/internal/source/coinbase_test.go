@@ -51,6 +51,86 @@ func TestCoinbaseFirstPollSeedsTheCursorWithoutATick(t *testing.T) {
 	}
 }
 
+func TestCoinbaseEmptyFirstPollDoesNotSeedTheCursor(t *testing.T) {
+	polls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		polls++
+		if polls == 1 {
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[
+			{"trade_id":10,"price":"50000.00","size":"0.5","side":"buy","time":"2026-01-15T10:30:00Z"}
+		]`))
+	}))
+	defer server.Close()
+
+	c := NewCoinbase(server.URL)
+	if _, err := c.Fetch(context.Background(), []string{"BTCUSDT"}); err != nil {
+		t.Fatalf("empty poll: %v", err)
+	}
+	// An empty page must not seed cursor 0: the next page is still the seed and
+	// must not be replayed as new volume.
+	result, err := c.Fetch(context.Background(), []string{"BTCUSDT"})
+	if err != nil {
+		t.Fatalf("seed poll: %v", err)
+	}
+	if len(result.Ticks) != 0 {
+		t.Fatalf("an empty first poll must not replay the next page as new trades, got %+v", result.Ticks)
+	}
+}
+
+func TestCoinbaseCursorDoesNotMoveBackwards(t *testing.T) {
+	polls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		polls++
+		switch polls {
+		case 1:
+			_, _ = w.Write([]byte(`[{"trade_id":100,"price":"50000","size":"1","side":"buy","time":"2026-01-15T10:30:00Z"}]`))
+		case 2:
+			_, _ = w.Write([]byte(`[
+				{"trade_id":105,"price":"50000","size":"1","side":"buy","time":"2026-01-15T10:30:05Z"},
+				{"trade_id":104,"price":"50000","size":"1","side":"buy","time":"2026-01-15T10:30:04Z"},
+				{"trade_id":103,"price":"50000","size":"1","side":"buy","time":"2026-01-15T10:30:03Z"},
+				{"trade_id":102,"price":"50000","size":"1","side":"buy","time":"2026-01-15T10:30:02Z"},
+				{"trade_id":101,"price":"50000","size":"1","side":"buy","time":"2026-01-15T10:30:01Z"}
+			]`))
+		case 3:
+			// A lagging page whose newest id is below the cursor must not move
+			// the cursor backwards.
+			_, _ = w.Write([]byte(`[
+				{"trade_id":103,"price":"50000","size":"1","side":"buy","time":"2026-01-15T10:30:03Z"},
+				{"trade_id":102,"price":"50000","size":"1","side":"buy","time":"2026-01-15T10:30:02Z"},
+				{"trade_id":101,"price":"50000","size":"1","side":"buy","time":"2026-01-15T10:30:01Z"},
+				{"trade_id":100,"price":"50000","size":"1","side":"buy","time":"2026-01-15T10:30:00Z"}
+			]`))
+		default:
+			_, _ = w.Write([]byte(`[
+				{"trade_id":106,"price":"50000","size":"1","side":"buy","time":"2026-01-15T10:30:06Z"},
+				{"trade_id":105,"price":"50000","size":"1","side":"buy","time":"2026-01-15T10:30:05Z"}
+			]`))
+		}
+	}))
+	defer server.Close()
+
+	c := NewCoinbase(server.URL)
+	for i := 0; i < 3; i++ {
+		if _, err := c.Fetch(context.Background(), []string{"BTCUSDT"}); err != nil {
+			t.Fatalf("poll %d: %v", i+1, err)
+		}
+	}
+	result, err := c.Fetch(context.Background(), []string{"BTCUSDT"})
+	if err != nil {
+		t.Fatalf("final poll: %v", err)
+	}
+	if len(result.Ticks) != 1 {
+		t.Fatalf("expected one tick, got %+v", result)
+	}
+	if result.Ticks[0].Volume != 1 {
+		t.Fatalf("expected only trade 106 to be new, got volume %v", result.Ticks[0].Volume)
+	}
+}
+
 func TestCoinbaseFoldsNewTradesIntoTakerSplit(t *testing.T) {
 	polls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

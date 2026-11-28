@@ -29,16 +29,26 @@ class FakeReadRepository:
         candles: list[Candle] | None = None,
         symbols: list[str] | None = None,
         summaries: list[SymbolSummary] | None = None,
+        screener_series: dict[str, list[Candle]] | None = None,
     ) -> None:
         self._candles = candles or []
         self._symbols = symbols or []
         self._summaries = summaries or []
+        self._screener_series = screener_series or {}
         self.calls: list[tuple] = []
         self.search_calls: list[tuple] = []
+        self.screener_calls: list[tuple] = []
 
     async def candles(self, tenant_id, symbol, interval, from_ms, to_ms):
         self.calls.append((tenant_id, symbol, interval, from_ms, to_ms))
         return [c for c in self._candles if from_ms <= c.open_time_ms <= to_ms]
+
+    async def screener_candles(self, tenant_id, interval, from_ms, to_ms):
+        self.screener_calls.append((tenant_id, interval, from_ms, to_ms))
+        return {
+            symbol: [c for c in candles if from_ms <= c.open_time_ms <= to_ms]
+            for symbol, candles in self._screener_series.items()
+        }
 
     async def symbols(self, tenant_id):
         return list(self._symbols)

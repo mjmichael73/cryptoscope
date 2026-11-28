@@ -161,7 +161,7 @@ These are not credentials but must be correct before traffic arrives, and severa
 | `DEV_MODE=false` | gateway | Set | Set in base and production overlay |
 | `CORS_ALLOWED_ORIGINS` | gateway | Required from `.env` (HTTPS origins) | **Not set** — the production origin check never runs, and browser writes from a separate origin fail preflight |
 | `QUERY_SERVICE_URL` | alert-service backfill | `http://query-service:8001` | `http://query-service:8001` |
-| `TENANT_ID` | stream-processor | Required from `.env` | `prod-tenant` in base |
+| `TENANT_ID` | stream-processor | Required from `.env`; must be the UUID the gateway forwards in the `tenant_id` claim | Secret key `TENANT_ID` (placeholder is the demo tenant; replace it with the deployment's tenant UUID) |
 | `KAFKA_TOPIC_TICKS`, `KAFKA_TOPIC_EVENTS`, `KAFKA_TOPIC_ALERTS`, `KAFKA_TOPIC_TICKS_DLQ` | producers/consumers | Defaults, overridable | Defaults |
 | `PROMETHEUS_METRICS_PORT` | ingest, processor, gateway | 9100 / 9101 | 9100 / 9101 |
 

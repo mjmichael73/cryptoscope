@@ -122,6 +122,37 @@ func TestAddClosesCandleOnBucketRollover(t *testing.T) {
 	}
 }
 
+func TestAddIgnoresATickFromAnAlreadyClosedBucket(t *testing.T) {
+	agg := New([]string{"1m"})
+	agg.Add(tick("BTCUSDT", 100, 1, 30_000)) // bucket 0
+	closed := agg.Add(tick("BTCUSDT", 110, 1, 65_000))
+	if len(closed) != 1 {
+		t.Fatalf("expected the first bucket to close, got %d", len(closed))
+	}
+
+	// A late tick for bucket 0 arrives after that candle was emitted. Folding
+	// it into the open 60k candle would corrupt that candle's OHLC and volume.
+	agg.Add(tick("BTCUSDT", 1, 100, 40_000))
+
+	candles := agg.Flush()
+	if len(candles) != 1 {
+		t.Fatalf("expected one open candle, got %d", len(candles))
+	}
+	c := candles[0]
+	if c.OpenTimeMs != 60_000 {
+		t.Fatalf("expected the open candle at 60000, got %d", c.OpenTimeMs)
+	}
+	if c.Open != 110 || c.High != 110 || c.Low != 110 || c.Close != 110 {
+		t.Fatalf("late tick corrupted OHLC: %+v", c)
+	}
+	if c.Volume != 1 {
+		t.Fatalf("late tick corrupted volume: %v", c.Volume)
+	}
+	if c.TradeCount != 1 {
+		t.Fatalf("late tick corrupted trade count: %d", c.TradeCount)
+	}
+}
+
 func TestAddClosesOnTickAtBucketBoundary(t *testing.T) {
 	agg := New([]string{"1m"})
 	agg.Add(tick("BTCUSDT", 100, 1, 0))
