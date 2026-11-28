@@ -13,7 +13,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1
 
 COPY libs/python /libs/python
-RUN pip install -q /libs/python
+# Editable install so the runtime bind mount of libs/python overrides the copy
+# baked at build time; otherwise source edits need an image rebuild to be seen.
+RUN pip install -q -e /libs/python
 
 COPY services/$SERVICE/pyproject.toml .
 COPY services/$SERVICE/app ./app
