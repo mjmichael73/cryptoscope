@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { client } from "../api/client";
+import LiveWatchlist, { type LiveSeed } from "../components/LiveWatchlist";
 import Sparkline from "../components/Sparkline";
 import type { AlertRule, AlertTrigger, Candle, ScreenerRow } from "../types";
 
@@ -30,7 +31,7 @@ export default function Dashboard() {
   const [rules, setRules] = useState<AlertRule[]>([]);
   const [triggers, setTriggers] = useState<AlertTrigger[]>([]);
   const [btcCandle, setBtcCandle] = useState<Candle | null>(null);
-  const [movers, setMovers] = useState<ScreenerRow[]>([]);
+  const [screenerRows, setScreenerRows] = useState<ScreenerRow[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -44,7 +45,7 @@ export default function Dashboard() {
       setSymbols(s.symbols);
       setRules(r);
       setTriggers(t);
-      setMovers(screener.rows.slice(0, TOP_MOVERS));
+      setScreenerRows(screener.rows);
 
       if (s.symbols.length > 0) {
         const sym = s.symbols[0];
@@ -62,6 +63,17 @@ export default function Dashboard() {
     load();
   }, [load]);
 
+  // The screener's 1h closes seed each watchlist row, so the grid shows a trend
+  // immediately and the stream only has to extend it.
+  const liveSeed = useMemo(() => {
+    const seed: Record<string, LiveSeed> = {};
+    for (const row of screenerRows) {
+      seed[row.symbol] = { closes: row.sparkline };
+    }
+    return seed;
+  }, [screenerRows]);
+
+  const movers = screenerRows.slice(0, TOP_MOVERS);
   const activeRules = rules.filter((r) => r.status === "active").length;
   const unacked = triggers.filter((t) => !t.acknowledged).length;
   const lastTrigger = triggers.length > 0 ? triggers[0] : null;
@@ -226,25 +238,7 @@ export default function Dashboard() {
         )}
       </div>
 
-      <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
-        <h3 className="text-sm font-medium text-gray-300 mb-3">
-          Tracked Symbols
-        </h3>
-        {symbols.length === 0 ? (
-          <p className="text-sm text-gray-500">No symbols tracked yet.</p>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {symbols.map((s) => (
-              <span
-                key={s}
-                className="px-3 py-1 rounded-full bg-gray-800 text-gray-300 text-xs font-mono"
-              >
-                {s}
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
+      <LiveWatchlist symbols={symbols} seed={liveSeed} interval="1h" />
     </div>
   );
 }

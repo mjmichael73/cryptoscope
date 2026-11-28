@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,24 +15,36 @@ import (
 
 const streamPollInterval = 5 * time.Second
 
-// streamSeries is the tenant-bound market series a stream client subscribed to.
-// It is the only series that client is allowed to receive.
+// streamSeries is one tenant-bound market series. It is the unit the hub polls
+// and fans out, and the smallest scope a client can be authorized for.
 type streamSeries struct {
 	TenantID string
 	Symbol   string
 	Interval string
 }
 
-// streamClient represents one SSE connection.
+// streamClient represents one SSE connection, which may carry several series
+// sharing a tenant and interval.
 type streamClient struct {
 	ch     chan []byte
 	cancel chan struct{}
-	series streamSeries
+	series []streamSeries
+}
+
+// subscribesTo reports whether this connection asked for series. Delivery is
+// checked per series so a client never receives a series it did not request.
+func (c *streamClient) subscribesTo(series streamSeries) bool {
+	for _, subscribed := range c.series {
+		if subscribed == series {
+			return true
+		}
+	}
+	return false
 }
 
 // StreamHub manages SSE connections and periodic candle polling. Each distinct
 // tenant/symbol/interval subscription is polled once per tick and the fetched
-// candles are delivered only to clients subscribed to that series.
+// candles are delivered only to the clients subscribed to that series.
 type StreamHub struct {
 	gateway *Gateway
 	mu      sync.RWMutex
@@ -65,14 +78,20 @@ func (h *StreamHub) addClient(c *streamClient) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.clients[c] = struct{}{}
-	if _, ok := h.cursors[c.series]; !ok {
-		// New subscriptions start from now; the client already loaded history.
-		h.cursors[c.series] = time.Now()
+	for _, series := range c.series {
+		if _, ok := h.cursors[series]; !ok {
+			// New subscriptions start from now; the client already loaded
+			// history for the series it asked for.
+			h.cursors[series] = time.Now()
+		}
+	}
+	subscriber := ""
+	if len(c.series) > 0 {
+		subscriber = c.series[0].TenantID
 	}
 	h.logger.Debug("SSE client connected",
-		"tenant", c.series.TenantID,
-		"symbol", c.series.Symbol,
-		"interval", c.series.Interval,
+		"tenant", subscriber,
+		"series", len(c.series),
 		"total", len(h.clients),
 	)
 }
@@ -81,15 +100,17 @@ func (h *StreamHub) removeClient(c *streamClient) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	delete(h.clients, c)
-	if !h.seriesHasClientsLocked(c.series) {
-		delete(h.cursors, c.series)
+	for _, series := range c.series {
+		if !h.seriesHasClientsLocked(series) {
+			delete(h.cursors, series)
+		}
 	}
 	h.logger.Debug("SSE client disconnected", "total", len(h.clients))
 }
 
 func (h *StreamHub) seriesHasClientsLocked(series streamSeries) bool {
 	for client := range h.clients {
-		if client.series == series {
+		if client.subscribesTo(series) {
 			return true
 		}
 	}
@@ -108,7 +129,7 @@ func (h *StreamHub) broadcast(series streamSeries, eventType string, data any) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	for c := range h.clients {
-		if c.series != series {
+		if !c.subscribesTo(series) {
 			continue
 		}
 		select {
@@ -141,11 +162,13 @@ func (h *StreamHub) fetchAll() {
 	series := make([]streamSeries, 0, len(h.clients))
 	seen := make(map[streamSeries]struct{}, len(h.clients))
 	for c := range h.clients {
-		if _, ok := seen[c.series]; ok {
-			continue
+		for _, subscribed := range c.series {
+			if _, ok := seen[subscribed]; ok {
+				continue
+			}
+			seen[subscribed] = struct{}{}
+			series = append(series, subscribed)
 		}
-		seen[c.series] = struct{}{}
-		series = append(series, c.series)
 	}
 	h.mu.RUnlock()
 
@@ -174,7 +197,11 @@ func (h *StreamHub) fetchSeries(series streamSeries) {
 	ctx, cancel := context.WithTimeout(context.Background(), streamPollInterval)
 	defer cancel()
 
-	candles, err := h.gateway.query.GetCandles(ctx, series.TenantID, series.Symbol, series.Interval, from.UnixMilli(), now.UnixMilli())
+	// Re-read the bar that is still open as well as anything newer: an open
+	// candle is rewritten in place while its interval runs, so a poll that only
+	// asked for bars after the cursor would stay silent until the bar closed.
+	lookback := streamIntervalMs[series.Interval]
+	candles, err := h.gateway.query.GetCandles(ctx, series.TenantID, series.Symbol, series.Interval, from.Add(-lookback).UnixMilli(), now.UnixMilli())
 	if err != nil {
 		h.logger.Warn("SSE candle fetch failed",
 			"tenant", series.TenantID,
@@ -199,6 +226,16 @@ func (h *StreamHub) fetchSeries(series streamSeries) {
 	}
 }
 
+// streamClaimsKey carries the verified token claims from the auth middleware to
+// the stream handler, so a request without an explicit symbol set can be
+// resolved from the token alone.
+type streamClaimsKey struct{}
+
+func streamClaimsFromContext(ctx context.Context) (streamTokenClaims, bool) {
+	claims, ok := ctx.Value(streamClaimsKey{}).(streamTokenClaims)
+	return claims, ok
+}
+
 // streamAuthMiddleware authorizes the stream connection from either a
 // short-lived query-string token or the standard bearer token. Token identity
 // always wins so a caller cannot combine a token with forged headers.
@@ -212,11 +249,15 @@ func (g *Gateway) streamAuthMiddleware(bearerMW func(http.Handler) http.Handler)
 			}
 
 			// Validate the requested series against the token when supplied;
-			// an absent or malformed value is left for the handler to reject.
-			symbol, _ := normalizeStreamSymbol(r.URL.Query().Get("symbol"))
-			interval, _ := normalizeStreamInterval(r.URL.Query().Get("interval"))
+			// an absent or malformed value is left for the handler to reject or
+			// to resolve from the token itself.
+			symbols, _ := requestedStreamSymbols(r)
+			interval := ""
+			if strings.TrimSpace(r.URL.Query().Get("interval")) != "" {
+				interval, _ = normalizeStreamInterval(r.URL.Query().Get("interval"))
+			}
 
-			claims, err := g.streamTokens.Verify(raw, symbol, interval)
+			claims, err := g.streamTokens.Verify(raw, symbols, interval)
 			if err != nil {
 				g.logger.Warn("rejected stream token", "error", err)
 				writeError(w, http.StatusUnauthorized, "invalid or expired stream token")
@@ -225,21 +266,58 @@ func (g *Gateway) streamAuthMiddleware(bearerMW func(http.Handler) http.Handler)
 
 			r.Header.Set("X-Tenant-Id", claims.TenantID)
 			ctx := tenant.NewContext(r.Context(), tenant.Identity{ID: claims.TenantID, Slug: claims.TenantID})
+			ctx = context.WithValue(ctx, streamClaimsKey{}, claims)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }
 
+// requestedStreamSymbols reads the symbol set a client asked for. `symbols` is
+// the multi-series form and takes precedence; `symbol` keeps the single-series
+// contract working. An empty request is reported as (nil, true) so the caller
+// can decide whether to fall back to the token's own set.
+func requestedStreamSymbols(r *http.Request) ([]string, bool) {
+	raw := r.URL.Query().Get("symbols")
+	values := []string{}
+	if trimmed := strings.TrimSpace(raw); trimmed != "" {
+		values = strings.Split(trimmed, ",")
+	} else if single := strings.TrimSpace(r.URL.Query().Get("symbol")); single != "" {
+		values = []string{single}
+	}
+	if len(values) == 0 {
+		return nil, true
+	}
+
+	seen := make(map[string]struct{}, len(values))
+	symbols := make([]string, 0, len(values))
+	for _, value := range values {
+		symbol, ok := normalizeStreamSymbol(value)
+		if !ok {
+			return nil, false
+		}
+		if _, duplicate := seen[symbol]; duplicate {
+			continue
+		}
+		seen[symbol] = struct{}{}
+		symbols = append(symbols, symbol)
+	}
+	if len(symbols) == 0 || len(symbols) > maxStreamSymbols {
+		return nil, false
+	}
+	return symbols, true
+}
+
 // handleSSE handles incoming SSE connection requests.
 func (g *Gateway) handleSSE(w http.ResponseWriter, r *http.Request) {
-	symbol, ok := normalizeStreamSymbol(r.URL.Query().Get("symbol"))
-	if !ok {
-		writeError(w, http.StatusBadRequest, "symbol is required and must be 3-24 uppercase alphanumeric characters")
-		return
-	}
 	interval, ok := normalizeStreamInterval(r.URL.Query().Get("interval"))
 	if !ok {
 		writeError(w, http.StatusBadRequest, "unsupported interval")
+		return
+	}
+
+	requested, ok := requestedStreamSymbols(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "symbols must hold 1-20 comma-separated uppercase symbols")
 		return
 	}
 
@@ -254,10 +332,32 @@ func (g *Gateway) handleSSE(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A token pins both identity and scope: the request may narrow the signed
+	// set (the middleware already proved the subset) but never widen it.
+	symbols := requested
+	if claims, ok := streamClaimsFromContext(r.Context()); ok {
+		tenantID = claims.TenantID
+		if len(symbols) == 0 {
+			symbols = claims.Symbols
+		}
+		if strings.TrimSpace(r.URL.Query().Get("interval")) == "" && claims.Interval != "" {
+			interval = claims.Interval
+		}
+	}
+	if len(symbols) == 0 {
+		writeError(w, http.StatusBadRequest, "symbol is required and must be 3-24 uppercase alphanumeric characters")
+		return
+	}
+
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "streaming not supported")
 		return
+	}
+
+	series := make([]streamSeries, 0, len(symbols))
+	for _, symbol := range symbols {
+		series = append(series, streamSeries{TenantID: tenantID, Symbol: symbol, Interval: interval})
 	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -273,13 +373,20 @@ func (g *Gateway) handleSSE(w http.ResponseWriter, r *http.Request) {
 	client := &streamClient{
 		ch:     make(chan []byte, 64),
 		cancel: make(chan struct{}),
-		series: streamSeries{TenantID: tenantID, Symbol: symbol, Interval: interval},
+		series: series,
 	}
 	g.streamHub.addClient(client)
 	defer g.streamHub.removeClient(client)
 
-	// Send the initial connected event.
-	fmt.Fprintf(w, "event: connected\ndata: {}\n\n")
+	// Send the initial connected event, naming the series that are live.
+	connected, err := json.Marshal(map[string]any{
+		"symbols":  symbols,
+		"interval": interval,
+	})
+	if err != nil {
+		connected = []byte("{}")
+	}
+	fmt.Fprintf(w, "event: connected\ndata: %s\n\n", connected)
 	flusher.Flush()
 
 	ctx := r.Context()

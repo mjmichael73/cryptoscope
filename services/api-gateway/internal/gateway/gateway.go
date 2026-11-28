@@ -347,7 +347,9 @@ func (g *Gateway) exportCandles(w http.ResponseWriter, r *http.Request) {
 }
 
 // createStreamToken exchanges an authenticated request for a short-lived,
-// tenant-bound token that an EventSource connection can carry in its URL.
+// tenant-bound token that an EventSource connection can carry in its URL. The
+// token covers one interval and up to maxStreamSymbols symbols, so a watchlist
+// can stream over a single connection.
 func (g *Gateway) createStreamToken(w http.ResponseWriter, r *http.Request) {
 	tenantID := r.Header.Get("X-Tenant-Id")
 	if tenantID == "" {
@@ -355,9 +357,9 @@ func (g *Gateway) createStreamToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	symbol, ok := normalizeStreamSymbol(r.URL.Query().Get("symbol"))
-	if !ok {
-		writeError(w, http.StatusBadRequest, "symbol is required and must be 3-24 uppercase alphanumeric characters")
+	requested, ok := requestedStreamSymbols(r)
+	if !ok || len(requested) == 0 {
+		writeError(w, http.StatusBadRequest, "symbols is required and must hold 1-20 comma-separated uppercase symbols")
 		return
 	}
 	interval, ok := normalizeStreamInterval(r.URL.Query().Get("interval"))
@@ -366,7 +368,7 @@ func (g *Gateway) createStreamToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, expiresAt, err := g.streamTokens.Issue(tenantID, symbol, interval)
+	token, expiresAt, err := g.streamTokens.Issue(tenantID, requested, interval)
 	if err != nil {
 		g.logger.Error("issue stream token failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "could not issue stream token")
@@ -417,11 +419,13 @@ func (g *Gateway) addInternalAuth(r *http.Request) {
 	r.Header.Set(InternalAuthHeader, g.internalAuth)
 }
 
-var streamIntervals = map[string]struct{}{
-	"1m": {},
-	"5m": {},
-	"1h": {},
-	"1d": {},
+// streamIntervalMs is the width of each supported candle interval. The stream
+// hub uses it to re-read the bar that is still open.
+var streamIntervalMs = map[string]time.Duration{
+	"1m": time.Minute,
+	"5m": 5 * time.Minute,
+	"1h": time.Hour,
+	"1d": 24 * time.Hour,
 }
 
 // normalizeStreamSymbol accepts the exchange-style symbols carried in candle
@@ -444,7 +448,7 @@ func normalizeStreamInterval(raw string) (string, bool) {
 	if interval == "" {
 		interval = "1m"
 	}
-	if _, ok := streamIntervals[interval]; !ok {
+	if _, ok := streamIntervalMs[interval]; !ok {
 		return "", false
 	}
 	return interval, true

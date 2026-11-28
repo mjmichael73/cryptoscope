@@ -14,24 +14,45 @@ import (
 )
 
 // streamTokenVersion is included in the signed payload so the format can be
-// revised without accepting tokens minted for an older contract.
-const streamTokenVersion = 1
+// revised without accepting tokens minted for an older contract. Version 2
+// carries a bounded symbol set; version 1 tokens bound a single symbol and are
+// rejected rather than reinterpreted.
+const streamTokenVersion = 2
+
+// maxStreamSymbols bounds the series one token and one connection may carry.
+// The hub polls every distinct series it has subscribers for, so an unbounded
+// set would let one client multiply backend load.
+const maxStreamSymbols = 20
 
 var (
 	errStreamTokenMalformed = errors.New("stream token is malformed")
 	errStreamTokenSignature = errors.New("stream token signature does not match")
 	errStreamTokenExpired   = errors.New("stream token has expired")
 	errStreamTokenSeries    = errors.New("stream token was issued for a different series")
+	errStreamTokenSymbols   = errors.New("stream token symbol set must hold 1 to 20 symbols")
 )
 
 // streamTokenClaims is the signed, tenant-bound stream request contract. A
-// token authorizes exactly one tenant, symbol, and interval until it expires.
+// token authorizes one tenant, one interval, and a bounded set of symbols until
+// it expires.
 type streamTokenClaims struct {
-	Version   int    `json:"v"`
-	TenantID  string `json:"tenant_id"`
-	Symbol    string `json:"symbol"`
-	Interval  string `json:"interval"`
-	ExpiresAt int64  `json:"exp"`
+	Version   int      `json:"v"`
+	TenantID  string   `json:"tenant_id"`
+	Symbols   []string `json:"symbols"`
+	Interval  string   `json:"interval"`
+	ExpiresAt int64    `json:"exp"`
+}
+
+// allows reports whether symbol is part of the signed set. The comparison is
+// case-insensitive because requests and tokens are both normalized to
+// uppercase before they get here.
+func (c streamTokenClaims) allows(symbol string) bool {
+	for _, signed := range c.Symbols {
+		if strings.EqualFold(signed, symbol) {
+			return true
+		}
+	}
+	return false
 }
 
 // StreamTokenIssuer mints and verifies HMAC-SHA256 stream tokens. Browser
@@ -66,17 +87,23 @@ func (i *StreamTokenIssuer) TTL() time.Duration {
 	return i.ttl
 }
 
-// Issue returns a signed token for the given tenant and series, plus its
-// expiry time.
-func (i *StreamTokenIssuer) Issue(tenantID, symbol, interval string) (string, time.Time, error) {
+// Issue returns a signed token for the given tenant, symbol set, and interval,
+// plus its expiry time. The set is deduplicated and bounded so the token itself
+// cannot describe more series than a connection may carry.
+func (i *StreamTokenIssuer) Issue(tenantID string, symbols []string, interval string) (string, time.Time, error) {
 	if strings.TrimSpace(tenantID) == "" {
 		return "", time.Time{}, errors.New("tenant ID is required to issue a stream token")
 	}
+	bounded, err := boundedSymbols(symbols)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+
 	expiresAt := i.now().Add(i.ttl)
 	payload, err := json.Marshal(streamTokenClaims{
 		Version:   streamTokenVersion,
 		TenantID:  tenantID,
-		Symbol:    symbol,
+		Symbols:   bounded,
 		Interval:  interval,
 		ExpiresAt: expiresAt.Unix(),
 	})
@@ -86,10 +113,12 @@ func (i *StreamTokenIssuer) Issue(tenantID, symbol, interval string) (string, ti
 	return encodeSegment(payload) + "." + encodeSegment(i.sign(payload)), expiresAt, nil
 }
 
-// Verify checks the signature, expiry, and - when a requested series is
-// supplied - that the token was issued for that exact series. The tenant is
-// always taken from the token, never from caller-supplied request state.
-func (i *StreamTokenIssuer) Verify(raw, symbol, interval string) (streamTokenClaims, error) {
+// Verify checks the signature and expiry, and - when requested symbols or an
+// interval are supplied - that the token was issued for them. Every requested
+// symbol must be in the signed set, so a connection cannot widen its own scope.
+// The tenant is always taken from the token, never from caller-supplied request
+// state.
+func (i *StreamTokenIssuer) Verify(raw string, symbols []string, interval string) (streamTokenClaims, error) {
 	var claims streamTokenClaims
 
 	payloadSegment, signatureSegment, ok := strings.Cut(raw, ".")
@@ -113,14 +142,22 @@ func (i *StreamTokenIssuer) Verify(raw, symbol, interval string) (streamTokenCla
 	if claims.Version != streamTokenVersion || claims.TenantID == "" {
 		return claims, errStreamTokenMalformed
 	}
+	if len(claims.Symbols) == 0 || len(claims.Symbols) > maxStreamSymbols {
+		return claims, errStreamTokenMalformed
+	}
 	if !i.now().Before(time.Unix(claims.ExpiresAt, 0)) {
 		return claims, errStreamTokenExpired
 	}
-	if symbol != "" && !strings.EqualFold(symbol, claims.Symbol) {
-		return claims, errStreamTokenSeries
-	}
 	if interval != "" && !strings.EqualFold(interval, claims.Interval) {
 		return claims, errStreamTokenSeries
+	}
+	if len(symbols) > maxStreamSymbols {
+		return claims, errStreamTokenSymbols
+	}
+	for _, symbol := range symbols {
+		if !claims.allows(symbol) {
+			return claims, errStreamTokenSeries
+		}
 	}
 	return claims, nil
 }
@@ -133,4 +170,27 @@ func (i *StreamTokenIssuer) sign(payload []byte) []byte {
 
 func encodeSegment(b []byte) string {
 	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// boundedSymbols normalizes a symbol set into the form the token signs:
+// uppercase, trimmed, deduplicated while keeping order, and within
+// maxStreamSymbols.
+func boundedSymbols(symbols []string) ([]string, error) {
+	seen := make(map[string]struct{}, len(symbols))
+	bounded := make([]string, 0, len(symbols))
+	for _, raw := range symbols {
+		symbol := strings.ToUpper(strings.TrimSpace(raw))
+		if symbol == "" {
+			continue
+		}
+		if _, duplicate := seen[symbol]; duplicate {
+			continue
+		}
+		seen[symbol] = struct{}{}
+		bounded = append(bounded, symbol)
+	}
+	if len(bounded) == 0 || len(bounded) > maxStreamSymbols {
+		return nil, errStreamTokenSymbols
+	}
+	return bounded, nil
 }

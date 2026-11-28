@@ -60,7 +60,7 @@ func TestStreamHubBroadcastDropsForSlowClients(t *testing.T) {
 	series := streamSeries{TenantID: "tenant-a", Symbol: "BTCUSDT", Interval: "1m"}
 
 	// Client with a full buffer.
-	c := &streamClient{ch: make(chan []byte, 1), cancel: make(chan struct{}), series: series}
+	c := &streamClient{ch: make(chan []byte, 1), cancel: make(chan struct{}), series: []streamSeries{series}}
 	hub.addClient(c)
 
 	hub.broadcast(series, "candle", map[string]any{"close": 1.0})
@@ -409,6 +409,285 @@ func TestStreamRouteRejectsExpiredToken(t *testing.T) {
 	assertRejectedStream(t, gw, "/v1/candles/stream?token="+url.QueryEscape(token)+"&symbol=BTCUSDT&interval=1m")
 }
 
+func TestStreamHubRefetchesTheOpenBar(t *testing.T) {
+	fake := &fakeQueryService{}
+	hub := newStreamHub(&Gateway{query: fake, logger: testLogger()})
+	defer hub.Stop()
+
+	series := streamSeries{TenantID: "tenant-a", Symbol: "BTCUSDT", Interval: "1h"}
+	hub.addClient(newTestClient(series))
+	hub.fetchSeries(series)
+
+	calls := fake.recordedCalls()
+	if len(calls) != 1 {
+		t.Fatalf("expected one query, got %+v", calls)
+	}
+	// The open bar may have started up to one interval before the cursor, so
+	// the read must start that far back or the bar is never re-delivered.
+	if calls[0].from > time.Now().Add(-time.Hour).UnixMilli() {
+		t.Fatalf("expected the read to start one interval back, got %d", calls[0].from)
+	}
+	if calls[0].to < time.Now().Add(-time.Minute).UnixMilli() {
+		t.Fatalf("expected the read to end at the poll time, got %d", calls[0].to)
+	}
+}
+
+func TestStreamHubDeliversEachSeriesOfASetSubscription(t *testing.T) {
+	hub := newTestStreamHub()
+	btc := streamSeries{TenantID: "tenant-a", Symbol: "BTCUSDT", Interval: "1m"}
+	eth := streamSeries{TenantID: "tenant-a", Symbol: "ETHUSDT", Interval: "1m"}
+
+	both := newTestClient(btc, eth)
+	onlyETH := newTestClient(eth)
+	hub.addClient(both)
+	hub.addClient(onlyETH)
+
+	hub.broadcast(btc, "candle", map[string]any{"close": 100.0})
+	assertReceivedValue(t, both, 100)
+	select {
+	case msg := <-onlyETH.ch:
+		t.Fatalf("a client that did not request BTCUSDT received it: %s", msg)
+	default:
+	}
+
+	hub.broadcast(eth, "candle", map[string]any{"close": 200.0})
+	assertReceivedValue(t, both, 200)
+	// onlyETH still holds the ETH payload above; drain it.
+	select {
+	case <-onlyETH.ch:
+	case <-time.After(time.Second):
+		t.Fatal("the ETH-only client did not receive its series")
+	}
+
+	hub.Stop()
+}
+
+func TestStreamHubPollsEachSeriesOfASetOnce(t *testing.T) {
+	fake := &fakeQueryService{candles: map[string][]*cryptov1.Candle{"tenant-a": {testCandle(100)}}}
+	hub := newStreamHub(&Gateway{query: fake, logger: testLogger()})
+	defer hub.Stop()
+
+	set := newTestClient(
+		streamSeries{TenantID: "tenant-a", Symbol: "BTCUSDT", Interval: "1m"},
+		streamSeries{TenantID: "tenant-a", Symbol: "ETHUSDT", Interval: "1m"},
+	)
+	hub.addClient(set)
+
+	hub.fetchAll()
+
+	calls := fake.recordedCalls()
+	if len(calls) != 2 {
+		t.Fatalf("expected one query per distinct series, got %d: %+v", len(calls), calls)
+	}
+	seen := map[string]bool{}
+	for _, call := range calls {
+		seen[call.symbol] = true
+	}
+	if !seen["BTCUSDT"] || !seen["ETHUSDT"] {
+		t.Fatalf("expected both set symbols to be polled, got %+v", calls)
+	}
+}
+
+func TestStreamHubRemovesCursorsOnlyWhenTheLastSubscriberLeaves(t *testing.T) {
+	hub := newTestStreamHub()
+	btc := streamSeries{TenantID: "tenant-a", Symbol: "BTCUSDT", Interval: "1m"}
+	eth := streamSeries{TenantID: "tenant-a", Symbol: "ETHUSDT", Interval: "1m"}
+
+	set := newTestClient(btc, eth)
+	single := newTestClient(eth)
+	hub.addClient(set)
+	hub.addClient(single)
+
+	hub.removeClient(single)
+	if _, ok := hub.cursors[eth]; !ok {
+		t.Fatal("expected the ETH cursor to survive while the set client still subscribes")
+	}
+
+	hub.removeClient(set)
+	if len(hub.cursors) != 0 {
+		t.Fatalf("expected every cursor to be released, got %v", hub.cursors)
+	}
+
+	hub.Stop()
+}
+
+func TestStreamTokenRouteAcceptsASymbolSet(t *testing.T) {
+	gw := New(nil, &config.Config{DevMode: true, StreamTokenSecret: "test-stream-token-secret"}, testLogger(), nil, nil)
+	defer gw.streamHub.Stop()
+
+	token := mintStreamTokenSet(t, gw, "tenant-a", []string{"BTCUSDT", "ETHUSDT"}, "1m")
+	rr, cancel, done := connectStream(t, gw, "/v1/candles/stream?token="+url.QueryEscape(token)+"&symbols=BTCUSDT,ETHUSDT&interval=1m")
+	waitForClients(t, gw.streamHub, 1)
+
+	series := registeredSeries(gw.streamHub)
+	if len(series) != 2 {
+		t.Fatalf("expected one connection to carry two series, got %+v", series)
+	}
+	want := map[streamSeries]bool{
+		{TenantID: "tenant-a", Symbol: "BTCUSDT", Interval: "1m"}: true,
+		{TenantID: "tenant-a", Symbol: "ETHUSDT", Interval: "1m"}: true,
+	}
+	for _, s := range series {
+		if !want[s] {
+			t.Fatalf("unexpected subscription %+v", s)
+		}
+	}
+
+	cancel()
+	<-done
+	if !strings.Contains(rr.Body.String(), "event: connected") {
+		t.Fatal("expected the set stream to connect")
+	}
+	if !strings.Contains(rr.Body.String(), "BTCUSDT") || !strings.Contains(rr.Body.String(), "ETHUSDT") {
+		t.Fatalf("expected the connected event to name both series, got %s", rr.Body.String())
+	}
+}
+
+func TestStreamRouteStreamsEachRequestedSeries(t *testing.T) {
+	fake := &fakeQueryService{candles: map[string][]*cryptov1.Candle{"tenant-a": {testCandle(100)}}}
+	hub := newStreamHub(&Gateway{query: fake, logger: testLogger()})
+	gw := &Gateway{streamHub: hub, logger: hub.logger}
+	defer hub.Stop()
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/candles/stream?symbols=BTCUSDT,ETHUSDT&interval=1m", nil)
+	req.Header.Set("X-Tenant-Id", "tenant-a")
+	rr := httptest.NewRecorder()
+	ctx, cancel := context.WithCancel(req.Context())
+	req = req.WithContext(ctx)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		gw.handleSSE(rr, req)
+	}()
+	waitForClients(t, hub, 1)
+
+	hub.broadcast(streamSeries{TenantID: "tenant-a", Symbol: "BTCUSDT", Interval: "1m"}, "candle", map[string]any{"close": 111.0, "symbol": "BTCUSDT"})
+	hub.broadcast(streamSeries{TenantID: "tenant-a", Symbol: "ETHUSDT", Interval: "1m"}, "candle", map[string]any{"close": 222.0, "symbol": "ETHUSDT"})
+
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	<-done
+
+	body := rr.Body.String()
+	if !strings.Contains(body, "111") || !strings.Contains(body, "222") {
+		t.Fatalf("expected both series on one connection, got: %s", body)
+	}
+}
+
+func TestStreamRouteResolvesSeriesFromTheToken(t *testing.T) {
+	gw := New(nil, &config.Config{DevMode: true, StreamTokenSecret: "test-stream-token-secret"}, testLogger(), nil, nil)
+	defer gw.streamHub.Stop()
+
+	token := mintStreamTokenSet(t, gw, "tenant-a", []string{"BTCUSDT", "ETHUSDT"}, "5m")
+	_, cancel, done := connectStream(t, gw, "/v1/candles/stream?token="+url.QueryEscape(token))
+	waitForClients(t, gw.streamHub, 1)
+
+	series := registeredSeries(gw.streamHub)
+	if len(series) != 2 {
+		t.Fatalf("expected the token's set to be used when no symbols are sent, got %+v", series)
+	}
+	for _, s := range series {
+		if s.Interval != "5m" {
+			t.Fatalf("expected the token's interval to apply, got %+v", s)
+		}
+	}
+
+	cancel()
+	<-done
+}
+
+func TestStreamRouteNarrowsTheSignedSet(t *testing.T) {
+	gw := New(nil, &config.Config{DevMode: true, StreamTokenSecret: "test-stream-token-secret"}, testLogger(), nil, nil)
+	defer gw.streamHub.Stop()
+
+	token := mintStreamTokenSet(t, gw, "tenant-a", []string{"BTCUSDT", "ETHUSDT"}, "1m")
+	_, cancel, done := connectStream(t, gw, "/v1/candles/stream?token="+url.QueryEscape(token)+"&symbols=BTCUSDT&interval=1m")
+	waitForClients(t, gw.streamHub, 1)
+
+	series := registeredSeries(gw.streamHub)
+	if len(series) != 1 || series[0].Symbol != "BTCUSDT" {
+		t.Fatalf("expected only the requested subset to be polled, got %+v", series)
+	}
+
+	cancel()
+	<-done
+}
+
+func TestHandleSSEDedupesRequestedSymbols(t *testing.T) {
+	hub := newTestStreamHub()
+	gw := &Gateway{streamHub: hub, logger: hub.logger}
+	defer hub.Stop()
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/candles/stream?symbols=BTCUSDT,%20BTCUSDT,btcusdt&interval=1m", nil)
+	req.Header.Set("X-Tenant-Id", "tenant-a")
+	rr := httptest.NewRecorder()
+	ctx, cancel := context.WithCancel(req.Context())
+	req = req.WithContext(ctx)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		gw.handleSSE(rr, req)
+	}()
+	waitForClients(t, hub, 1)
+
+	if series := registeredSeries(hub); len(series) != 1 || series[0].Symbol != "BTCUSDT" {
+		t.Fatalf("expected one deduplicated series, got %+v", series)
+	}
+
+	cancel()
+	<-done
+}
+
+func TestHandleSSERejectsOversizedRequestedSet(t *testing.T) {
+	hub := newTestStreamHub()
+	gw := &Gateway{streamHub: hub, logger: hub.logger}
+	defer hub.Stop()
+
+	symbols := make([]string, maxStreamSymbols+1)
+	for i := range symbols {
+		symbols[i] = "SYM" + string(rune('A'+i))
+	}
+	req := httptest.NewRequest(http.MethodGet, "/v1/candles/stream?symbols="+url.QueryEscape(strings.Join(symbols, ","))+"&interval=1m", nil)
+	req.Header.Set("X-Tenant-Id", "tenant-a")
+	rr := httptest.NewRecorder()
+	gw.handleSSE(rr, req)
+
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for %d requested symbols, got %d", len(symbols), rr.Code)
+	}
+	if clients := len(hub.clients); clients != 0 {
+		t.Fatalf("expected no subscription for a rejected set, got %d", clients)
+	}
+}
+
+func TestStreamRouteRejectsSymbolOutsideTheTokenSet(t *testing.T) {
+	gw := New(nil, &config.Config{DevMode: true, StreamTokenSecret: "test-stream-token-secret"}, testLogger(), nil, nil)
+	defer gw.streamHub.Stop()
+
+	token := mintStreamTokenSet(t, gw, "tenant-a", []string{"BTCUSDT"}, "1m")
+	assertRejectedStream(t, gw, "/v1/candles/stream?token="+url.QueryEscape(token)+"&symbols=BTCUSDT,ETHUSDT&interval=1m")
+}
+
+func TestStreamTokenRouteRejectsOversizedSymbolSet(t *testing.T) {
+	gw := New(nil, &config.Config{DevMode: true, StreamTokenSecret: "test-stream-token-secret"}, testLogger(), nil, nil)
+	defer gw.streamHub.Stop()
+
+	symbols := make([]string, maxStreamSymbols+1)
+	for i := range symbols {
+		symbols[i] = "SYM" + string(rune('A'+i))
+	}
+	req := httptest.NewRequest(http.MethodPost, "/v1/candles/stream-token?symbols="+url.QueryEscape(strings.Join(symbols, ","))+"&interval=1m", nil)
+	req.Header.Set("X-Tenant-Id", "tenant-a")
+	rr := httptest.NewRecorder()
+	gw.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for %d symbols, got %d", len(symbols), rr.Code)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -417,6 +696,8 @@ type queryCall struct {
 	tenant   string
 	symbol   string
 	interval string
+	from     int64
+	to       int64
 }
 
 type fakeQueryService struct {
@@ -425,9 +706,9 @@ type fakeQueryService struct {
 	candles map[string][]*cryptov1.Candle
 }
 
-func (f *fakeQueryService) GetCandles(_ context.Context, tenantID, symbol, interval string, _, _ int64) ([]*cryptov1.Candle, error) {
+func (f *fakeQueryService) GetCandles(_ context.Context, tenantID, symbol, interval string, from, to int64) ([]*cryptov1.Candle, error) {
 	f.mu.Lock()
-	f.calls = append(f.calls, queryCall{tenant: tenantID, symbol: symbol, interval: interval})
+	f.calls = append(f.calls, queryCall{tenant: tenantID, symbol: symbol, interval: interval, from: from, to: to})
 	f.mu.Unlock()
 	return f.candles[tenantID], nil
 }
@@ -473,7 +754,7 @@ func newTestStreamHub() *StreamHub {
 	return newStreamHub(&Gateway{logger: logger})
 }
 
-func newTestClient(series streamSeries) *streamClient {
+func newTestClient(series ...streamSeries) *streamClient {
 	return &streamClient{ch: make(chan []byte, 64), cancel: make(chan struct{}), series: series}
 }
 
@@ -526,6 +807,27 @@ func mintStreamToken(t *testing.T, gw *Gateway, tenantID, symbol, interval strin
 		t.Fatalf("decode token response: %v", err)
 	}
 	if body.Token == "" || body.ExpiresIn <= 0 {
+		t.Fatalf("unexpected token response: %+v", body)
+	}
+	return body.Token
+}
+
+func mintStreamTokenSet(t *testing.T, gw *Gateway, tenantID string, symbols []string, interval string) string {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/v1/candles/stream-token?symbols="+url.QueryEscape(strings.Join(symbols, ","))+"&interval="+interval, nil)
+	req.Header.Set("X-Tenant-Id", tenantID)
+	rr := httptest.NewRecorder()
+	gw.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("mint token: expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+	var body struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(rr.Body).Decode(&body); err != nil {
+		t.Fatalf("decode token response: %v", err)
+	}
+	if body.Token == "" {
 		t.Fatalf("unexpected token response: %+v", body)
 	}
 	return body.Token
@@ -589,7 +891,7 @@ func registeredSeries(hub *StreamHub) []streamSeries {
 	defer hub.mu.RUnlock()
 	series := make([]streamSeries, 0, len(hub.clients))
 	for client := range hub.clients {
-		series = append(series, client.series)
+		series = append(series, client.series...)
 	}
 	return series
 }

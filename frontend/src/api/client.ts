@@ -140,10 +140,13 @@ export const client = {
   },
 
   createStreamToken(
-    symbol: string,
+    symbols: string[],
     interval: string,
   ): Promise<{ token: string; expires_in: number }> {
-    const p = new URLSearchParams({ symbol, interval });
+    const p = new URLSearchParams({
+      symbols: symbols.join(','),
+      interval,
+    });
     return api(`/v1/candles/stream-token?${p}`, { method: 'POST' });
   },
 
