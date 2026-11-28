@@ -13,6 +13,7 @@ fill or a stop loss would have done.
 
 from __future__ import annotations
 
+import itertools
 from typing import Any
 
 from app.domain.evaluation import RSI_PERIOD, Close, evaluate
@@ -195,5 +196,5 @@ def _longest_quiet_seconds(
 
     times = [open_time_ms for open_time_ms, _ in closes]
     points = [times[0], *[closes[index][0] for index in trigger_indices], times[-1]]
-    gaps = [later - earlier for earlier, later in zip(points, points[1:])]
+    gaps = [later - earlier for earlier, later in itertools.pairwise(points)]
     return round(max(gaps) / 1000) if gaps else 0
