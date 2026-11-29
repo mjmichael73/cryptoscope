@@ -19,6 +19,7 @@ import (
 	"github.com/mojimich2015/cryptoscope/libs/go/metrics"
 	"github.com/mojimich2015/cryptoscope/libs/go/tracing"
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/config"
+	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/cursor"
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/pipeline"
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/source"
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/telemetry"
@@ -91,22 +92,54 @@ func main() {
 
 	proc := pipeline.New(deduper, producer, logger)
 
-	sources := []source.Source{
-		source.NewBinance(cfg.BinanceBaseURL),
-		source.NewCoinbase(cfg.CoinbaseBaseURL),
-	}
+	// Trade cursors are persisted so a restart resumes from the last counted
+	// trade instead of re-seeding from the provider's newest id and skipping
+	// everything that traded while the process was down.
+	cursors := cursor.NewRedisStore(redisClient, "ingest:cursors", cursor.DefaultTTL)
 
-	scheduler := pipeline.NewScheduler(sources, cfg.Symbols, cfg.PollInterval, proc, recorder, logger)
+	if cfg.WebSocketEnabled {
+		// Streams deliver every trade, so they replace REST polling rather than
+		// running beside it: two sources for one series would double-count
+		// volume in the same second.
+		streams := []pipeline.TradeStream{
+			source.NewBinanceTradeStream(source.StreamConfig{
+				URL:         cfg.BinanceStreamURL,
+				CursorStore: cursors,
+				Logger:      logger,
+			}),
+			source.NewCoinbaseTradeStream(source.StreamConfig{
+				URL:         cfg.CoinbaseStreamURL,
+				CursorStore: cursors,
+				Logger:      logger,
+			}),
+		}
+		runner := pipeline.NewStreamRunner(streams, cfg.Symbols, cfg.StreamFlush, proc, logger)
 
-	logger.Info("ingest service starting",
-		"symbols", cfg.Symbols,
-		"interval", cfg.PollInterval.String(),
-		"topic", cfg.TicksTopic,
-	)
+		logger.Info("ingest service starting with WebSocket trade streams",
+			"symbols", cfg.Symbols,
+			"flush", cfg.StreamFlush.String(),
+			"topic", cfg.TicksTopic,
+		)
+		if err := runner.Run(ctx); err != nil && err != context.Canceled {
+			logger.Error("stream runner stopped with error", "error", err)
+			os.Exit(1)
+		}
+	} else {
+		sources := []source.Source{
+			source.NewBinanceWithCursors(cfg.BinanceBaseURL, cursors),
+			source.NewCoinbaseWithCursors(cfg.CoinbaseBaseURL, cursors),
+		}
+		scheduler := pipeline.NewScheduler(sources, cfg.Symbols, cfg.PollInterval, proc, recorder, logger)
 
-	if err := scheduler.Run(ctx); err != nil && err != context.Canceled {
-		logger.Error("scheduler stopped with error", "error", err)
-		os.Exit(1)
+		logger.Info("ingest service starting with REST polling",
+			"symbols", cfg.Symbols,
+			"interval", cfg.PollInterval.String(),
+			"topic", cfg.TicksTopic,
+		)
+		if err := scheduler.Run(ctx); err != nil && err != context.Canceled {
+			logger.Error("scheduler stopped with error", "error", err)
+			os.Exit(1)
+		}
 	}
 	logger.Info("ingest service stopped cleanly")
 }

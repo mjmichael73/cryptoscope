@@ -220,6 +220,7 @@ func (h *StreamHub) fetchSeries(series streamSeries) {
 			"low":          c.Low,
 			"close":        c.Close,
 			"volume":       c.Volume,
+			"buy_volume":   c.BuyVolume,
 			"symbol":       series.Symbol,
 			"interval":     series.Interval,
 		})

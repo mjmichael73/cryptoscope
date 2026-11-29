@@ -5,6 +5,8 @@ export interface Candle {
   low: number;
   close: number;
   volume: number;
+  /** Taker-buy part of volume; zero for candles written before trade ingestion. */
+  buy_volume?: number;
 }
 
 /** One basis-point spread point for a pair of venues. */

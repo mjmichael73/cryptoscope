@@ -432,6 +432,41 @@ func TestStreamHubRefetchesTheOpenBar(t *testing.T) {
 	}
 }
 
+func TestStreamHubBroadcastsTakerBuyVolume(t *testing.T) {
+	fake := &fakeQueryService{candles: map[string][]*cryptov1.Candle{
+		"tenant-a": {testCandle(100)},
+	}}
+	hub := newStreamHub(&Gateway{query: fake, logger: testLogger()})
+	defer hub.Stop()
+
+	series := streamSeries{TenantID: "tenant-a", Symbol: "BTCUSDT", Interval: "1m"}
+	client := newTestClient(series)
+	hub.addClient(client)
+	hub.fetchSeries(series)
+
+	select {
+	case msg := <-client.ch:
+		var envelope struct {
+			Data struct {
+				Volume    float64 `json:"volume"`
+				BuyVolume float64 `json:"buy_volume"`
+				Symbol    string  `json:"symbol"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(msg, &envelope); err != nil {
+			t.Fatalf("failed to unmarshal SSE message: %v", err)
+		}
+		if envelope.Data.BuyVolume != 0.4 || envelope.Data.Volume != 1 {
+			t.Fatalf("expected the SSE candle to carry volume and taker-buy volume, got %s", msg)
+		}
+		if envelope.Data.Symbol != "BTCUSDT" {
+			t.Fatalf("expected the series symbol, got %s", msg)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("client did not receive the candle")
+	}
+}
+
 func TestStreamHubDeliversEachSeriesOfASetSubscription(t *testing.T) {
 	hub := newTestStreamHub()
 	btc := streamSeries{TenantID: "tenant-a", Symbol: "BTCUSDT", Interval: "1m"}
@@ -732,7 +767,7 @@ func (f *fakeQueryService) recordedCalls() []queryCall {
 }
 
 func testCandle(close float64) *cryptov1.Candle {
-	return &cryptov1.Candle{OpenTime: 1_800_000_000_000, Open: close, High: close, Low: close, Close: close, Volume: 1}
+	return &cryptov1.Candle{OpenTime: 1_800_000_000_000, Open: close, High: close, Low: close, Close: close, Volume: 1, BuyVolume: 0.4}
 }
 
 func testLogger() *slog.Logger {
@@ -765,7 +800,8 @@ func assertReceivedValue(t *testing.T, client *streamClient, closeValue float64)
 		var envelope struct {
 			Event string `json:"event"`
 			Data  struct {
-				Close float64 `json:"close"`
+				Close     float64 `json:"close"`
+				BuyVolume float64 `json:"buy_volume"`
 			} `json:"data"`
 		}
 		if err := json.Unmarshal(msg, &envelope); err != nil {

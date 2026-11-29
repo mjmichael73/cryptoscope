@@ -26,6 +26,14 @@ type Config struct {
 	BinanceBaseURL  string
 	CoinbaseBaseURL string
 
+	// WebSocket trade streams replace REST polling when enabled. The stream
+	// URLs are separate from the REST base URLs because they use a different
+	// scheme and path.
+	WebSocketEnabled  bool
+	BinanceStreamURL  string
+	CoinbaseStreamURL string
+	StreamFlush       time.Duration
+
 	Symbols      []string
 	PollInterval time.Duration
 
@@ -51,6 +59,11 @@ func Load() Config {
 		BinanceBaseURL:  shared.Getenv("BINANCE_BASE_URL", "https://api.binance.com"),
 		CoinbaseBaseURL: shared.Getenv("COINBASE_BASE_URL", "https://api.exchange.coinbase.com"),
 
+		WebSocketEnabled:  strings.EqualFold(strings.TrimSpace(shared.Getenv("INGEST_WEBSOCKET_ENABLED", "false")), "true"),
+		BinanceStreamURL:  shared.Getenv("BINANCE_STREAM_URL", "wss://stream.binance.com:9443/stream"),
+		CoinbaseStreamURL: shared.Getenv("COINBASE_STREAM_URL", "wss://ws-feed.exchange.coinbase.com"),
+		StreamFlush:       streamFlush(shared.GetenvDuration("INGEST_STREAM_FLUSH_SECONDS", 1)),
+
 		Symbols:      shared.GetenvList("INGEST_SYMBOLS", []string{"BTCUSDT", "ETHUSDT"}),
 		PollInterval: shared.GetenvDuration("INGEST_POLL_INTERVAL_SECONDS", 15),
 
@@ -58,6 +71,16 @@ func Load() Config {
 		OTLPNamespace: shared.Getenv("OTEL_SERVICE_NAMESPACE", "cryptoscope"),
 		MetricsAddr:   ":" + shared.Getenv("PROMETHEUS_METRICS_PORT", "9100"),
 	}
+}
+
+// streamFlush keeps the publish cadence at one second or more. The pipeline's
+// dedupe key includes the second, so a shorter cadence would publish ticks the
+// batcher cannot separate.
+func streamFlush(value time.Duration) time.Duration {
+	if value < time.Second {
+		return time.Second
+	}
+	return value
 }
 
 // Validate rejects unsecured Redis settings in production deployments.
@@ -68,6 +91,16 @@ func (c Config) Validate(environment string) error {
 		}
 		if !c.RedisTLS {
 			return fmt.Errorf("REDIS_TLS_ENABLED must be true in production")
+		}
+		if c.WebSocketEnabled {
+			// Providers publish trade streams over TLS; an insecure stream URL
+			// in production would put unauthenticated market data on the wire.
+			if !strings.HasPrefix(strings.ToLower(c.BinanceStreamURL), "wss://") {
+				return fmt.Errorf("BINANCE_STREAM_URL must use wss:// in production")
+			}
+			if !strings.HasPrefix(strings.ToLower(c.CoinbaseStreamURL), "wss://") {
+				return fmt.Errorf("COINBASE_STREAM_URL must use wss:// in production")
+			}
 		}
 	}
 	return nil

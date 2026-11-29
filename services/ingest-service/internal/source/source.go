@@ -49,6 +49,10 @@ type FetchResult struct {
 	Misses []SymbolMiss
 	// TradeGaps records symbols whose trade burst was larger than one page.
 	TradeGaps []SymbolGap
+	// Warnings records non-fatal problems such as a cursor that could not be
+	// persisted. The poll still produced its ticks; the scheduler logs each
+	// warning so a broken cursor store does not go unnoticed.
+	Warnings []string
 }
 
 // MissingSymbols returns the symbols that produced no tick.

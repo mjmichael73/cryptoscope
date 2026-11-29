@@ -61,7 +61,16 @@ class TestExportCSV:
         rows = list(reader)
         # Header + 3 data rows.
         assert len(rows) == 4
-        assert rows[0] == ["open_time_ms", "open_time", "open", "high", "low", "close", "volume"]
+        assert rows[0] == [
+            "open_time_ms",
+            "open_time",
+            "open",
+            "high",
+            "low",
+            "close",
+            "volume",
+            "buy_volume",
+        ]
         # First data row.
         assert rows[1][0] == "1000000"  # open_time_ms
         assert rows[1][2] == "100.0"  # open

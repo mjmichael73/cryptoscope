@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/cursor"
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/domain"
 )
 
@@ -32,15 +33,25 @@ type Coinbase struct {
 	client  *http.Client
 	cursors map[string]int64
 	seeded  map[string]bool
+	store   cursor.Store
 }
 
-// NewCoinbase builds a Coinbase source pointing at the given base URL.
+// NewCoinbase builds a Coinbase source with in-memory cursors only.
 func NewCoinbase(baseURL string) *Coinbase {
+	return NewCoinbaseWithCursors(baseURL, nil)
+}
+
+// NewCoinbaseWithCursors builds a Coinbase source that resumes from the last
+// persisted trade id per product. The store is keyed by Coinbase product id
+// (for example BTC-USD), because trade ids are per product. A nil store keeps
+// the previous in-memory behavior.
+func NewCoinbaseWithCursors(baseURL string, store cursor.Store) *Coinbase {
 	return &Coinbase{
 		baseURL: baseURL,
 		client:  &http.Client{Timeout: 10 * time.Second},
 		cursors: map[string]int64{},
 		seeded:  map[string]bool{},
+		store:   store,
 	}
 }
 
@@ -75,7 +86,7 @@ func (c *Coinbase) Fetch(ctx context.Context, symbols []string) (FetchResult, er
 			result.Misses = append(result.Misses, SymbolMiss{Symbol: symbol, Reason: ReasonUnsupportedSymbol})
 			continue
 		}
-		tick, miss, gaps, ok, err := c.fetchProduct(ctx, product)
+		tick, miss, gaps, ok, err := c.fetchProduct(ctx, product, &result)
 		if err != nil {
 			// A single failed product should not fail the whole batch.
 			result.Misses = append(result.Misses, SymbolMiss{Symbol: symbol, Reason: ReasonRequestFailed})
@@ -98,7 +109,7 @@ func (c *Coinbase) Fetch(ctx context.Context, symbols []string) (FetchResult, er
 // fetchProduct reads the newest trade page and folds trades newer than the
 // cursor into one tick. The first poll only seeds the cursor.
 func (c *Coinbase) fetchProduct(
-	ctx context.Context, product string,
+	ctx context.Context, product string, result *FetchResult,
 ) (domain.Tick, *string, int64, bool, error) {
 	trades, err := c.fetchTrades(ctx, product)
 	if err != nil {
@@ -112,7 +123,13 @@ func (c *Coinbase) fetchProduct(
 		}
 	}
 
-	cursor, seeded := c.cursors[product]
+	current, seeded := c.cursors[product]
+	if !seeded {
+		if value, ok := c.resumeCursor(ctx, product, result); ok {
+			current = value
+			seeded = true
+		}
+	}
 	if !seeded {
 		// An empty page is not evidence of a complete history: stay unseeded
 		// so the next non-empty page seeds the cursor instead of replaying
@@ -124,6 +141,7 @@ func (c *Coinbase) fetchProduct(
 		// process are not counted twice.
 		c.cursors[product] = newest
 		c.seeded[product] = true
+		c.saveCursor(ctx, product, newest, result)
 		return domain.Tick{}, nil, 0, false, nil
 	}
 
@@ -134,7 +152,7 @@ func (c *Coinbase) fetchProduct(
 		lastTime           time.Time
 	)
 	for _, trade := range trades {
-		if trade.TradeID <= cursor {
+		if trade.TradeID <= current {
 			continue
 		}
 		newTrades++
@@ -164,10 +182,10 @@ func (c *Coinbase) fetchProduct(
 	var gap int64
 	if len(trades) == coinbaseTradePageSize && newest > 0 {
 		oldest := trades[len(trades)-1].TradeID
-		if oldest > cursor+1 {
+		if oldest > current+1 {
 			// More trades arrived than one page can show; advance past them and
 			// report the gap instead of silently under-counting.
-			gap = oldest - cursor - 1
+			gap = oldest - current - 1
 		}
 	}
 	// Keep the cursor monotonic. A lagging response whose newest id is below
@@ -175,6 +193,7 @@ func (c *Coinbase) fetchProduct(
 	// trades that were already folded into an earlier tick.
 	if newest > c.cursors[product] {
 		c.cursors[product] = newest
+		c.saveCursor(ctx, product, newest, result)
 	}
 
 	if newTrades == 0 {
@@ -236,6 +255,37 @@ func (c *Coinbase) fetchTrades(ctx context.Context, product string) ([]coinbaseT
 		return nil, err
 	}
 	return trades, nil
+}
+
+// resumeCursor restores a persisted cursor for one product. It reports whether
+// a usable cursor was found; a store failure is a warning and falls back to
+// seeding from the newest trade.
+func (c *Coinbase) resumeCursor(ctx context.Context, product string, result *FetchResult) (int64, bool) {
+	if c.store == nil {
+		return 0, false
+	}
+	value, ok, err := c.store.Load(ctx, c.Name(), product)
+	if err != nil {
+		result.Warnings = append(result.Warnings, err.Error())
+		return 0, false
+	}
+	if !ok {
+		return 0, false
+	}
+	c.cursors[product] = value
+	c.seeded[product] = true
+	return value, true
+}
+
+// saveCursor persists a counted cursor. A failure is recorded as a warning and
+// never fails the poll: the ticks read in this pass are still published.
+func (c *Coinbase) saveCursor(ctx context.Context, product string, value int64, result *FetchResult) {
+	if c.store == nil || value <= 0 {
+		return
+	}
+	if err := c.store.Save(ctx, c.Name(), product, value); err != nil {
+		result.Warnings = append(result.Warnings, err.Error())
+	}
 }
 
 // productSymbol converts a Coinbase product id into the internal symbol for the

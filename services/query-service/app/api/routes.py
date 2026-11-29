@@ -60,6 +60,7 @@ async def get_candles(
             low=c.low,
             close=c.close,
             volume=c.volume,
+            buy_volume=c.buy_volume,
         )
         for c in candles
     ]
@@ -222,6 +223,7 @@ async def export_candles(
                 "low": c.low,
                 "close": c.close,
                 "volume": c.volume,
+                "buy_volume": c.buy_volume,
             }
             for c in candles
         ]
@@ -237,11 +239,27 @@ async def export_candles(
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow([
-        "open_time_ms", "open_time", "open", "high", "low", "close", "volume",
+        "open_time_ms",
+        "open_time",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "buy_volume",
     ])
     for c in candles:
         ts = datetime.fromtimestamp(c.open_time_ms / 1000, tz=UTC).isoformat()
-        writer.writerow([c.open_time_ms, ts, c.open, c.high, c.low, c.close, c.volume])
+        writer.writerow([
+            c.open_time_ms,
+            ts,
+            c.open,
+            c.high,
+            c.low,
+            c.close,
+            c.volume,
+            c.buy_volume,
+        ])
     return Response(
         content=buf.getvalue(),
         media_type="text/csv",

@@ -1,8 +1,11 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,6 +47,27 @@ func (f *fakeMetrics) RecordFetch(sourceName string, requested, fetched int, mis
 		missing:   missing,
 		err:       err,
 	})
+}
+
+func TestSchedulerLogsCursorWarnings(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	src := &fakeSource{
+		name: "test-source",
+		fetchFn: func(ctx context.Context, symbols []string) (source.FetchResult, error) {
+			return source.FetchResult{
+				Ticks:    []domain.Tick{{Symbol: "BTCUSDT", Price: 50000, Source: "test-source", TsMillis: 1000}},
+				Warnings: []string{"save binance cursor for BTCUSDT: redis down"},
+			}, nil
+		},
+	}
+	p := New(&fakeDeduper{seen: map[string]bool{}}, &fakePublisher{}, logger)
+	s := NewScheduler([]source.Source{src}, []string{"BTCUSDT"}, time.Second, p, nil, logger)
+
+	s.pollOnce(context.Background())
+	if !strings.Contains(buf.String(), "redis down") {
+		t.Fatalf("expected the cursor warning to be logged, got %q", buf.String())
+	}
 }
 
 func TestSchedulerPollOnceFetchesAndProcesses(t *testing.T) {

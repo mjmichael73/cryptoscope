@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/cursor"
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/domain"
 )
 
@@ -37,15 +38,25 @@ type Binance struct {
 	client  *http.Client
 	cursors map[string]int64
 	seeded  map[string]bool
+	store   cursor.Store
 }
 
-// NewBinance builds a Binance source pointing at the given base URL.
+// NewBinance builds a Binance source with in-memory cursors only.
 func NewBinance(baseURL string) *Binance {
+	return NewBinanceWithCursors(baseURL, nil)
+}
+
+// NewBinanceWithCursors builds a Binance source that resumes from the last
+// persisted aggregate-trade id per symbol, so a restart continues where the
+// previous process stopped instead of re-seeding from the newest trade. A nil
+// store keeps the previous in-memory behavior.
+func NewBinanceWithCursors(baseURL string, store cursor.Store) *Binance {
 	return &Binance{
 		baseURL: baseURL,
 		client:  &http.Client{Timeout: 10 * time.Second},
 		cursors: map[string]int64{},
 		seeded:  map[string]bool{},
+		store:   store,
 	}
 }
 
@@ -72,40 +83,35 @@ func (b *Binance) Fetch(ctx context.Context, symbols []string) (FetchResult, err
 		}
 		seen[symbol] = struct{}{}
 
-		tick, miss, ok, err := b.fetchSymbol(ctx, symbol)
-		if err != nil {
+		if err := b.fetchSymbol(ctx, symbol, &result); err != nil {
 			return FetchResult{}, err
-		}
-		if miss != nil {
-			result.Misses = append(result.Misses, *miss)
-			continue
-		}
-		if ok {
-			result.Ticks = append(result.Ticks, tick)
 		}
 	}
 	return result, nil
 }
 
-// fetchSymbol returns either a tick, a miss, or neither (no new trades).
-func (b *Binance) fetchSymbol(
-	ctx context.Context, symbol string,
-) (domain.Tick, *SymbolMiss, bool, error) {
+// fetchSymbol reads new trades for one symbol into result: it adds a tick, a
+// miss, or neither (no new trades).
+func (b *Binance) fetchSymbol(ctx context.Context, symbol string, result *FetchResult) error {
 	if !b.seeded[symbol] {
-		// Seed from the newest trade only; older trades already belong to
-		// candles produced before this process started.
-		trades, notListed, err := b.fetchPage(ctx, symbol, 0, 1)
-		if err != nil {
-			return domain.Tick{}, nil, false, err
+		if !b.resumeCursor(ctx, symbol, result) {
+			// A fresh series seeds from the newest trade only; older trades
+			// already belong to candles produced before this cursor existed.
+			trades, notListed, err := b.fetchPage(ctx, symbol, 0, 1)
+			if err != nil {
+				return err
+			}
+			if notListed {
+				result.Misses = append(result.Misses, SymbolMiss{Symbol: symbol, Reason: ReasonNotListed})
+				return nil
+			}
+			if len(trades) > 0 {
+				b.seeded[symbol] = true
+				b.cursors[symbol] = trades[len(trades)-1].ID
+				b.saveCursor(ctx, symbol, b.cursors[symbol], result)
+			}
+			return nil
 		}
-		if notListed {
-			return domain.Tick{}, &SymbolMiss{Symbol: symbol, Reason: ReasonNotListed}, false, nil
-		}
-		if len(trades) > 0 {
-			b.seeded[symbol] = true
-			b.cursors[symbol] = trades[len(trades)-1].ID
-		}
-		return domain.Tick{}, nil, false, nil
 	}
 
 	next := b.cursors[symbol] + 1
@@ -113,10 +119,11 @@ func (b *Binance) fetchSymbol(
 	for page := 0; page < maxTradePages; page++ {
 		trades, notListed, err := b.fetchPage(ctx, symbol, next, binanceTradePageSize)
 		if err != nil {
-			return domain.Tick{}, nil, false, err
+			return err
 		}
 		if notListed {
-			return domain.Tick{}, &SymbolMiss{Symbol: symbol, Reason: ReasonNotListed}, false, nil
+			result.Misses = append(result.Misses, SymbolMiss{Symbol: symbol, Reason: ReasonNotListed})
+			return nil
 		}
 		all = append(all, trades...)
 		if len(trades) < binanceTradePageSize {
@@ -130,14 +137,47 @@ func (b *Binance) fetchSymbol(
 		// Advance past trades that cannot be parsed too, or one bad trade would
 		// block the cursor and retry forever.
 		b.cursors[symbol] = all[len(all)-1].ID
+		b.saveCursor(ctx, symbol, b.cursors[symbol], result)
 	}
 	if !parsed && len(all) > 0 {
-		return domain.Tick{}, &SymbolMiss{Symbol: symbol, Reason: ReasonUnparsablePrice}, false, nil
+		result.Misses = append(result.Misses, SymbolMiss{Symbol: symbol, Reason: ReasonUnparsablePrice})
+		return nil
 	}
-	if !parsed {
-		return domain.Tick{}, nil, false, nil
+	if parsed {
+		result.Ticks = append(result.Ticks, tick)
 	}
-	return tick, nil, true, nil
+	return nil
+}
+
+// resumeCursor restores a persisted cursor for one symbol. It reports whether a
+// usable cursor was found; a store failure is a warning and falls back to
+// seeding from the provider's newest trade.
+func (b *Binance) resumeCursor(ctx context.Context, symbol string, result *FetchResult) bool {
+	if b.store == nil {
+		return false
+	}
+	value, ok, err := b.store.Load(ctx, b.Name(), symbol)
+	if err != nil {
+		result.Warnings = append(result.Warnings, err.Error())
+		return false
+	}
+	if !ok {
+		return false
+	}
+	b.seeded[symbol] = true
+	b.cursors[symbol] = value
+	return true
+}
+
+// saveCursor persists a counted cursor. A failure is recorded as a warning and
+// never fails the poll: the ticks read in this pass are still published.
+func (b *Binance) saveCursor(ctx context.Context, symbol string, value int64, result *FetchResult) {
+	if b.store == nil || value <= 0 {
+		return
+	}
+	if err := b.store.Save(ctx, b.Name(), symbol, value); err != nil {
+		result.Warnings = append(result.Warnings, err.Error())
+	}
 }
 
 // fetchPage reads one aggregate-trade page. fromID of 0 omits the cursor, which

@@ -199,6 +199,12 @@ services:
       COINBASE_BASE_URL: https://api.exchange.coinbase.com
       INGEST_SYMBOLS: BTCUSDT,ETHUSDT,SOLUSDT
       INGEST_POLL_INTERVAL_SECONDS: 15
+      # REST polling is the default; set to "true" to consume the exchange
+      # WebSocket trade streams instead.
+      INGEST_WEBSOCKET_ENABLED: "false"
+      BINANCE_STREAM_URL: wss://stream.binance.com:9443/stream
+      COINBASE_STREAM_URL: wss://ws-feed.exchange.coinbase.com
+      INGEST_STREAM_FLUSH_SECONDS: 1
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       OTEL_SERVICE_NAMESPACE: cryptoscope
       PROMETHEUS_METRICS_PORT: "9100"

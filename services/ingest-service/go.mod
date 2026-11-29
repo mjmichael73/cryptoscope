@@ -3,6 +3,7 @@ module github.com/mojimich2015/cryptoscope/services/ingest-service
 go 1.25
 
 require (
+	github.com/gorilla/websocket v1.5.3
 	github.com/mojimich2015/cryptoscope/libs/go v0.0.0
 	github.com/redis/go-redis/v9 v9.2.1
 )

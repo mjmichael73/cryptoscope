@@ -50,6 +50,7 @@ class QueryServicer(query_pb2_grpc.QueryServiceServicer):
                     low=c.low,
                     close=c.close,
                     volume=c.volume,
+                    buy_volume=c.buy_volume,
                 )
                 for c in candles
             ]

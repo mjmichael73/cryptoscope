@@ -344,7 +344,7 @@ func (g *Gateway) exportCandles(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	writer := csv.NewWriter(w)
-	if err := writer.Write([]string{"open_time_ms", "open_time", "open", "high", "low", "close", "volume"}); err != nil {
+	if err := writer.Write([]string{"open_time_ms", "open_time", "open", "high", "low", "close", "volume", "buy_volume"}); err != nil {
 		g.logger.Warn("write candle export header failed", "error", err)
 		return
 	}
@@ -482,6 +482,7 @@ type candleResponse struct {
 	Low        float64 `json:"low"`
 	Close      float64 `json:"close"`
 	Volume     float64 `json:"volume"`
+	BuyVolume  float64 `json:"buy_volume"`
 }
 
 func candleResponses(candles []*cryptov1.Candle) []candleResponse {
@@ -494,6 +495,7 @@ func candleResponses(candles []*cryptov1.Candle) []candleResponse {
 			Low:        candle.Low,
 			Close:      candle.Close,
 			Volume:     candle.Volume,
+			BuyVolume:  candle.BuyVolume,
 		})
 	}
 	return responses
@@ -509,6 +511,7 @@ type exportCandleResponse struct {
 	Low        float64 `json:"low"`
 	Close      float64 `json:"close"`
 	Volume     float64 `json:"volume"`
+	BuyVolume  float64 `json:"buy_volume"`
 }
 
 func exportCandleResponses(candles []*cryptov1.Candle) []exportCandleResponse {
@@ -522,13 +525,14 @@ func exportCandleResponses(candles []*cryptov1.Candle) []exportCandleResponse {
 			Low:        candle.Low,
 			Close:      candle.Close,
 			Volume:     candle.Volume,
+			BuyVolume:  candle.BuyVolume,
 		})
 	}
 	return responses
 }
 
 // exportCandleRow renders one candle for CSV. Columns match the query-service
-// export: open_time_ms, open_time, open, high, low, close, volume.
+// export: open_time_ms, open_time, open, high, low, close, volume, buy_volume.
 func exportCandleRow(candle *cryptov1.Candle) []string {
 	return []string{
 		strconv.FormatInt(candle.OpenTime, 10),
@@ -538,6 +542,7 @@ func exportCandleRow(candle *cryptov1.Candle) []string {
 		strconv.FormatFloat(candle.Low, 'f', -1, 64),
 		strconv.FormatFloat(candle.Close, 'f', -1, 64),
 		strconv.FormatFloat(candle.Volume, 'f', -1, 64),
+		strconv.FormatFloat(candle.BuyVolume, 'f', -1, 64),
 	}
 }
 

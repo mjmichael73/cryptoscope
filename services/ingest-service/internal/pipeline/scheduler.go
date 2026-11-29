@@ -72,6 +72,7 @@ func (s *Scheduler) pollOnce(ctx context.Context) {
 		s.recordFetch(src.Name(), requested, len(result.Ticks), result.MissingSymbols(), nil)
 		s.logCoverage(src.Name(), requested, result)
 		s.logTradeGaps(src.Name(), result)
+		s.logWarnings(src.Name(), result)
 
 		if _, err := s.pipeline.Process(ctx, result.Ticks); err != nil {
 			s.logger.Error("pipeline process failed",
@@ -111,6 +112,18 @@ func (s *Scheduler) logTradeGaps(sourceName string, result source.FetchResult) {
 			slog.String("source", sourceName),
 			slog.String("symbol", gap.Symbol),
 			slog.Int64("missed_trades", gap.MissedTrades),
+		)
+	}
+}
+
+// logWarnings surfaces non-fatal problems such as a cursor that could not be
+// persisted. The poll still published its ticks, so this is a warning rather
+// than a failure, but a broken cursor store must not be silent.
+func (s *Scheduler) logWarnings(sourceName string, result source.FetchResult) {
+	for _, warning := range result.Warnings {
+		s.logger.Warn("ingest poll warning",
+			slog.String("source", sourceName),
+			slog.String("warning", warning),
 		)
 	}
 }

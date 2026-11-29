@@ -340,7 +340,7 @@ func newExportTestGateway(query QueryService) *Gateway {
 
 func TestExportCandlesCSVDeliversCSVDownload(t *testing.T) {
 	fake := &fakeQueryService{candles: map[string][]*cryptov1.Candle{
-		"tenant-1": {{OpenTime: 1_700_000_000_000, Open: 100, High: 110, Low: 90, Close: 105, Volume: 1.5}},
+		"tenant-1": {{OpenTime: 1_700_000_000_000, Open: 100, High: 110, Low: 90, Close: 105, Volume: 1.5, BuyVolume: 0.75}},
 	}}
 	gw := newExportTestGateway(fake)
 	defer gw.streamHub.Stop()
@@ -367,10 +367,10 @@ func TestExportCandlesCSVDeliversCSVDownload(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("expected header plus one row, got %d rows: %v", len(rows), rows)
 	}
-	if got := strings.Join(rows[0], ","); got != "open_time_ms,open_time,open,high,low,close,volume" {
+	if got := strings.Join(rows[0], ","); got != "open_time_ms,open_time,open,high,low,close,volume,buy_volume" {
 		t.Fatalf("unexpected csv header %q", got)
 	}
-	if got := strings.Join(rows[1], ","); got != "1700000000000,2023-11-14T22:13:20.000Z,100,110,90,105,1.5" {
+	if got := strings.Join(rows[1], ","); got != "1700000000000,2023-11-14T22:13:20.000Z,100,110,90,105,1.5,0.75" {
 		t.Fatalf("unexpected csv row %q", got)
 	}
 
@@ -382,7 +382,7 @@ func TestExportCandlesCSVDeliversCSVDownload(t *testing.T) {
 
 func TestExportCandlesJSONDeliversJSONDownload(t *testing.T) {
 	fake := &fakeQueryService{candles: map[string][]*cryptov1.Candle{
-		"tenant-1": {{OpenTime: 1_700_000_000_000, Open: 42, High: 43, Low: 41, Close: 42.5, Volume: 7}},
+		"tenant-1": {{OpenTime: 1_700_000_000_000, Open: 42, High: 43, Low: 41, Close: 42.5, Volume: 7, BuyVolume: 3}},
 	}}
 	gw := newExportTestGateway(fake)
 	defer gw.streamHub.Stop()
@@ -414,6 +414,9 @@ func TestExportCandlesJSONDeliversJSONDownload(t *testing.T) {
 	}
 	if payload[0]["close"] != 42.5 {
 		t.Fatalf("unexpected close %v", payload[0]["close"])
+	}
+	if payload[0]["buy_volume"] != float64(3) {
+		t.Fatalf("unexpected buy_volume %v", payload[0]["buy_volume"])
 	}
 	openTime, ok := payload[0]["open_time"].(string)
 	if !ok || !strings.Contains(openTime, "T") || !strings.HasSuffix(openTime, "Z") {

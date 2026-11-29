@@ -22,6 +22,9 @@ message Candle {
   double low = 4;
   double close = 5;
   double volume = 6;
+  // Taker-buy part of volume. Zero for candles written before trade-based
+  // ingestion, which then read as all taker sell.
+  double buy_volume = 7;
 }
 
 message GetCandlesRequest {

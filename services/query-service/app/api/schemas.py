@@ -12,6 +12,9 @@ class CandleOut(BaseModel):
     low: float
     close: float
     volume: float
+    # Taker-buy part of volume. Zero for candles written before trade-based
+    # ingestion, which then read as all taker sell.
+    buy_volume: float = 0.0
 
 
 class IndicatorPointOut(BaseModel):
