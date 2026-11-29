@@ -18,6 +18,7 @@ from app.infra.consumer import AlertEngine
 from app.infra.db import build_engine, build_session_factory
 from app.infra.history import PriceHistory
 from app.infra.history_store import load_recent
+from app.infra.notification_worker import NotificationWorker
 from app.infra.notify import (
     EmailChannel,
     NotificationDispatcher,
@@ -25,6 +26,7 @@ from app.infra.notify import (
     TelegramChannel,
     WebhookChannel,
 )
+from app.infra.secrets import SecretBox
 from app.settings import Settings
 
 
@@ -69,8 +71,11 @@ async def lifespan(app: FastAPI) -> Any:
     app.state.price_history = history
 
     alert_engine = AlertEngine(
-        consumer, producer, settings.alerts_topic,
-        app.state.session_factory, logger, dispatcher,
+        consumer,
+        producer,
+        settings.alerts_topic,
+        app.state.session_factory,
+        logger,
         history=history,
     )
     engine_task = asyncio.create_task(alert_engine.run())
@@ -96,6 +101,22 @@ async def lifespan(app: FastAPI) -> Any:
     app.state.backtest_worker = backtest_worker
     backtest_task = asyncio.create_task(backtest_worker.run())
 
+    # All provider calls happen here, never on the candle evaluation path.
+    box = SecretBox(settings.notification_secret_key)
+    if not box.enabled:
+        logger.warning(
+            "NOTIFICATION_SECRET_KEY is not set; tenant channel secrets cannot be stored"
+        )
+    notification_worker = NotificationWorker(
+        session_factory=app.state.session_factory,
+        settings=settings,
+        logger=logger,
+        dispatcher=dispatcher,
+        box=box,
+    )
+    app.state.notification_worker = notification_worker
+    notification_task = asyncio.create_task(notification_worker.run())
+
     logger.info("alert service started", port=settings.http_port)
     try:
         yield
@@ -103,8 +124,9 @@ async def lifespan(app: FastAPI) -> Any:
         engine_task.cancel()
         backfill_task.cancel()
         backtest_task.cancel()
+        notification_task.cancel()
         await asyncio.gather(
-            backfill_task, backtest_task, return_exceptions=True
+            backfill_task, backtest_task, notification_task, return_exceptions=True
         )
         await consumer.stop()
         await producer.stop()

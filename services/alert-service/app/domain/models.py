@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
+from typing import Any
 
 from cryptoscope_shared.comparators import Comparator  # re-exported for service imports
 from cryptoscope_shared.events import DomainEvent  # noqa: F401 — re-exported for test imports
@@ -30,6 +31,8 @@ class AlertRule:
     cooldown_seconds: int = 300
     # Second leg of a cross-venue spread rule; ``None`` for single-series rules.
     symbol_b: str | None = None
+    # Composite AND/OR/NOT tree; ``None`` for a flat single-node rule.
+    expression: dict[str, Any] | None = None
 
 
 @dataclass
@@ -46,6 +49,10 @@ class AlertTrigger:
     interval: str = "1m"
     window_seconds: int | None = None
     symbol_b: str | None = None
+    # Set on triggers produced by a composite rule: the tree snapshot and the
+    # condition whose comparison decided the trigger.
+    expression: dict[str, Any] | None = None
+    matched_symbol: str | None = None
 
 
 @dataclass

@@ -44,6 +44,16 @@ class Settings(BaseServiceSettings):
     telegram_bot_token: str = Field(default="", alias="TELEGRAM_BOT_TOKEN")
     telegram_chat_id: str = Field(default="", alias="TELEGRAM_CHAT_ID")
 
+    # Tenant channel secrets are encrypted with this key before storage. When
+    # empty, creating a channel that needs a secret is rejected; the legacy
+    # environment channels keep working.
+    notification_secret_key: str = Field(
+        default="", alias="NOTIFICATION_SECRET_KEY"
+    )
+    notification_poll_interval_seconds: float = Field(
+        default=1.0, alias="NOTIFICATION_POLL_INTERVAL_SECONDS"
+    )
+
     # Rolling close history per (tenant, symbol, interval) used by crossing,
     # percent change and RSI comparators. 480 closes of 1m candles ≈ 8 hours.
     # Backfill jobs also use it to bound how many candles they request.

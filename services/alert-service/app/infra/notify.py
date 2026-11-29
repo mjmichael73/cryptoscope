@@ -37,6 +37,15 @@ class TriggerPayload:
     window_seconds: int | None = None
 
 
+@dataclass
+class DigestPayload:
+    """An overnight summary of persisted triggers for one tenant."""
+
+    tenant_id: str
+    digest_date: str
+    triggers: list[TriggerPayload]
+
+
 class NotificationChannel(ABC):
     """Base class for notification dispatchers."""
 
@@ -44,6 +53,23 @@ class NotificationChannel(ABC):
     def send(self, trigger: TriggerPayload) -> bool:
         """Send the notification. Returns True on success."""
         ...
+
+    def send_digest(self, digest: DigestPayload) -> bool:
+        """Send a summary. Channels that cannot summarize keep the default."""
+        return False
+
+
+def _digest_lines(digest: DigestPayload) -> list[str]:
+    lines = [
+        f"cryptoscope digest for {digest.digest_date} "
+        f"({len(digest.triggers)} trigger{'s' if len(digest.triggers) != 1 else ''})"
+    ]
+    for trigger in digest.triggers:
+        lines.append(
+            f"- {trigger.symbol} {trigger.comparator} {trigger.threshold} "
+            f"(was {trigger.current_value}) at {trigger.triggered_at}"
+        )
+    return lines
 
 
 class EmailChannel(NotificationChannel):
@@ -93,6 +119,23 @@ class EmailChannel(NotificationChannel):
             logger.exception("email send failed")
             return False
 
+    def send_digest(self, digest: DigestPayload) -> bool:
+        msg = MIMEMultipart()
+        msg["From"] = self.from_addr
+        msg["To"] = ", ".join(self.to_addrs)
+        msg["Subject"] = f"[cryptoscope] Alert digest for {digest.digest_date}"
+        msg.attach(MIMEText("\n".join(_digest_lines(digest)), "plain"))
+        try:
+            with smtplib.SMTP(self.smtp_host, self.smtp_port, timeout=10) as s:
+                s.starttls()
+                if self.username:
+                    s.login(self.username, self.password)
+                s.sendmail(self.from_addr, self.to_addrs, msg.as_string())
+            return True
+        except Exception:
+            logger.exception("email digest send failed")
+            return False
+
 
 class SlackWebhookChannel(NotificationChannel):
     """Sends alerts to a Slack incoming webhook."""
@@ -128,6 +171,13 @@ class SlackWebhookChannel(NotificationChannel):
             ]
         }
         return self._post(payload)
+
+    def send_digest(self, digest: DigestPayload) -> bool:
+        return self._post(
+            {
+                "text": "\n".join(_digest_lines(digest)),
+            }
+        )
 
     def _post(self, payload: dict[str, Any]) -> bool:
         data = json.dumps(payload).encode()
@@ -168,6 +218,35 @@ class WebhookChannel(NotificationChannel):
             logger.exception("webhook send failed")
             return False
 
+    def send_digest(self, digest: DigestPayload) -> bool:
+        payload = {
+            "kind": "digest",
+            "tenant_id": digest.tenant_id,
+            "digest_date": digest.digest_date,
+            "trigger_count": len(digest.triggers),
+            "triggers": [
+                {
+                    "trigger_id": trigger.trigger_id,
+                    "rule_id": trigger.rule_id,
+                    "symbol": trigger.symbol,
+                    "comparator": trigger.comparator,
+                    "current_value": trigger.current_value,
+                    "triggered_at": trigger.triggered_at,
+                }
+                for trigger in digest.triggers
+            ],
+        }
+        data = json.dumps(payload).encode()
+        req = Request(
+            self.url, data=data, headers={"Content-Type": "application/json", **self.headers}
+        )
+        try:
+            with urlopen(req, timeout=10) as resp:
+                return 200 <= resp.status < 300
+        except (URLError, OSError):
+            logger.exception("webhook digest send failed")
+            return False
+
 
 class TelegramChannel(NotificationChannel):
     """Sends alerts to a Telegram chat via a bot."""
@@ -195,6 +274,14 @@ class TelegramChannel(NotificationChannel):
             "parse_mode": "HTML",
         }
         return self._post(payload)
+
+    def send_digest(self, digest: DigestPayload) -> bool:
+        return self._post(
+            {
+                "chat_id": self._chat_id,
+                "text": "\n".join(_digest_lines(digest)),
+            }
+        )
 
     def _post(self, payload: dict[str, Any]) -> bool:
         data = json.dumps(payload).encode()

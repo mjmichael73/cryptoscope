@@ -18,6 +18,7 @@ from app.domain.backtest import (
     MAX_BARS,
     bar_count,
     required_bars,
+    required_bars_for_expression,
     run_backtest,
 )
 from app.infra.backtest_worker import BacktestWorker
@@ -245,6 +246,7 @@ def _run(**overrides: Any) -> SimpleNamespace:
         "from_ms": 0,
         "to_ms": 4 * MINUTE,
         "status": "running",
+        "expression": None,
     }
     defaults.update(overrides)
     return SimpleNamespace(**defaults)
@@ -409,6 +411,8 @@ def _rule(**overrides: Any) -> SimpleNamespace:
         "window_seconds": None,
         "cooldown_seconds": 300,
         "symbol_b": None,
+        "expression": None,
+        "schema_version": 1,
     }
     defaults.update(overrides)
     return SimpleNamespace(**defaults)
@@ -428,6 +432,7 @@ def _run_model(**overrides: Any) -> SimpleNamespace:
         "from_ms": 0,
         "to_ms": MINUTE,
         "status": "pending",
+        "expression": None,
         "bars": 0,
         "trigger_count": 0,
         "result": None,
@@ -793,3 +798,209 @@ async def test_get_backtest_serializes_metrics(
     assert body["result"]["trigger_count"] == 1
     assert body["result"]["triggers"][0]["open_time_ms"] == MINUTE
     assert body["result"]["evaluation"] == "close_based"
+
+
+# ---------------------------------------------------------------------------
+# HP-6: composite backtests
+# ---------------------------------------------------------------------------
+
+AND_TREE = {
+    "type": "and",
+    "children": [
+        {
+            "type": "condition",
+            "symbol": "BTCUSDT",
+            "comparator": "above",
+            "threshold": 105.0,
+            "window_seconds": None,
+        },
+        {
+            "type": "condition",
+            "symbol": "ETHUSDT",
+            "comparator": "below",
+            "threshold": 50.0,
+            "window_seconds": None,
+        },
+    ],
+}
+
+
+def test_composite_backtest_replays_the_tree_over_each_series() -> None:
+    btc = _series([100, 110, 120, 110])
+    eth = _series([60, 60, 40, 40])
+
+    result = run_backtest(
+        comparator="above",
+        threshold=105.0,
+        window_seconds=None,
+        cooldown_seconds=0,
+        closes=btc,
+        interval="1m",
+        expression=AND_TREE,
+        series={"BTCUSDT": btc, "ETHUSDT": eth},
+    )
+
+    # Fires at 120 when ETH has also crossed below 50, then again at 110,
+    # because the cooldown is disabled.
+    assert result["trigger_count"] == 2
+    assert [t["open_time_ms"] // MINUTE for t in result["triggers"]] == [2, 3]
+    assert result["triggers"][0]["matched_symbol"] == "ETHUSDT"
+
+
+def test_composite_backtest_uses_only_closes_up_to_the_bar() -> None:
+    """A later ETH drop must not make an earlier BTC bar trigger."""
+    btc = _series([110, 110])
+    eth = _series([60, 60, 40])
+
+    result = run_backtest(
+        comparator="above",
+        threshold=105.0,
+        window_seconds=None,
+        cooldown_seconds=0,
+        closes=btc,
+        interval="1m",
+        expression=AND_TREE,
+        series={"BTCUSDT": btc, "ETHUSDT": eth},
+    )
+
+    assert result["trigger_count"] == 0
+
+
+def test_composite_backtest_requires_every_referenced_series() -> None:
+    btc = _series([110, 110])
+
+    result = run_backtest(
+        comparator="above",
+        threshold=105.0,
+        window_seconds=None,
+        cooldown_seconds=0,
+        closes=btc,
+        interval="1m",
+        expression=AND_TREE,
+        series={"BTCUSDT": btc},
+    )
+
+    assert result["trigger_count"] == 0
+
+
+def test_expression_warmup_and_history_fit_cover_every_leaf() -> None:
+    tree = {
+        "type": "or",
+        "children": [
+            {
+                "type": "condition",
+                "symbol": "BTCUSDT",
+                "comparator": "pct_change_above",
+                "threshold": 1.0,
+                "window_seconds": 86_400,
+            },
+            {
+                "type": "condition",
+                "symbol": "BTCUSDT",
+                "comparator": "spread_zscore_above",
+                "threshold": 2.0,
+                "symbol_b": "BTCUSD",
+                "window_seconds": None,
+            },
+        ],
+    }
+
+    assert required_bars_for_expression(tree, "1m") == 1442
+
+    result = run_backtest(
+        comparator="pct_change_above",
+        threshold=1.0,
+        window_seconds=86_400,
+        cooldown_seconds=0,
+        closes=_series([100, 101]),
+        interval="1m",
+        expression=tree,
+        series={"BTCUSDT": _series([100, 101]), "BTCUSD": _series([100, 101])},
+    )
+
+    assert result["window_fits_history"] is False
+    assert result["warmup_bars"] == 1442
+
+
+async def test_create_backtest_accepts_a_composite_rule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: dict[str, Any] = {}
+
+    async def fake_create(session_factory: Any, **kwargs: Any) -> SimpleNamespace:
+        calls.update(kwargs)
+        return _run_model(**kwargs)
+
+    monkeypatch.setattr("app.api.routes.create_run", fake_create)
+    expression = {
+        "type": "and",
+        "children": [
+            {"type": "condition", "symbol": "BTCUSDT", "comparator": "above", "threshold": 1.0},
+            {"type": "condition", "symbol": "ETHUSDT", "comparator": "below", "threshold": 2.0},
+        ],
+    }
+
+    resp = await _request(
+        _app([_rule(expression=expression)]),
+        "POST",
+        f"/v1/alert-rules/{RULE_ID}/backtests",
+        json={"days": 1},
+    )
+
+    assert resp.status_code == 202
+    assert calls["expression"] == expression
+
+
+async def test_composite_worker_fetches_every_referenced_series(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, Any]] = []
+
+    async def fake_fetch(*args: Any, **kwargs: Any) -> list[tuple[int, float]]:
+        calls.append(kwargs)
+        return _series([100, 110, 120, 130])
+
+    async def fake_succeeded(session_factory: Any, **kwargs: Any) -> None:
+        pass
+
+    monkeypatch.setattr("app.infra.backtest_worker.fetch_closes", fake_fetch)
+    monkeypatch.setattr("app.infra.backtest_worker.mark_succeeded", fake_succeeded)
+    expression = {
+        "type": "and",
+        "children": [
+            {"type": "condition", "symbol": "BTCUSDT", "comparator": "above", "threshold": 1.0},
+            {"type": "condition", "symbol": "ETHUSDT", "comparator": "below", "threshold": 2.0},
+        ],
+    }
+
+    await _worker()._execute(_run(expression=expression), client=None)  # type: ignore[arg-type]
+
+    assert [call["symbol"] for call in calls] == ["BTCUSDT", "ETHUSDT"]
+
+
+async def test_composite_worker_marks_a_run_failed_when_a_series_fetch_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_fetch(*args: Any, **kwargs: Any) -> list[tuple[int, float]]:
+        if kwargs["symbol"] == "ETHUSDT":
+            raise RuntimeError("query-service unavailable")
+        return _series([100, 110])
+
+    recorded: dict[str, Any] = {}
+
+    async def fake_failed(session_factory: Any, **kwargs: Any) -> None:
+        recorded.update(kwargs)
+
+    monkeypatch.setattr("app.infra.backtest_worker.fetch_closes", fake_fetch)
+    monkeypatch.setattr("app.infra.backtest_worker.mark_failed", fake_failed)
+    expression = {
+        "type": "and",
+        "children": [
+            {"type": "condition", "symbol": "BTCUSDT", "comparator": "above", "threshold": 1.0},
+            {"type": "condition", "symbol": "ETHUSDT", "comparator": "below", "threshold": 2.0},
+        ],
+    }
+
+    await _worker()._execute(_run(expression=expression), client=None)  # type: ignore[arg-type]
+
+    assert "query-service unavailable" in recorded["error"]

@@ -21,13 +21,16 @@ class CreateWatchlist:
 class CreateAlertRule:
     tenant_id: str
     idempotency_key: str
-    symbol: str
-    comparator: str
-    threshold: float
+    symbol: str | None = None
+    comparator: str | None = None
+    threshold: float | None = None
     interval: str = "1m"
     window_seconds: int | None = None
     cooldown_seconds: int = 300
     symbol_b: str | None = None
+    # Composite rule tree; when set, the flat fields are derived from its first
+    # condition and the caller must not supply them.
+    expression: dict[str, object] | None = None
 
 
 @dataclass(frozen=True)

@@ -41,6 +41,7 @@ async def create_run(
     cooldown_seconds: int,
     from_ms: int,
     to_ms: int,
+    expression: dict[str, Any] | None = None,
 ) -> BacktestRunModel:
     run = BacktestRunModel(
         id=str(uuid.uuid4()),
@@ -52,6 +53,7 @@ async def create_run(
         threshold=threshold,
         window_seconds=window_seconds,
         cooldown_seconds=cooldown_seconds,
+        expression=expression,
         from_ms=from_ms,
         to_ms=to_ms,
         status=STATUS_PENDING,

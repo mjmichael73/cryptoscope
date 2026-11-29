@@ -6,15 +6,17 @@ from typing import Any
 
 from cryptoscope_shared.comparators import Comparator
 from cryptoscope_shared.events import ALERT_RULE_DELETED, CANDLE_UPDATED, DomainEvent
+from cryptoscope_shared.expressions import expression_symbols
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.domain.evaluation import evaluate, evaluate_spread
+from app.domain.evaluation import evaluate, evaluate_expression, evaluate_spread
 from app.domain.models import AlertRule, AlertRuleStatus
 from app.infra.db import AlertRuleModel, AlertTriggerModel
 from app.infra.history import PriceHistory
 from app.infra.history_store import record_close
-from app.infra.notify import NotificationDispatcher, TriggerPayload
+from app.infra.notification_store import enqueue_for_trigger
+from app.infra.notify import NotificationDispatcher
 
 
 class AlertEngine:
@@ -131,18 +133,42 @@ class AlertEngine:
                 )
         closes = self._history.closes(tenant_id, symbol, interval)
 
-        rules = await self._fetch_active_rules(tenant_id, symbol)
+        rules = await self._fetch_active_rules(tenant_id, interval)
         for rule in rules:
             if rule.status != AlertRuleStatus.ACTIVE:
                 continue
             if rule.interval != interval:
                 continue
+
+            if rule.expression is not None:
+                # A composite rule is evaluated when any series it reads gets a
+                # new candle, so a condition on ETH can still fire while BTC is
+                # the series that ticked. Cooldown is per rule, so re-evaluating
+                # on both legs cannot double-notify.
+                symbols = set(expression_symbols(rule.expression))
+                if symbol not in symbols:
+                    continue
+                if await self._cooldown_active(rule):
+                    self._log_cooldown(rule)
+                    continue
+                series = {
+                    name: self._history.closes(tenant_id, name, interval)
+                    for name in symbols
+                }
+                result = evaluate_expression(rule.expression, series)
+                if result.triggered:
+                    await self._fire_trigger(
+                        rule,
+                        result.value,
+                        tenant_id,
+                        matched_symbol=result.symbol,
+                    )
+                continue
+
+            if rule.symbol != symbol:
+                continue
             if await self._cooldown_active(rule):
-                self._logger.debug(
-                    "trigger suppressed by cooldown",
-                    rule_id=rule.id,
-                    symbol=rule.symbol,
-                )
+                self._log_cooldown(rule)
                 continue
             if rule.symbol_b:
                 closes_b = self._history.closes(tenant_id, rule.symbol_b, interval)
@@ -167,12 +193,19 @@ class AlertEngine:
             if triggered:
                 await self._fire_trigger(rule, current_value, tenant_id)
 
-    async def _fetch_active_rules(self, tenant_id: str, symbol: str) -> list[AlertRule]:
+    def _log_cooldown(self, rule: AlertRule) -> None:
+        self._logger.debug(
+            "trigger suppressed by cooldown",
+            rule_id=rule.id,
+            symbol=rule.symbol,
+        )
+
+    async def _fetch_active_rules(self, tenant_id: str, interval: str) -> list[AlertRule]:
         async with self._session_factory() as session:
             result = await session.execute(
                 select(AlertRuleModel).where(
                     AlertRuleModel.tenant_id == tenant_id,
-                    AlertRuleModel.symbol == symbol,
+                    AlertRuleModel.interval == interval,
                     AlertRuleModel.status == "active",
                 )
             )
@@ -191,6 +224,7 @@ class AlertEngine:
                     window_seconds=m.window_seconds,
                     cooldown_seconds=m.cooldown_seconds,
                     symbol_b=m.symbol_b,
+                    expression=m.expression,
                 )
                 for m in models
             ]
@@ -212,7 +246,13 @@ class AlertEngine:
             )
             return result.scalar()
 
-    async def _fire_trigger(self, rule: AlertRule, current_value: float, tenant_id: str) -> None:
+    async def _fire_trigger(
+        self,
+        rule: AlertRule,
+        current_value: float,
+        tenant_id: str,
+        matched_symbol: str | None = None,
+    ) -> None:
         trigger_id = str(uuid.uuid4())
         now = datetime.now(UTC)
 
@@ -227,6 +267,8 @@ class AlertEngine:
             "interval": rule.interval,
             "window_seconds": rule.window_seconds,
             "symbol_b": rule.symbol_b,
+            "expression": rule.expression,
+            "matched_symbol": matched_symbol,
             "triggered_at": now.isoformat(),
         }
 
@@ -242,9 +284,34 @@ class AlertEngine:
                 interval=rule.interval,
                 window_seconds=rule.window_seconds,
                 symbol_b=rule.symbol_b,
+                expression=rule.expression,
+                matched_symbol=matched_symbol,
                 triggered_at=now,
             )
             session.add(trigger)
+            # Queue delivery in the trigger's own transaction. Network calls
+            # belong to the notification worker, so a slow provider cannot
+            # delay or drop this trigger write.
+            payload = {
+                "trigger_id": trigger_id,
+                "tenant_id": tenant_id,
+                "rule_id": rule.id,
+                "symbol": rule.symbol,
+                "comparator": rule.comparator.value,
+                "threshold": rule.threshold,
+                "current_value": current_value,
+                "triggered_at": now.isoformat(),
+                "interval": rule.interval,
+                "window_seconds": rule.window_seconds,
+            }
+            await enqueue_for_trigger(
+                session,
+                tenant_id=tenant_id,
+                rule_id=rule.id,
+                trigger_id=trigger_id,
+                payload=payload,
+                now=now,
+            )
             await session.commit()
 
         await self._producer.publish(self._alerts_topic, rule.symbol, trigger_data)
@@ -256,22 +323,3 @@ class AlertEngine:
             threshold=rule.threshold,
         )
 
-        # Dispatch to notification channels (best-effort)
-        try:
-            payload = TriggerPayload(
-                trigger_id=trigger_id,
-                tenant_id=tenant_id,
-                rule_id=rule.id,
-                symbol=rule.symbol,
-                comparator=rule.comparator.value,
-                threshold=rule.threshold,
-                current_value=current_value,
-                triggered_at=now.isoformat(),
-                interval=rule.interval,
-                window_seconds=rule.window_seconds,
-            )
-            results = self._dispatcher.dispatch(payload)
-            if results:
-                self._logger.info("notifications dispatched", results=results)
-        except Exception:
-            self._logger.exception("notification dispatch failed")

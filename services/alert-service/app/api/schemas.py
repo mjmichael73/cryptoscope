@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -18,6 +19,8 @@ class AlertRuleOut(BaseModel):
     interval: str = "1m"
     window_seconds: int | None = None
     cooldown_seconds: int = 300
+    expression: dict[str, Any] | None = None
+    schema_version: int = 1
 
 
 class AlertTriggerOut(BaseModel):
@@ -33,6 +36,8 @@ class AlertTriggerOut(BaseModel):
     acknowledged: bool
     interval: str = "1m"
     window_seconds: int | None = None
+    expression: dict[str, Any] | None = None
+    matched_symbol: str | None = None
 
 
 class HealthResponse(BaseModel):
@@ -59,6 +64,7 @@ class BacktestTriggerOut(BaseModel):
     open_time_ms: int
     close: float
     value: float
+    matched_symbol: str | None = None
 
 
 class ForwardReturnOut(BaseModel):
@@ -93,6 +99,7 @@ class BacktestRunOut(BaseModel):
     threshold: float
     window_seconds: int | None = None
     cooldown_seconds: int
+    expression: dict[str, Any] | None = None
     from_ms: int
     to_ms: int
     status: str
@@ -119,3 +126,90 @@ class BackfillJobOut(BaseModel):
     created_at: datetime
     started_at: datetime | None = None
     finished_at: datetime | None = None
+
+
+# ---------------------------------------------------------------------------
+# HP-7: notification routing
+# ---------------------------------------------------------------------------
+
+
+class NotificationChannelIn(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    kind: str
+    config: dict[str, Any] = Field(default_factory=dict)
+    secret: str | None = None
+    enabled: bool = True
+
+
+class NotificationChannelUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    config: dict[str, Any] | None = None
+    secret: str | None = None
+    clear_secret: bool = False
+    enabled: bool | None = None
+
+
+class NotificationChannelOut(BaseModel):
+    id: str
+    tenant_id: str
+    name: str
+    kind: str
+    config: dict[str, Any]
+    enabled: bool
+    secret_configured: bool
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class NotificationSettingsIn(BaseModel):
+    quiet_hours_enabled: bool = False
+    quiet_start_minute: int = Field(default=22 * 60, ge=0, le=1439)
+    quiet_end_minute: int = Field(default=7 * 60, ge=0, le=1439)
+    timezone: str = Field(default="UTC", max_length=64)
+    digest_enabled: bool = False
+    digest_hour: int = Field(default=8, ge=0, le=23)
+
+
+class NotificationSettingsOut(NotificationSettingsIn):
+    tenant_id: str
+
+
+class RuleChannelsIn(BaseModel):
+    channel_ids: list[str] = Field(default_factory=list, max_length=20)
+
+
+class RuleChannelsOut(BaseModel):
+    rule_id: str
+    channel_ids: list[str]
+
+
+class DeliveryOut(BaseModel):
+    id: str
+    rule_id: str
+    trigger_id: str
+    channel_id: str | None = None
+    status: str
+    attempts: int
+    last_error: str | None = None
+    created_at: datetime
+    sent_at: datetime | None = None
+
+
+class DeliveryAttemptOut(BaseModel):
+    id: str
+    outbox_id: str
+    attempt: int
+    status: str
+    error: str | None = None
+    attempted_at: datetime
+
+
+class DigestOut(BaseModel):
+    id: str
+    channel_id: str
+    digest_date: str
+    trigger_count: int
+    status: str
+    error: str | None = None
+    created_at: datetime
+    sent_at: datetime | None = None

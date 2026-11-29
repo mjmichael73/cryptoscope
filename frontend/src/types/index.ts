@@ -34,6 +34,21 @@ export type Comparator =
   | "spread_below"
   | "spread_zscore_above";
 
+export type RuleCondition = {
+  type: "condition";
+  symbol: string;
+  symbol_b?: string | null;
+  comparator: Comparator;
+  threshold: number;
+  window_seconds?: number | null;
+};
+
+export type RuleExpression =
+  | RuleCondition
+  | { type: "and"; children: RuleExpression[] }
+  | { type: "or"; children: RuleExpression[] }
+  | { type: "not"; child: RuleExpression };
+
 export interface AlertRule {
   id: string;
   tenant_id: string;
@@ -47,6 +62,8 @@ export interface AlertRule {
   interval: string;
   window_seconds: number | null;
   cooldown_seconds: number;
+  expression?: RuleExpression | null;
+  schema_version?: number;
 }
 
 export interface AlertTrigger {
@@ -62,6 +79,8 @@ export interface AlertTrigger {
   acknowledged: boolean;
   interval: string;
   window_seconds: number | null;
+  expression?: RuleExpression | null;
+  matched_symbol?: string | null;
 }
 
 export interface AlertTemplate {
@@ -184,4 +203,60 @@ export interface SymbolSummary {
   last_open_time_ms: number;
   candle_count: number;
   intervals: string[];
+}
+
+export type NotificationChannelKind = "email" | "slack" | "telegram" | "webhook";
+
+export interface NotificationChannel {
+  id: string;
+  tenant_id: string;
+  name: string;
+  kind: NotificationChannelKind;
+  config: Record<string, unknown>;
+  enabled: boolean;
+  secret_configured: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface NotificationSettings {
+  tenant_id: string;
+  quiet_hours_enabled: boolean;
+  quiet_start_minute: number;
+  quiet_end_minute: number;
+  timezone: string;
+  digest_enabled: boolean;
+  digest_hour: number;
+}
+
+export interface NotificationDelivery {
+  id: string;
+  rule_id: string;
+  trigger_id: string;
+  channel_id: string | null;
+  status: string;
+  attempts: number;
+  last_error: string | null;
+  created_at: string;
+  sent_at: string | null;
+}
+
+export interface DeliveryAttempt {
+  id: string;
+  outbox_id: string;
+  attempt: number;
+  status: string;
+  error: string | null;
+  attempted_at: string;
+}
+
+export interface NotificationDigest {
+  id: string;
+  channel_id: string;
+  digest_date: string;
+  trigger_count: number;
+  status: string;
+  error: string | null;
+  created_at: string;
+  sent_at: string | null;
 }

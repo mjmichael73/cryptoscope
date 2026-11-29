@@ -796,3 +796,51 @@ func TestScreenerProxiesToQueryService(t *testing.T) {
 		t.Fatalf("query service received %q, want %q", got, want)
 	}
 }
+
+func TestNotificationRoutesProxyToAlertService(t *testing.T) {
+	requests := make(chan string, 12)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("X-Tenant-Id")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+
+	gw := New(nil, &config.Config{
+		DevMode:     true,
+		CommandHTTP: "http://localhost:18002",
+		AlertHTTP:   backend.URL,
+	}, newSlog(&strings.Builder{}), nil, nil)
+	defer gw.streamHub.Stop()
+
+	cases := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/v1/notification-channels"},
+		{http.MethodPost, "/v1/notification-channels"},
+		{http.MethodPatch, "/v1/notification-channels/ch-1"},
+		{http.MethodDelete, "/v1/notification-channels/ch-1"},
+		{http.MethodGet, "/v1/notification-settings"},
+		{http.MethodPut, "/v1/notification-settings"},
+		{http.MethodPut, "/v1/alert-rules/rule-1/channels"},
+		{http.MethodGet, "/v1/notification-deliveries?limit=10"},
+		{http.MethodGet, "/v1/notification-attempts"},
+		{http.MethodGet, "/v1/notification-digests"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Header.Set("X-Tenant-Id", "tenant-test")
+			w := httptest.NewRecorder()
+			gw.ServeHTTP(w, req)
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected alert proxy 200, got %d", w.Code)
+			}
+			want := tc.method + " " + tc.path + " tenant-test"
+			if got := <-requests; got != want {
+				t.Fatalf("alert received %q, want %q", got, want)
+			}
+		})
+	}
+}

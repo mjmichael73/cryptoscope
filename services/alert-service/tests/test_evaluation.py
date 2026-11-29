@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from app.domain.evaluation import evaluate, evaluate_spread, rsi, spread_bps
+from app.domain.evaluation import (
+    evaluate,
+    evaluate_expression,
+    evaluate_spread,
+    rsi,
+    spread_bps,
+)
 
 MINUTE_MS = 60_000
 HOUR_MS = 3_600_000
@@ -209,3 +215,174 @@ def test_unknown_comparator_never_triggers() -> None:
 
 def test_rsi_returns_none_for_short_series() -> None:
     assert rsi([100.0, 101.0]) is None
+
+
+# ---------------------------------------------------------------------------
+# Composite expressions
+# ---------------------------------------------------------------------------
+
+
+def condition(
+    symbol: str = "BTCUSDT",
+    comparator: str = "above",
+    threshold: float = 100.0,
+    window_seconds: int | None = None,
+    symbol_b: str | None = None,
+) -> dict:
+    node: dict = {
+        "type": "condition",
+        "symbol": symbol,
+        "comparator": comparator,
+        "threshold": threshold,
+        "window_seconds": window_seconds,
+    }
+    if symbol_b is not None:
+        node["symbol_b"] = symbol_b
+    return node
+
+
+def _tree(**kwargs) -> dict:
+    return {"type": "and", "children": [condition(**kwargs), condition(symbol="ETHUSDT")]}
+
+
+def test_and_requires_every_condition() -> None:
+    tree = _tree()
+    series = {"BTCUSDT": closes(101.0), "ETHUSDT": closes(101.0)}
+
+    result = evaluate_expression(tree, series)
+
+    assert result.triggered is True
+    assert result.ready is True
+    assert result.symbol == "ETHUSDT"
+
+
+def test_and_is_false_when_one_condition_misses() -> None:
+    tree = _tree()
+    series = {"BTCUSDT": closes(101.0), "ETHUSDT": closes(90.0)}
+
+    result = evaluate_expression(tree, series)
+
+    assert result.triggered is False
+    assert result.symbol == "ETHUSDT"
+
+
+def test_or_triggers_on_any_condition() -> None:
+    tree = {
+        "type": "or",
+        "children": [
+            condition(symbol="BTCUSDT", comparator="below", threshold=100.0),
+            condition(symbol="ETHUSDT", comparator="above", threshold=100.0),
+        ],
+    }
+    series = {"BTCUSDT": closes(101.0), "ETHUSDT": closes(101.0)}
+
+    result = evaluate_expression(tree, series)
+
+    assert result.triggered is True
+    assert result.symbol == "ETHUSDT"
+
+
+def test_not_inverts_a_decided_condition() -> None:
+    tree = {"type": "not", "children": [condition(comparator="below", threshold=100.0)]}
+
+    assert evaluate_expression(tree, {"BTCUSDT": closes(101.0)}).triggered is True
+
+
+def test_not_does_not_fire_while_a_condition_is_unknown() -> None:
+    """A crossing needs two closes; NOT of it must stay unknown, not true."""
+    tree = {
+        "type": "not",
+        "children": [condition(comparator="crosses_above", threshold=100.0)],
+    }
+
+    result = evaluate_expression(tree, {"BTCUSDT": closes(101.0)})
+
+    assert result.triggered is False
+    assert result.ready is False
+
+
+def test_missing_series_is_unknown_not_false() -> None:
+    tree = _tree()
+    series = {"BTCUSDT": closes(101.0)}
+
+    result = evaluate_expression(tree, series)
+
+    assert result.triggered is False
+    assert result.ready is False
+
+
+def test_and_with_a_false_child_is_false_even_when_another_is_unknown() -> None:
+    """False dominates unknown for AND, so the tree can be decided early."""
+    tree = {
+        "type": "and",
+        "children": [
+            condition(symbol="BTCUSDT"),
+            condition(symbol="ETHUSDT", comparator="crosses_above"),
+        ],
+    }
+
+    result = evaluate_expression(tree, {"BTCUSDT": closes(50.0)})
+
+    assert result.triggered is False
+    assert result.ready is True
+
+
+def test_or_with_a_true_child_is_true_even_when_another_is_unknown() -> None:
+    tree = {
+        "type": "or",
+        "children": [
+            condition(symbol="BTCUSDT", comparator="crosses_above", threshold=200.0),
+            condition(symbol="ETHUSDT", comparator="above", threshold=100.0),
+        ],
+    }
+
+    result = evaluate_expression(
+        tree, {"BTCUSDT": closes(50.0), "ETHUSDT": closes(101.0)}
+    )
+
+    assert result.triggered is True
+    assert result.symbol == "ETHUSDT"
+
+
+def test_composite_condition_can_be_a_spread() -> None:
+    tree = {
+        "type": "and",
+        "children": [
+            condition(comparator="spread_above", threshold=50.0, symbol_b="BTCUSD"),
+            condition(symbol="ETHUSDT", comparator="above", threshold=100.0),
+        ],
+    }
+    series = {
+        "BTCUSDT": closes(51_510.0),
+        "BTCUSD": closes(51_000.0),
+        "ETHUSDT": closes(101.0),
+    }
+
+    result = evaluate_expression(tree, series)
+
+    assert result.triggered is True
+
+
+def test_composite_spread_waits_for_an_aligned_quote_leg() -> None:
+    tree = {"type": "and", "children": [condition(comparator="spread_above", threshold=1.0, symbol_b="BTCUSD")]}
+    series = {
+        "BTCUSDT": closes(52_000.0),
+        "BTCUSD": closes(51_000.0, start_ms=1_700_000_000_000 - MINUTE_MS),
+    }
+
+    result = evaluate_expression(tree, series)
+
+    assert result.triggered is False
+    assert result.ready is False
+
+
+def test_pct_change_condition_needs_the_window_baseline() -> None:
+    tree = {
+        "type": "and",
+        "children": [condition(comparator="pct_change_below", threshold=5.0, window_seconds=3600)],
+    }
+    # Only one hour of 1m closes would be enough, one close is not.
+    result = evaluate_expression(tree, {"BTCUSDT": closes(90.0)})
+
+    assert result.triggered is False
+    assert result.ready is False

@@ -87,3 +87,32 @@ def test_create_alert_rule_request_rejects_empty_symbol() -> None:
 def test_created_response() -> None:
     resp = CreatedResponse(id="resource-1")
     assert resp.id == "resource-1"
+
+
+def test_create_alert_rule_request_accepts_expression_only() -> None:
+    req = CreateAlertRuleRequest(
+        expression={
+            "type": "and",
+            "children": [
+                {"type": "condition", "symbol": "BTCUSDT", "comparator": "above", "threshold": 1},
+                {"type": "condition", "symbol": "ETHUSDT", "comparator": "below", "threshold": 2},
+            ],
+        }
+    )
+    assert req.expression is not None
+    assert req.symbol is None
+
+
+def test_create_alert_rule_request_requires_flat_fields_or_expression() -> None:
+    with pytest.raises(ValidationError, match="required"):
+        CreateAlertRuleRequest(symbol="BTCUSDT", comparator="above")
+
+
+def test_create_alert_rule_request_rejects_flat_fields_with_expression() -> None:
+    with pytest.raises(ValidationError, match="derives symbol"):
+        CreateAlertRuleRequest(
+            symbol="BTCUSDT",
+            comparator="above",
+            threshold=1.0,
+            expression={"type": "and", "children": []},
+        )

@@ -180,6 +180,8 @@ def _rule(**overrides: Any) -> SimpleNamespace:
         "window_seconds": None,
         "cooldown_seconds": 300,
         "symbol_b": None,
+        "expression": None,
+        "schema_version": 1,
     }
     defaults.update(overrides)
     return SimpleNamespace(**defaults)
@@ -199,6 +201,8 @@ def _trigger(**overrides: Any) -> SimpleNamespace:
         "interval": "1m",
         "window_seconds": None,
         "symbol_b": None,
+        "expression": None,
+        "matched_symbol": None,
     }
     defaults.update(overrides)
     return SimpleNamespace(**defaults)
@@ -676,3 +680,23 @@ async def test_cancel_backfill_job_requires_tenant(app: FastAPI) -> None:
     async with await _client(app) as ac:
         resp = await ac.post(f"/v1/admin/price-history/backfill/{JOB_ID}/cancel")
     assert resp.status_code == 401
+
+
+async def test_alert_rule_response_includes_the_composite_expression(
+    store: Any, client: AsyncClient
+) -> None:
+    expression = {
+        "type": "and",
+        "children": [
+            {"type": "condition", "symbol": "BTCUSDT", "comparator": "above", "threshold": 1.0},
+            {"type": "condition", "symbol": "ETHUSDT", "comparator": "below", "threshold": 2.0},
+        ],
+    }
+    store(rules=[_rule(expression=expression, schema_version=1)])
+
+    resp = await client.get("/v1/alert-rules")
+
+    assert resp.status_code == 200
+    body = resp.json()[0]
+    assert body["expression"] == expression
+    assert body["schema_version"] == 1

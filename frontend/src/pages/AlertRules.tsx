@@ -7,21 +7,16 @@ import type {
   BacktestRun,
   Candle,
   Comparator,
+  NotificationChannel,
+  RuleExpression,
 } from "../types";
-
-const COMPARATORS: { value: Comparator; label: string }[] = [
-  { value: "above", label: "Above" },
-  { value: "below", label: "Below" },
-  { value: "crosses_above", label: "Crosses above" },
-  { value: "crosses_below", label: "Crosses below" },
-  { value: "pct_change_above", label: "Rally ≥ %" },
-  { value: "pct_change_below", label: "Drop ≥ %" },
-  { value: "rsi_above", label: "RSI above" },
-  { value: "rsi_below", label: "RSI below" },
-  { value: "spread_above", label: "Spread ≥ (bps)" },
-  { value: "spread_below", label: "Spread ≤ −(bps)" },
-  { value: "spread_zscore_above", label: "Spread z-score ≥" },
-];
+import RuleExpressionBuilder, {
+  COMPARATORS,
+  firstCondition,
+  newGroup,
+  summarizeExpression,
+  validateExpression,
+} from "../components/RuleExpressionBuilder";
 
 const INTERVALS = ["1m", "5m", "1h"];
 
@@ -80,6 +75,13 @@ export default function AlertRules() {
   const [chartCandles, setChartCandles] = useState<Candle[]>([]);
   const [chartLoading, setChartLoading] = useState(false);
   const [chartError, setChartError] = useState<string | null>(null);
+  const [composite, setComposite] = useState(false);
+  const [expression, setExpression] = useState<RuleExpression>(() => newGroup([]));
+  const [channels, setChannels] = useState<NotificationChannel[]>([]);
+  const [routingRule, setRoutingRule] = useState<AlertRule | null>(null);
+  const [routingSelection, setRoutingSelection] = useState<string[]>([]);
+  const [routingBusy, setRoutingBusy] = useState(false);
+  const [routingError, setRoutingError] = useState<string | null>(null);
 
   const chartStep = backtest
     ? (INTERVAL_MS[backtest.interval] ?? 60_000)
@@ -102,7 +104,46 @@ export default function AlertRules() {
       .catch(() => {
         // templates are optional; the form still works without them
       });
+    client
+      .listNotificationChannels()
+      .then(setChannels)
+      .catch(() => {
+        // routing is optional; rules without routes use the env channels
+      });
   }, []);
+
+  const openRouting = async (rule: AlertRule) => {
+    setRoutingRule(rule);
+    setRoutingError(null);
+    try {
+      const routing = await client.getRuleChannels(rule.id);
+      setRoutingSelection(routing.channel_ids);
+    } catch (reason) {
+      setRoutingSelection([]);
+      setRoutingError(
+        reason instanceof Error ? reason.message : 'Rule routing could not be loaded',
+      );
+    }
+  };
+
+  const saveRouting = async () => {
+    if (!routingRule) return;
+    setRoutingBusy(true);
+    setRoutingError(null);
+    try {
+      const saved = await client.setRuleChannels(routingRule.id, routingSelection);
+      setRoutingSelection(saved.channel_ids);
+      setSuccess(`Notification routing saved for ${routingRule.symbol}`);
+      setRoutingRule(null);
+    } catch (reason) {
+      setRoutingError(
+        reason instanceof Error ? reason.message : 'Rule routing could not be saved',
+      );
+    } finally {
+      setRoutingBusy(false);
+    }
+  };
+
 
   const load = useCallback(async () => {
     try {
@@ -249,6 +290,38 @@ export default function AlertRules() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (composite) {
+      const invalid = validateExpression(expression);
+      if (invalid) {
+        setError(invalid);
+        return;
+      }
+      setCreating(true);
+      setError(null);
+      setSuccess(null);
+      try {
+        const template = templates.find((t) => t.id === templateId);
+        await client.createAlertRule({
+          expression,
+          interval: interval_,
+          cooldown_seconds: template?.cooldown_seconds ?? 300,
+        });
+        const primary = firstCondition(expression);
+        setSuccess(
+          `Composite rule created: ${summarizeExpression(expression)} (${interval_})`,
+        );
+        setTemplateId("");
+        if (primary) {
+          setSymbol(primary.symbol);
+        }
+        load();
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : "creation failed");
+      } finally {
+        setCreating(false);
+      }
+      return;
+    }
     if (!symbol || !threshold) return;
     if (isSpread(comparator) && !symbolB) {
       setError("A spread rule needs a second symbol");
@@ -327,7 +400,51 @@ export default function AlertRules() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+        <label className="flex items-center gap-2 text-xs text-gray-300">
+          <input
+            type="checkbox"
+            aria-label="Composite rule"
+            checked={composite}
+            onChange={(event) => setComposite(event.target.checked)}
+          />
+          Composite rule (AND / OR / NOT)
+        </label>
+
+        {composite && (
+          <div className="space-y-3">
+            <RuleExpressionBuilder
+              value={expression}
+              onChange={setExpression}
+              symbols={symbolList}
+            />
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="text-xs text-gray-500">
+                Interval
+                <select
+                  aria-label="Composite interval"
+                  className="mt-1 block rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-sm"
+                  value={interval_}
+                  onChange={(e) => setInterval_(e.target.value)}
+                >
+                  {INTERVALS.map((iv) => (
+                    <option key={iv} value={iv}>
+                      {iv}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="submit"
+                disabled={creating}
+                className="px-4 py-1.5 bg-violet-600 hover:bg-violet-500 disabled:opacity-50 rounded text-sm font-medium transition-colors"
+              >
+                {creating ? "Creating..." : "Create Composite Rule"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className={composite ? "hidden" : "grid grid-cols-1 sm:grid-cols-5 gap-3"}>
           <div>
             <label className="block text-xs text-gray-500 mb-1">Symbol</label>
             <select
@@ -466,6 +583,7 @@ export default function AlertRules() {
               <thead className="bg-gray-800/60 text-xs uppercase tracking-wide text-gray-400">
                 <tr>
                   <th scope="col" className="px-4 py-3">Symbol</th>
+                  <th scope="col" className="px-4 py-3">Condition</th>
                   <th scope="col" className="px-4 py-3">Comparator</th>
                   <th scope="col" className="px-4 py-3">Threshold</th>
                   <th scope="col" className="px-4 py-3">Interval</th>
@@ -481,6 +599,9 @@ export default function AlertRules() {
                       {rule.symbol}
                       {rule.symbol_b ? ` / ${rule.symbol_b}` : ""}
                     </td>
+                    <td className="max-w-[22rem] px-4 py-3 text-xs text-gray-400">
+                      {rule.expression ? summarizeExpression(rule.expression) : "Single condition"}
+                    </td>
                     <td className="whitespace-nowrap px-4 py-3 text-gray-300">{comparatorLabel(rule.comparator)}</td>
                     <td className="whitespace-nowrap px-4 py-3 font-mono text-gray-200">{rule.threshold}{rule.comparator.startsWith('pct_change') ? '%' : ''}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-gray-300">{rule.interval}</td>
@@ -489,6 +610,7 @@ export default function AlertRules() {
                     <td className="px-4 py-3">
                       <div className="flex gap-2">
                         <button type="button" aria-label={`Backtest rule for ${rule.symbol}`} disabled={backtestingId === rule.id} onClick={() => void runBacktest(rule)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400">{backtestingId === rule.id ? 'Queueing…' : 'Test'}</button>
+                        <button type="button" aria-label={`Notify rule for ${rule.symbol}`} onClick={() => void openRouting(rule)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400">Notify</button>
                         <button type="button" aria-label={`Delete rule for ${rule.symbol}`} disabled={deletingId === rule.id} onClick={() => void removeRule(rule)} className="min-h-10 rounded-lg border border-rose-900 px-3 text-xs font-medium text-rose-300 hover:bg-rose-950/60 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400">{deletingId === rule.id ? 'Deleting…' : 'Delete'}</button>
                       </div>
                     </td>
@@ -499,6 +621,63 @@ export default function AlertRules() {
           </div>
         )}
       </section>
+
+      {routingRule && (
+        <section aria-label="Rule notification routing" className="rounded-xl border border-gray-800 bg-gray-900 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-medium text-gray-200">
+              Notify for {routingRule.symbol}
+            </h3>
+            <button
+              type="button"
+              className="text-xs text-gray-400 hover:text-gray-200"
+              onClick={() => setRoutingRule(null)}
+            >
+              Close
+            </button>
+          </div>
+          <p className="text-xs text-gray-500">
+            Selected channels receive this rule's triggers. With none selected, the
+            rule falls back to the environment-wide notification settings.
+          </p>
+          {channels.length === 0 ? (
+            <p className="text-sm text-gray-400">
+              No notification channels yet. Create one on the Notifications page first.
+            </p>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {channels.map((channel) => (
+                <label key={channel.id} className="flex items-center gap-2 text-sm text-gray-200">
+                  <input
+                    type="checkbox"
+                    checked={routingSelection.includes(channel.id)}
+                    onChange={(event) => {
+                      setRoutingSelection((current) =>
+                        event.target.checked
+                          ? [...current, channel.id]
+                          : current.filter((id) => id !== channel.id),
+                      );
+                    }}
+                  />
+                  {channel.name}
+                  <span className="text-xs text-gray-500">{channel.kind}</span>
+                  {!channel.enabled && <span className="text-xs text-amber-300">disabled</span>}
+                </label>
+              ))}
+            </div>
+          )}
+          {routingError && <p className="text-sm text-red-400">{routingError}</p>}
+          <button
+            type="button"
+            aria-label="Save rule routing"
+            disabled={routingBusy || channels.length === 0}
+            onClick={() => void saveRouting()}
+            className="rounded bg-violet-600 px-4 py-1.5 text-sm font-medium hover:bg-violet-500 disabled:opacity-50"
+          >
+            {routingBusy ? "Saving…" : "Save routing"}
+          </button>
+        </section>
+      )}
 
       <section aria-live="polite" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-800 px-4 py-3">

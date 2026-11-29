@@ -18,7 +18,17 @@ from app.api.schemas import (
     BacktestMetricsOut,
     BacktestRequest,
     BacktestRunOut,
+    DeliveryAttemptOut,
+    DeliveryOut,
+    DigestOut,
     HealthResponse,
+    NotificationChannelIn,
+    NotificationChannelOut,
+    NotificationChannelUpdate,
+    NotificationSettingsIn,
+    NotificationSettingsOut,
+    RuleChannelsIn,
+    RuleChannelsOut,
 )
 from app.domain.backtest import MAX_BARS, bar_count
 from app.infra.backfill import compute_window
@@ -34,9 +44,17 @@ from app.infra.db import (
     AlertRuleModel,
     AlertTriggerModel,
     BackfillJobModel,
+    NotificationChannelModel,
     BacktestRunModel,
 )
 from app.infra.history import DEFAULT_MAXLEN
+from app.infra import notification_store
+from app.domain.notifications import (
+    DigestSchedule,
+    NotificationConfigError,
+    QuietHours,
+)
+from app.infra.secrets import SecretBox, SecretBoxError
 
 router = APIRouter()
 
@@ -65,6 +83,8 @@ def _rule_out(rule: AlertRuleModel) -> AlertRuleOut:
         interval=rule.interval,
         window_seconds=rule.window_seconds,
         cooldown_seconds=rule.cooldown_seconds,
+        expression=rule.expression,
+        schema_version=rule.schema_version,
     )
 
 
@@ -85,6 +105,8 @@ def _trigger_out(trigger: AlertTriggerModel) -> AlertTriggerOut:
         acknowledged=trigger.acknowledged,
         interval=trigger.interval,
         window_seconds=trigger.window_seconds,
+        expression=trigger.expression,
+        matched_symbol=trigger.matched_symbol,
     )
 
 
@@ -289,7 +311,7 @@ async def create_backtest_run(
         rule = result.scalar_one_or_none()
     if rule is None:
         raise HTTPException(status_code=404, detail="alert rule not found")
-    if rule.symbol_b:
+    if rule.symbol_b and rule.expression is None:
         raise HTTPException(
             status_code=422,
             detail="cross-venue spread rules cannot be backtested yet",
@@ -322,6 +344,7 @@ async def create_backtest_run(
         cooldown_seconds=rule.cooldown_seconds,
         from_ms=to_ms - payload.days * 86_400_000,
         to_ms=to_ms,
+        expression=rule.expression,
     )
     return _run_out(run)
 
@@ -429,6 +452,7 @@ def _run_out(run: BacktestRunModel) -> BacktestRunOut:
         threshold=run.threshold,
         window_seconds=run.window_seconds,
         cooldown_seconds=run.cooldown_seconds,
+        expression=run.expression,
         from_ms=run.from_ms,
         to_ms=run.to_ms,
         status=run.status,
@@ -539,3 +563,233 @@ async def clear_triggers(
         result = await session.execute(query)
         await session.commit()
         return {"deleted": int(getattr(result, "rowcount", 0) or 0)}
+
+
+# ---------------------------------------------------------------------------
+# HP-7: notification channels, routing, quiet hours and digests
+# ---------------------------------------------------------------------------
+
+
+def _secret_box(request: Request) -> SecretBox:
+    return SecretBox(request.app.state.settings.notification_secret_key)
+
+
+def _channel_out(channel: NotificationChannelModel) -> NotificationChannelOut:
+    return NotificationChannelOut(**notification_store.channel_response(channel))
+
+
+@router.get("/v1/notification-channels", response_model=list[NotificationChannelOut])
+async def list_notification_channels(
+    request: Request, tenant: Tenant, session_factory: SessionFactory
+) -> list[NotificationChannelOut]:
+    channels = await notification_store.list_channels(session_factory, tenant.id)
+    return [_channel_out(channel) for channel in channels]
+
+
+@router.post("/v1/notification-channels", response_model=NotificationChannelOut, status_code=201)
+async def create_notification_channel(
+    payload: NotificationChannelIn,
+    request: Request,
+    tenant: Tenant,
+    session_factory: SessionFactory,
+) -> NotificationChannelOut:
+    try:
+        channel = await notification_store.create_channel(
+            session_factory,
+            tenant_id=tenant.id,
+            name=payload.name,
+            kind=payload.kind,
+            config=payload.config,
+            secret=payload.secret,
+            box=_secret_box(request),
+        )
+    except (NotificationConfigError, SecretBoxError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if payload.enabled:
+        return _channel_out(channel)
+    updated = await notification_store.update_channel(
+        session_factory,
+        tenant_id=tenant.id,
+        channel_id=channel.id,
+        box=_secret_box(request),
+        enabled=False,
+    )
+    assert updated is not None
+    return _channel_out(updated)
+
+
+@router.patch("/v1/notification-channels/{channel_id}", response_model=NotificationChannelOut)
+async def update_notification_channel(
+    channel_id: str,
+    payload: NotificationChannelUpdate,
+    request: Request,
+    tenant: Tenant,
+    session_factory: SessionFactory,
+) -> NotificationChannelOut:
+    try:
+        channel = await notification_store.update_channel(
+            session_factory,
+            tenant_id=tenant.id,
+            channel_id=channel_id,
+            box=_secret_box(request),
+            name=payload.name,
+            enabled=payload.enabled,
+            config=payload.config,
+            secret=payload.secret,
+            clear_secret=payload.clear_secret,
+        )
+    except (NotificationConfigError, SecretBoxError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if channel is None:
+        raise HTTPException(status_code=404, detail="notification channel not found")
+    return _channel_out(channel)
+
+
+@router.delete("/v1/notification-channels/{channel_id}")
+async def delete_notification_channel(
+    channel_id: str, tenant: Tenant, session_factory: SessionFactory
+) -> dict[str, bool]:
+    deleted = await notification_store.delete_channel(
+        session_factory, tenant.id, channel_id
+    )
+    if not deleted:
+        raise HTTPException(status_code=404, detail="notification channel not found")
+    return {"deleted": True}
+
+
+@router.get("/v1/notification-settings", response_model=NotificationSettingsOut)
+async def get_notification_settings(
+    tenant: Tenant, session_factory: SessionFactory
+) -> NotificationSettingsOut:
+    settings = await notification_store.get_settings(session_factory, tenant.id)
+    return NotificationSettingsOut(
+        tenant_id=settings.tenant_id,
+        quiet_hours_enabled=settings.quiet_hours_enabled,
+        quiet_start_minute=settings.quiet_start_minute,
+        quiet_end_minute=settings.quiet_end_minute,
+        timezone=settings.timezone,
+        digest_enabled=settings.digest_enabled,
+        digest_hour=settings.digest_hour,
+    )
+
+
+@router.put("/v1/notification-settings", response_model=NotificationSettingsOut)
+async def put_notification_settings(
+    payload: NotificationSettingsIn, tenant: Tenant, session_factory: SessionFactory
+) -> NotificationSettingsOut:
+    try:
+        QuietHours(
+            enabled=payload.quiet_hours_enabled,
+            start_minute=payload.quiet_start_minute,
+            end_minute=payload.quiet_end_minute,
+            timezone=payload.timezone,
+        )
+        DigestSchedule(
+            enabled=payload.digest_enabled,
+            hour=payload.digest_hour,
+            timezone=payload.timezone,
+        )
+    except NotificationConfigError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    settings = await notification_store.save_settings(
+        session_factory,
+        tenant_id=tenant.id,
+        **payload.model_dump(),
+    )
+    return NotificationSettingsOut(tenant_id=settings.tenant_id, **payload.model_dump())
+
+
+@router.get("/v1/alert-rules/{rule_id}/channels", response_model=RuleChannelsOut)
+async def get_rule_channels(
+    rule_id: str, tenant: Tenant, session_factory: SessionFactory
+) -> RuleChannelsOut:
+    channel_ids = await notification_store.channels_for_rule(
+        session_factory, tenant.id, rule_id
+    )
+    return RuleChannelsOut(rule_id=rule_id, channel_ids=channel_ids)
+
+
+@router.put("/v1/alert-rules/{rule_id}/channels", response_model=RuleChannelsOut)
+async def put_rule_channels(
+    rule_id: str,
+    payload: RuleChannelsIn,
+    tenant: Tenant,
+    session_factory: SessionFactory,
+) -> RuleChannelsOut:
+    try:
+        channel_ids = await notification_store.set_rule_channels(
+            session_factory,
+            tenant_id=tenant.id,
+            rule_id=rule_id,
+            channel_ids=payload.channel_ids,
+        )
+    except NotificationConfigError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if channel_ids is None:
+        raise HTTPException(status_code=404, detail="alert rule not found")
+    return RuleChannelsOut(rule_id=rule_id, channel_ids=channel_ids)
+
+
+@router.get("/v1/notification-deliveries", response_model=list[DeliveryOut])
+async def list_notification_deliveries(
+    tenant: Tenant, session_factory: SessionFactory, limit: int = Query(50, ge=1, le=200)
+) -> list[DeliveryOut]:
+    rows = await notification_store.list_deliveries(
+        session_factory, tenant_id=tenant.id, limit=limit
+    )
+    return [
+        DeliveryOut(
+            id=row.id,
+            rule_id=row.rule_id,
+            trigger_id=row.trigger_id,
+            channel_id=row.channel_id,
+            status=row.status,
+            attempts=row.attempts,
+            last_error=row.last_error,
+            created_at=row.created_at,
+            sent_at=row.sent_at,
+        )
+        for row in rows
+    ]
+
+
+@router.get("/v1/notification-attempts", response_model=list[DeliveryAttemptOut])
+async def list_delivery_attempts(
+    tenant: Tenant, session_factory: SessionFactory, limit: int = Query(50, ge=1, le=200)
+) -> list[DeliveryAttemptOut]:
+    rows = await notification_store.list_attempts(
+        session_factory, tenant_id=tenant.id, limit=limit
+    )
+    return [
+        DeliveryAttemptOut(
+            id=row.id,
+            outbox_id=row.outbox_id,
+            attempt=row.attempt,
+            status=row.status,
+            error=row.error,
+            attempted_at=row.attempted_at,
+        )
+        for row in rows
+    ]
+
+
+@router.get("/v1/notification-digests", response_model=list[DigestOut])
+async def list_notification_digests(
+    tenant: Tenant, session_factory: SessionFactory, limit: int = Query(30, ge=1, le=200)
+) -> list[DigestOut]:
+    rows = await notification_store.list_digests(
+        session_factory, tenant_id=tenant.id, limit=limit
+    )
+    return [
+        DigestOut(
+            id=row.id,
+            channel_id=row.channel_id,
+            digest_date=row.digest_date,
+            trigger_count=row.trigger_count,
+            status=row.status,
+            error=row.error,
+            created_at=row.created_at,
+            sent_at=row.sent_at,
+        )
+        for row in rows
+    ]

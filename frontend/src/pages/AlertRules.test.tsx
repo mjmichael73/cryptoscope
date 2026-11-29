@@ -8,17 +8,20 @@ const {
   listAlertRules, listSymbols, listAlertTemplates, createAlertRule, deleteAlertRule,
   createBacktestRun, getBacktestRun, getCandles,
   cancelBacktestRun, retryBacktestRun,
+  listNotificationChannels, getRuleChannels, setRuleChannels,
 } = vi.hoisted(() => ({
   listAlertRules: vi.fn(), listSymbols: vi.fn(), listAlertTemplates: vi.fn(),
   createAlertRule: vi.fn(), deleteAlertRule: vi.fn(),
   createBacktestRun: vi.fn(), getBacktestRun: vi.fn(), getCandles: vi.fn(),
   cancelBacktestRun: vi.fn(), retryBacktestRun: vi.fn(),
+  listNotificationChannels: vi.fn(), getRuleChannels: vi.fn(), setRuleChannels: vi.fn(),
 }));
 vi.mock('../api/client', () => ({
   client: {
     listAlertRules, listSymbols, listAlertTemplates, createAlertRule, deleteAlertRule,
     createBacktestRun, getBacktestRun, getCandles,
     cancelBacktestRun, retryBacktestRun,
+    listNotificationChannels, getRuleChannels, setRuleChannels,
   },
 }));
 
@@ -50,6 +53,9 @@ beforeEach(() => {
   listSymbols.mockReset().mockResolvedValue({ symbols: ['BTCUSDT'] });
   listAlertTemplates.mockReset().mockResolvedValue([]);
   createAlertRule.mockReset().mockResolvedValue({ id: 'rule-2' });
+  listNotificationChannels.mockReset().mockResolvedValue([]);
+  getRuleChannels.mockReset().mockResolvedValue({ rule_id: 'rule-1', channel_ids: [] });
+  setRuleChannels.mockReset().mockResolvedValue({ rule_id: 'rule-1', channel_ids: [] });
   deleteAlertRule.mockReset().mockResolvedValue(undefined);
   createBacktestRun.mockReset();
   getBacktestRun.mockReset();

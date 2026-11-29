@@ -416,3 +416,168 @@ async def test_delete_alert_rule_other_tenant_raises(repo, publisher):
 
     with pytest.raises(NotFoundError):
         await service.delete_alert_rule(TENANT_ID, rule_id)
+
+
+# ---------------------------------------------------------------------------
+# HP-6: composite (multi-condition, multi-symbol) rules
+# ---------------------------------------------------------------------------
+
+
+
+def _composite_cmd(key: str, expression: dict, **overrides):
+    kwargs: dict = {
+        "tenant_id": TENANT_ID,
+        "idempotency_key": key,
+        "expression": expression,
+    }
+    kwargs.update(overrides)
+    return CreateAlertRule(**kwargs)
+
+
+def _eth_drop_and_btc_flat() -> dict:
+    return {
+        "type": "and",
+        "children": [
+            {
+                "symbol": "ETHUSDT",
+                "type": "condition",
+                "comparator": "pct_change_below",
+                "threshold": 3.0,
+                "window_seconds": 3600,
+            },
+            {
+                "symbol": "BTCUSDT",
+                "type": "condition",
+                "comparator": "rsi_above",
+                "threshold": 50.0,
+            },
+        ],
+    }
+
+
+async def test_create_composite_rule_persists_canonical_expression(repo, publisher):
+    service = CommandService(repo, publisher)
+    expression = _eth_drop_and_btc_flat()
+
+    rule_id = await service.create_alert_rule(_composite_cmd("composite-1", expression))
+
+    rule = repo.alert_rules[rule_id]
+    # The flat columns mirror the first condition so existing readers and the
+    # cooldown query keep working.
+    assert rule.symbol == "ETHUSDT"
+    assert rule.comparator == "pct_change_below"
+    assert rule.threshold == 3.0
+    assert rule.window_seconds == 3600
+    assert rule.schema_version == 1
+    assert rule.expression is not None
+    assert rule.expression["type"] == "and"
+    assert [child["symbol"] for child in rule.expression["children"]] == [
+        "ETHUSDT",
+        "BTCUSDT",
+    ]
+    # Optional keys are always present in the stored tree.
+    assert rule.expression["children"][0]["symbol_b"] is None
+
+    event = publisher.published[0]
+    assert event.event_type == "alert_rule_created"
+    assert event.data["expression"] == rule.expression
+    assert event.data["symbol"] == "ETHUSDT"
+
+
+async def test_composite_rule_is_idempotent(repo, publisher):
+    service = CommandService(repo, publisher)
+    cmd = _composite_cmd("composite-same", _eth_drop_and_btc_flat())
+
+    first = await service.create_alert_rule(cmd)
+    second = await service.create_alert_rule(cmd)
+
+    assert first == second
+    assert len(repo.alert_rules) == 1
+    assert len(publisher.published) == 1
+
+
+async def test_composite_rule_rejects_flat_fields(repo, publisher):
+    service = CommandService(repo, publisher)
+    with pytest.raises(ValidationError, match="derives symbol"):
+        await service.create_alert_rule(
+            _composite_cmd(
+                "composite-flat",
+                _eth_drop_and_btc_flat(),
+                symbol="ETHUSDT",
+                comparator="pct_change_below",
+                threshold=3.0,
+            )
+        )
+    assert publisher.published == []
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        {"type": "and", "children": []},
+        {"type": "and", "children": [{"type": "condition", "symbol": "BTCUSDT"}]},
+        {
+            "type": "or",
+            "children": [
+                {
+                    "type": "condition",
+                    "symbol": "BTCUSDT",
+                    "comparator": "spread_above",
+                    "threshold": 5.0,
+                },
+                {
+                    "type": "condition",
+                    "symbol": "ETHUSDT",
+                    "comparator": "above",
+                    "threshold": 5.0,
+                },
+            ],
+        },
+    ],
+)
+async def test_composite_rule_rejects_invalid_expressions(repo, publisher, expression):
+    service = CommandService(repo, publisher)
+    with pytest.raises(ValidationError):
+        await service.create_alert_rule(_composite_cmd("bad-expression", expression))
+    assert publisher.published == []
+
+
+async def test_composite_rule_enforces_the_node_budget(repo, publisher):
+    def leaf(index: int) -> dict:
+        return {
+            "type": "condition",
+            "symbol": f"SYM{index}USDT",
+            "comparator": "above",
+            "threshold": float(index),
+        }
+
+    # 1 root + 6 branches + 36 leaves is inside the depth and arity limits but
+    # far above the node budget.
+    expression = {
+        "type": "and",
+        "children": [
+            {"type": "and", "children": [leaf(branch * 6 + i) for i in range(6)]}
+            for branch in range(6)
+        ],
+    }
+    with pytest.raises(ValidationError, match="more than"):
+        await CommandService(repo, publisher).create_alert_rule(
+            _composite_cmd("too-many-nodes", expression)
+        )
+
+
+async def test_composite_rule_rejects_invalid_interval(repo, publisher):
+    with pytest.raises(ValidationError, match="interval"):
+        await CommandService(repo, publisher).create_alert_rule(
+            _composite_cmd("bad-interval", _eth_drop_and_btc_flat(), interval="4h")
+        )
+
+
+async def test_flat_rule_still_has_no_expression(repo, publisher):
+    rule_id = await CommandService(repo, publisher).create_alert_rule(
+        _rule_cmd("flat-still-works")
+    )
+    rule = repo.alert_rules[rule_id]
+    assert rule.expression is None
+    assert rule.schema_version == 1
+    assert publisher.published[0].data["expression"] is None

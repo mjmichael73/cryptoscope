@@ -11,6 +11,7 @@ import asyncio
 from typing import Any
 
 import httpx
+from cryptoscope_shared.expressions import expression_symbols
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain.backtest import run_backtest
@@ -78,15 +79,32 @@ class BacktestWorker:
 
     async def _execute(self, run: BacktestRunModel, client: httpx.AsyncClient) -> None:
         try:
-            closes = await fetch_closes(
-                client,
-                self._settings,
-                tenant_id=run.tenant_id,
-                symbol=run.symbol,
-                interval=run.interval,
-                from_ms=run.from_ms,
-                to_ms=run.to_ms,
-            )
+            series = None
+            if run.expression is not None:
+                # A composite run needs every series its tree reads. Each fetch
+                # stays tenant-scoped through query-service.
+                series = {}
+                for symbol in expression_symbols(run.expression):
+                    series[symbol] = await fetch_closes(
+                        client,
+                        self._settings,
+                        tenant_id=run.tenant_id,
+                        symbol=symbol,
+                        interval=run.interval,
+                        from_ms=run.from_ms,
+                        to_ms=run.to_ms,
+                    )
+                closes = series.get(run.symbol) or []
+            else:
+                closes = await fetch_closes(
+                    client,
+                    self._settings,
+                    tenant_id=run.tenant_id,
+                    symbol=run.symbol,
+                    interval=run.interval,
+                    from_ms=run.from_ms,
+                    to_ms=run.to_ms,
+                )
             result = run_backtest(
                 comparator=run.comparator,
                 threshold=run.threshold,
@@ -95,6 +113,8 @@ class BacktestWorker:
                 closes=closes,
                 interval=run.interval,
                 history_maxlen=self._settings.price_history_maxlen,
+                expression=run.expression,
+                series=series,
             )
             await mark_succeeded(
                 self._session_factory,

@@ -7,8 +7,10 @@ patterns the API actually uses.
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import (
     DateTime,
@@ -20,7 +22,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
@@ -75,6 +77,32 @@ class StringArray(TypeDecorator):
         return json.loads(value)
 
 
+class JsonDocument(TypeDecorator):
+    """JSONB on Postgres, JSON text elsewhere (so SQLite tests still build)."""
+
+    impl = Text
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        if dialect.name == "postgresql":
+            return dialect.type_descriptor(JSONB())
+        return dialect.type_descriptor(Text())
+
+    def process_bind_param(self, value: Any, dialect):
+        if value is None:
+            return None
+        if dialect.name == "postgresql":
+            return value
+        return json.dumps(value)
+
+    def process_result_value(self, value: Any, dialect):
+        if value is None:
+            return None
+        if dialect.name == "postgresql":
+            return value
+        return json.loads(value)
+
+
 class Base(DeclarativeBase):
     pass
 
@@ -120,6 +148,12 @@ class AlertRule(Base):
     window_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cooldown_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=300)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    # Composite rules store the AND/OR/NOT tree; flat rules leave this NULL and
+    # keep the single-node contract byte-compatible with older readers.
+    expression: Mapped[dict[str, Any] | None] = mapped_column(
+        JsonDocument(), nullable=True
+    )
+    schema_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 

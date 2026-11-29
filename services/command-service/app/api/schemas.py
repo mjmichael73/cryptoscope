@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from cryptoscope_shared.comparators import ALLOWED_INTERVALS
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class CreateWatchlistRequest(BaseModel):
@@ -14,15 +15,24 @@ class CreateWatchlistRequest(BaseModel):
 
 
 class CreateAlertRuleRequest(BaseModel):
-    symbol: str = Field(min_length=1, max_length=32)
+    """A flat rule (symbol/comparator/threshold) or a composite expression.
+
+    The expression is validated against the shared contract by the service, so
+    the HTTP layer only checks its JSON shape. A request must carry either the
+    flat trio or an expression, never both.
+    """
+
+    symbol: str | None = Field(default=None, min_length=1, max_length=32)
     symbol_b: str | None = Field(default=None, min_length=1, max_length=32)
-    comparator: str = Field(
-        pattern="^(above|below|crosses_above|crosses_below|pct_change_above|pct_change_below|rsi_above|rsi_below|spread_above|spread_below|spread_zscore_above)$"
+    comparator: str | None = Field(
+        default=None,
+        pattern="^(above|below|crosses_above|crosses_below|pct_change_above|pct_change_below|rsi_above|rsi_below|spread_above|spread_below|spread_zscore_above)$",
     )
-    threshold: float
+    threshold: float | None = None
     interval: str = "1m"
     window_seconds: int | None = Field(default=None, ge=60, le=86400)
     cooldown_seconds: int = Field(default=300, ge=1)
+    expression: dict[str, Any] | None = None
 
     @field_validator("interval")
     @classmethod
@@ -30,6 +40,22 @@ class CreateAlertRuleRequest(BaseModel):
         if value not in ALLOWED_INTERVALS:
             raise ValueError(f"interval must be one of: {', '.join(sorted(ALLOWED_INTERVALS))}")
         return value
+
+    @model_validator(mode="after")
+    def flat_or_expression(self) -> "CreateAlertRuleRequest":
+        flat = (self.symbol, self.comparator, self.threshold)
+        if self.expression is not None:
+            if any(value is not None for value in flat) or self.symbol_b is not None or self.window_seconds is not None:
+                raise ValueError(
+                    "a composite rule derives symbol, comparator, threshold, "
+                    "window_seconds and symbol_b from its conditions; do not send them"
+                )
+            return self
+        if any(value is None for value in flat):
+            raise ValueError("symbol, comparator and threshold are required")
+        if self.symbol_b is not None and self.comparator is not None and not self.comparator.startswith("spread_"):
+            raise ValueError("symbol_b is only valid for spread comparators")
+        return self
 
 
 class AlertTemplateOut(BaseModel):

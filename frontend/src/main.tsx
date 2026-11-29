@@ -5,6 +5,7 @@ import RequireAuth from './auth/RequireAuth';
 import Layout from './components/Layout';
 import Admin from './pages/Admin';
 import AlertRules from './pages/AlertRules';
+import Notifications from './pages/Notifications';
 import AlertTriggers from './pages/AlertTriggers';
 import Callback from './pages/Callback';
 import Dashboard from './pages/Dashboard';
@@ -28,6 +29,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/screener" element={<Screener />} />
             <Route path="/watchlists" element={<Watchlists />} />
             <Route path="/alert-rules" element={<AlertRules />} />
+            <Route path="/notifications" element={<Notifications />} />
             <Route path="/triggers" element={<AlertTriggers />} />
             <Route path="/admin" element={<Admin />} />
             <Route path="/health" element={<Health />} />

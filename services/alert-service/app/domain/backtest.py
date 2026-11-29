@@ -13,10 +13,13 @@ fill or a stop loss would have done.
 
 from __future__ import annotations
 
+import bisect
 import itertools
 from typing import Any
 
-from app.domain.evaluation import RSI_PERIOD, Close, evaluate
+from cryptoscope_shared.expressions import expression_symbols
+
+from app.domain.evaluation import RSI_PERIOD, Close, evaluate, evaluate_expression
 
 INTERVAL_MS = {
     "1m": 60_000,
@@ -52,6 +55,17 @@ def bar_count(days: int, interval: str) -> int:
 def required_bars(
     comparator: str, window_seconds: int | None, interval: str
 ) -> int:
+    return _required_bars(comparator, window_seconds, interval)
+
+
+def required_bars_for_expression(tree: dict[str, Any], interval: str) -> int:
+    """Closes a composite rule needs before every condition can decide."""
+    return _required_bars_for_node(tree, interval)
+
+
+def _required_bars(
+    comparator: str, window_seconds: int | None, interval: str
+) -> int:
     """Closes ``evaluate`` needs before a comparator can produce a value.
 
     RSI needs a full Wilder window; percent change needs a close at least
@@ -66,6 +80,16 @@ def required_bars(
     return 2
 
 
+def _required_bars_for_node(node: dict[str, Any], interval: str) -> int:
+    if node["type"] == "condition":
+        if node["comparator"].startswith("spread_"):
+            # Spread z-scores need at least three aligned pairs; a z-score rule
+            # is reported as needing that minimum so warm-up is honest.
+            return 3 if node["comparator"] == "spread_zscore_above" else 2
+        return _required_bars(node["comparator"], node.get("window_seconds"), interval)
+    return max(_required_bars_for_node(child, interval) for child in node["children"])
+
+
 def run_backtest(
     *,
     comparator: str,
@@ -75,6 +99,8 @@ def run_backtest(
     closes: list[Close],
     interval: str,
     history_maxlen: int = 480,
+    expression: dict[str, Any] | None = None,
+    series: dict[str, list[Close]] | None = None,
 ) -> dict[str, Any]:
     """Replay one rule over ``closes`` (oldest first) and return its metrics.
 
@@ -88,31 +114,59 @@ def run_backtest(
     reports that mismatch through ``window_fits_history``.
     """
     interval_ms = INTERVAL_MS[interval]
-    warmup = required_bars(comparator, window_seconds, interval)
+    warmup = (
+        required_bars_for_expression(expression, interval)
+        if expression is not None
+        else required_bars(comparator, window_seconds, interval)
+    )
     cooldown_ms = max(cooldown_seconds, 0) * 1000
 
+    # Composite replay truncates every series to the primary bar's open time,
+    # mirroring the live engine, which only ever sees closes up to the candle
+    # that just arrived. Times are pre-extracted so each bar is a bisect rather
+    # than a scan.
+    prepared: dict[str, tuple[list[int], list[Close]]] = {}
+    if expression is not None:
+        for symbol in expression_symbols(expression):
+            values = (series or {}).get(symbol) or []
+            prepared[symbol] = ([open_time_ms for open_time_ms, _ in values], values)
+
     trigger_indices: list[int] = []
-    triggers: list[dict[str, float]] = []
+    triggers: list[dict[str, Any]] = []
     last_trigger_ms: int | None = None
 
     for index, (open_time_ms, close) in enumerate(closes):
-        start = max(0, index - history_maxlen + 1)
-        triggered, value = evaluate(
-            comparator, threshold, window_seconds, closes[start : index + 1]
-        )
+        if expression is not None:
+            truncated = {
+                symbol: values[: bisect.bisect_right(times, open_time_ms)]
+                for symbol, (times, values) in prepared.items()
+            }
+            result = evaluate_expression(expression, truncated)
+            triggered, value, matched_symbol = (
+                result.triggered,
+                result.value,
+                result.symbol,
+            )
+        else:
+            start = max(0, index - history_maxlen + 1)
+            triggered, value = evaluate(
+                comparator, threshold, window_seconds, closes[start : index + 1]
+            )
+            matched_symbol = None
         if not triggered:
             continue
         if last_trigger_ms is not None and open_time_ms - last_trigger_ms < cooldown_ms:
             continue
         last_trigger_ms = open_time_ms
         trigger_indices.append(index)
-        triggers.append(
-            {
-                "open_time_ms": open_time_ms,
-                "close": close,
-                "value": round(value, 6),
-            }
-        )
+        trigger: dict[str, Any] = {
+            "open_time_ms": open_time_ms,
+            "close": close,
+            "value": round(value, 6),
+        }
+        if expression is not None:
+            trigger["matched_symbol"] = matched_symbol
+        triggers.append(trigger)
 
     return {
         "bars": len(closes),

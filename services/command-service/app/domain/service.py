@@ -12,12 +12,20 @@ use cases are exercised in unit tests without any running infrastructure.
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from typing import Protocol
 
 from cryptoscope_shared.comparators import (
     ALLOWED_INTERVALS,
     spread_pair_required,
     validate_rule_params,
+)
+from cryptoscope_shared.expressions import (
+    SCHEMA_VERSION,
+    ExpressionError,
+    canonical_expression,
+    expression_symbols,
+    primary_condition,
 )
 
 from app.domain import events
@@ -62,28 +70,7 @@ class CommandService:
         return watchlist.id
 
     async def create_alert_rule(self, cmd: CreateAlertRule) -> str:
-        try:
-            validate_rule_params(cmd.comparator, cmd.window_seconds)
-        except ValueError as exc:
-            raise ValidationError(str(exc)) from exc
-        if cmd.interval not in ALLOWED_INTERVALS:
-            raise ValidationError(
-                f"interval must be one of: {', '.join(sorted(ALLOWED_INTERVALS))}"
-            )
-        if cmd.cooldown_seconds <= 0:
-            raise ValidationError("cooldown_seconds must be positive")
-        if not cmd.symbol.strip():
-            raise ValidationError("symbol must not be empty")
-        symbol_b = (cmd.symbol_b or "").strip().upper() or None
-        if spread_pair_required(cmd.comparator):
-            if symbol_b is None:
-                raise ValidationError(f"{cmd.comparator} requires symbol_b")
-            if symbol_b == cmd.symbol.strip().upper():
-                raise ValidationError("symbol_b must differ from symbol")
-        elif symbol_b is not None:
-            raise ValidationError(
-                f"{cmd.comparator} compares one series and does not take symbol_b"
-            )
+        rule_params = _validated_rule_params(cmd)
 
         existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)
         if existing is not None:
@@ -92,13 +79,15 @@ class CommandService:
         rule = AlertRule(
             id=str(uuid.uuid4()),
             tenant_id=cmd.tenant_id,
-            symbol=cmd.symbol.upper(),
-            comparator=cmd.comparator,
-            threshold=cmd.threshold,
-            interval=cmd.interval,
-            window_seconds=cmd.window_seconds,
-            cooldown_seconds=cmd.cooldown_seconds,
-            symbol_b=symbol_b,
+            symbol=rule_params.symbol,
+            comparator=rule_params.comparator,
+            threshold=rule_params.threshold,
+            interval=rule_params.interval,
+            window_seconds=rule_params.window_seconds,
+            cooldown_seconds=rule_params.cooldown_seconds,
+            symbol_b=rule_params.symbol_b,
+            expression=rule_params.expression,
+            schema_version=SCHEMA_VERSION if rule_params.expression is not None else 1,
         )
         await self._repo.add_alert_rule(rule)
         await self._repo.record_command(cmd.tenant_id, cmd.idempotency_key, rule.id)
@@ -115,6 +104,7 @@ class CommandService:
                 window_seconds=rule.window_seconds,
                 cooldown_seconds=rule.cooldown_seconds,
                 symbol_b=rule.symbol_b,
+                expression=rule.expression,
             )
         )
         return rule.id
@@ -170,3 +160,96 @@ class CommandService:
         await self._publisher.publish(
             events.alert_rule_deleted(tenant_id, rule.id, rule.symbol)
         )
+
+
+@dataclass(frozen=True)
+class _RuleParams:
+    symbol: str
+    comparator: str
+    threshold: float
+    interval: str
+    window_seconds: int | None
+    cooldown_seconds: int
+    symbol_b: str | None
+    expression: dict[str, object] | None
+
+
+def _validated_rule_params(cmd: CreateAlertRule) -> _RuleParams:
+    """Validate a flat or composite rule and derive the flat rule columns.
+
+    A composite rule keeps ``symbol``/``comparator``/``threshold`` populated
+    from its first condition so listings, cooldowns, and single-series readers
+    keep working; the full tree is what the engine evaluates.
+    """
+    if cmd.interval not in ALLOWED_INTERVALS:
+        raise ValidationError(
+            f"interval must be one of: {', '.join(sorted(ALLOWED_INTERVALS))}"
+        )
+    if cmd.cooldown_seconds <= 0:
+        raise ValidationError("cooldown_seconds must be positive")
+
+    if cmd.expression is not None:
+        if (
+            cmd.symbol is not None
+            or cmd.comparator is not None
+            or cmd.threshold is not None
+            or cmd.symbol_b is not None
+            or cmd.window_seconds is not None
+        ):
+            raise ValidationError(
+                "a composite rule derives symbol, comparator, threshold, "
+                "window_seconds and symbol_b from its conditions"
+            )
+        try:
+            expression = canonical_expression(cmd.expression)
+            primary = primary_condition(expression)
+            symbols = expression_symbols(expression)
+        except ExpressionError as exc:
+            raise ValidationError(str(exc)) from exc
+        # Every symbol in a composite rule is read from the same tenant and
+        # interval, so the cost limit also bounds how many series one candle
+        # event may touch.
+        for symbol in symbols:
+            if not symbol.strip():
+                raise ValidationError("expression symbols must not be empty")
+        return _RuleParams(
+            symbol=primary["symbol"],
+            comparator=primary["comparator"],
+            threshold=primary["threshold"],
+            interval=cmd.interval,
+            window_seconds=primary["window_seconds"],
+            cooldown_seconds=cmd.cooldown_seconds,
+            symbol_b=primary["symbol_b"],
+            expression=expression,
+        )
+
+    comparator = cmd.comparator or ""
+    threshold = cmd.threshold if cmd.threshold is not None else 0.0
+    try:
+        validate_rule_params(comparator, cmd.window_seconds)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    symbol = (cmd.symbol or "").strip().upper()
+    if not symbol:
+        raise ValidationError("symbol must not be empty")
+    symbol_b = (cmd.symbol_b or "").strip().upper() or None
+    if spread_pair_required(comparator):
+        if symbol_b is None:
+            raise ValidationError(f"{comparator} requires symbol_b")
+        if symbol_b == symbol:
+            raise ValidationError("symbol_b must differ from symbol")
+    elif symbol_b is not None:
+        raise ValidationError(
+            f"{comparator} compares one series and does not take symbol_b"
+        )
+
+    return _RuleParams(
+        symbol=symbol,
+        comparator=comparator,
+        threshold=threshold,
+        interval=cmd.interval,
+        window_seconds=cmd.window_seconds,
+        cooldown_seconds=cmd.cooldown_seconds,
+        symbol_b=symbol_b,
+        expression=None,
+    )

@@ -3,7 +3,6 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, Self
-from unittest.mock import MagicMock
 
 import pytest
 from cryptoscope_shared.comparators import Comparator
@@ -12,7 +11,6 @@ from cryptoscope_shared.events import DomainEvent
 from app.domain.models import AlertRule, AlertRuleStatus
 from app.infra.consumer import AlertEngine
 from app.infra.history import PriceHistory
-from app.infra.notify import NotificationChannel, NotificationDispatcher, TriggerPayload
 
 # ---------------------------------------------------------------------------
 # Fakes
@@ -75,14 +73,17 @@ class FakeSession:
         self,
         rules: list[dict[str, Any]],
         last_triggered_at: datetime | None = None,
+        added: list[Any] | None = None,
     ) -> None:
         self._rules = rules
         self._last_triggered_at = last_triggered_at
-        self._added: list[Any] = []
+        self._added = added if added is not None else []
 
     async def execute(self, query: Any) -> FakeResult:
         if "alert_triggers" in str(query):
             return FakeResult([], scalar_value=self._last_triggered_at)
+        if "notification_channels" in str(query) or "alert_rule_channels" in str(query):
+            return FakeResult([])
         return FakeResult(self._rules)
 
     async def commit(self) -> None:
@@ -111,10 +112,11 @@ class FakeSessionFactory:
         self._rules = rules
         self._last_triggered_at = last_triggered_at
         self._filter_fn = filter_fn
+        self.added: list[Any] = []
 
     def _session(self) -> FakeSession:
         rules = self._filter_fn(self._rules) if self._filter_fn else self._rules
-        return FakeSession(rules, self._last_triggered_at)
+        return FakeSession(rules, self._last_triggered_at, added=self.added)
 
     async def __aenter__(self) -> FakeSession:
         return self._session()
@@ -244,6 +246,7 @@ def rule_dict(**overrides: Any) -> dict[str, Any]:
         "window_seconds": None,
         "cooldown_seconds": 300,
         "symbol_b": None,
+        "expression": None,
         "created_at": now,
         "updated_at": now,
     }
@@ -521,231 +524,137 @@ async def test_process_ignores_unknown_event_type() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Dispatcher integration: full engine flow
+# Notification outbox: full engine flow
 # ---------------------------------------------------------------------------
+#
+# The engine no longer calls providers. It writes the trigger and one outbox
+# row in the same transaction; the notification worker owns delivery. These
+# tests pin that hand-off, including the legacy env-channel fallback.
 
-
-class _RecordingChannel(NotificationChannel):
-    """Channel that records every TriggerPayload it receives."""
-
-    def __init__(self) -> None:
-        self.received: list[TriggerPayload] = []
-        self._should_fail = False
-
-    def send(self, trigger: TriggerPayload) -> bool:
-        self.received.append(trigger)
-        return not self._should_fail
-
-    def set_fail(self, fail: bool) -> None:
-        self._should_fail = fail
+from app.infra.db import NotificationOutboxModel  # noqa: E402
 
 
 def _active_only(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [r for r in rules if r.get("status") == "active"]
 
 
-def _build_engine_with_dispatcher(
+def _build_engine(
     rules: list[dict[str, Any]],
-    dispatcher: NotificationDispatcher,
     filter_rules: bool = True,
-) -> AlertEngine:
+) -> tuple[AlertEngine, FakeSessionFactory]:
     filter_fn = _active_only if filter_rules else None
-    return AlertEngine(
+    factory = FakeSessionFactory(rules, filter_fn=filter_fn)
+    engine = AlertEngine(
         consumer=FakeConsumer([]),
         producer=FakeProducer(),
         alerts_topic="alerts.triggers",
-        session_factory=FakeSessionFactory(rules, filter_fn=filter_fn),
+        session_factory=factory,
         logger=FakeLogger(),
-        dispatcher=dispatcher,
     )
+    return engine, factory
+
+
+def _outbox(factory: FakeSessionFactory) -> list[NotificationOutboxModel]:
+    return [row for row in factory.added if isinstance(row, NotificationOutboxModel)]
 
 
 @pytest.mark.asyncio
-async def test_dispatcher_called_when_candle_triggers_alert() -> None:
-    """When a candle_updated event matches a rule, the dispatcher receives the
-    correct TriggerPayload with all fields populated."""
-    ch = _RecordingChannel()
-    dispatcher = NotificationDispatcher([ch])
-    engine = _build_engine_with_dispatcher([rule_dict()], dispatcher)
+async def test_trigger_enqueues_a_delivery_in_the_same_session() -> None:
+    engine, factory = _build_engine([rule_dict()])
 
     await engine._process(candle_payload(close=51000.0))
 
-    assert len(ch.received) == 1
-    payload = ch.received[0]
-    assert payload.symbol == "BTCUSDT"
-    assert payload.tenant_id == "tenant-1"
-    assert payload.rule_id == "rule-1"
-    assert payload.comparator == "above"
-    assert payload.threshold == 50000.0
-    assert payload.current_value == 51000.0
-    assert payload.trigger_id  # non-empty UUID
-    assert payload.triggered_at  # non-empty ISO timestamp
+    rows = _outbox(factory)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.tenant_id == "tenant-1"
+    assert row.rule_id == "rule-1"
+    assert row.channel_id is None, "no route means the legacy env channels"
+    assert row.status == "pending"
+    assert row.payload["symbol"] == "BTCUSDT"
+    assert row.payload["rule_id"] == "rule-1"
+    assert row.payload["current_value"] == 51000.0
+    assert row.payload["trigger_id"]
+    # The trigger row itself is written in the same session.
+    assert any(type(obj).__name__ == "AlertTriggerModel" for obj in factory.added)
 
 
 @pytest.mark.asyncio
-async def test_dispatcher_not_called_when_no_match() -> None:
-    """If the candle close does not satisfy the threshold the dispatcher
-    must not be called."""
-    ch = _RecordingChannel()
-    dispatcher = NotificationDispatcher([ch])
-    engine = _build_engine_with_dispatcher([rule_dict(threshold=60000.0)], dispatcher)
+async def test_no_outbox_row_when_no_rule_matches() -> None:
+    engine, factory = _build_engine([rule_dict(threshold=60000.0)])
 
     await engine._process(candle_payload(close=51000.0))
 
-    assert len(ch.received) == 0, "dispatcher should not be called for non-matching rule"
+    assert _outbox(factory) == []
 
 
 @pytest.mark.asyncio
-async def test_dispatcher_called_for_multiple_matching_rules() -> None:
-    """If multiple active rules match, the dispatcher is called once per rule."""
-    ch = _RecordingChannel()
-    dispatcher = NotificationDispatcher([ch])
+async def test_multiple_matching_rules_get_their_own_delivery() -> None:
     rules = [
         rule_dict(id="rule-above", comparator="above", threshold=50000.0),
         rule_dict(id="rule-below", comparator="below", threshold=52000.0),
         rule_dict(id="rule-below-2", comparator="below", threshold=51500.0),
     ]
-    engine = _build_engine_with_dispatcher(rules, dispatcher)
+    engine, factory = _build_engine(rules)
 
     await engine._process(candle_payload(close=51000.0))
 
-    # above(50000) ✓, below(52000) ✓, below(51500) ✓  → 3 triggers
-    assert len(ch.received) == 3
-    rule_ids = {p.rule_id for p in ch.received}
-    assert rule_ids == {"rule-above", "rule-below", "rule-below-2"}
+    assert {row.rule_id for row in _outbox(factory)} == {
+        "rule-above",
+        "rule-below",
+        "rule-below-2",
+    }
 
 
 @pytest.mark.asyncio
-async def test_dispatcher_called_per_symbol_independently() -> None:
-    """Rules are scoped by (tenant_id, symbol). Only matching symbols fire."""
-    ch = _RecordingChannel()
-    dispatcher = NotificationDispatcher([ch])
-    btc_rules = [rule_dict(id="rule-btc", symbol="BTCUSDT")]
-    btc_factory = FakeSessionFactory(btc_rules, filter_fn=_active_only)
-    engine_btc = AlertEngine(
-        consumer=FakeConsumer([]),
-        producer=FakeProducer(),
-        alerts_topic="alerts.triggers",
-        session_factory=btc_factory,
-        logger=FakeLogger(),
-        dispatcher=dispatcher,
+async def test_delivery_is_scoped_to_the_rules_own_symbol() -> None:
+    btc_engine, btc_factory = _build_engine([rule_dict(id="rule-btc")])
+    await btc_engine._process(candle_payload(symbol="BTCUSDT", close=51000.0))
+    eth_engine, eth_factory = _build_engine(
+        [rule_dict(id="rule-eth", symbol="ETHUSDT", threshold=2000.0)]
     )
-    await engine_btc._process(candle_payload(symbol="BTCUSDT", close=51000.0))
-    assert len(ch.received) == 1
-    assert ch.received[0].rule_id == "rule-btc"
-    assert ch.received[0].symbol == "BTCUSDT"
+    await eth_engine._process(candle_payload(symbol="ETHUSDT", close=2100.0))
 
-    eth_rules = [rule_dict(id="rule-eth", symbol="ETHUSDT", threshold=2000.0)]
-    eth_factory = FakeSessionFactory(eth_rules, filter_fn=_active_only)
-    engine_eth = AlertEngine(
-        consumer=FakeConsumer([]),
-        producer=FakeProducer(),
-        alerts_topic="alerts.triggers",
-        session_factory=eth_factory,
-        logger=FakeLogger(),
-        dispatcher=dispatcher,
-    )
-    await engine_eth._process(candle_payload(symbol="ETHUSDT", close=2100.0))
-    assert len(ch.received) == 2
-    assert ch.received[1].rule_id == "rule-eth"
-    assert ch.received[1].symbol == "ETHUSDT"
+    assert [row.rule_id for row in _outbox(btc_factory)] == ["rule-btc"]
+    assert [row.rule_id for row in _outbox(eth_factory)] == ["rule-eth"]
 
 
 @pytest.mark.asyncio
-async def test_dispatcher_failure_does_not_break_engine() -> None:
-    """If the dispatcher raises, the engine should still persist the trigger
-    and publish to Kafka — notification failure must not crash the pipeline."""
-    ch = _RecordingChannel()
-    ch.set_fail(True)
-    dispatcher = NotificationDispatcher([ch])
-    producer = FakeProducer()
-    engine = AlertEngine(
-        consumer=FakeConsumer([]),
-        producer=producer,
-        alerts_topic="alerts.triggers",
-        session_factory=FakeSessionFactory([rule_dict()], filter_fn=_active_only),
-        logger=FakeLogger(),
-        dispatcher=dispatcher,
+async def test_each_trigger_gets_a_unique_delivery_and_trigger_id() -> None:
+    engine, factory = _build_engine(
+        [rule_dict(id="rule-a", threshold=1.0), rule_dict(id="rule-b", threshold=2.0)]
     )
 
-    # Should not raise
     await engine._process(candle_payload(close=51000.0))
 
-    # Trigger persisted + published even though notification failed
-    assert len(producer.published) == 1
-    assert producer.published[0][0] == "alerts.triggers"
-    # Channel received it (returned False)
-    assert len(ch.received) == 1
+    trigger_ids = {row.trigger_id for row in _outbox(factory)}
+    assert len(trigger_ids) == 2
+    assert len({row.id for row in _outbox(factory)}) == 2
 
 
 @pytest.mark.asyncio
-async def test_dispatcher_exception_caught_by_engine() -> None:
-    """If the dispatcher throws an exception (not just returns False), the
-    engine must catch it and continue."""
-    broken = MagicMock(spec=NotificationChannel)
-    broken.send.side_effect = RuntimeError("channel exploded")
-    dispatcher = NotificationDispatcher([broken])
-    producer = FakeProducer()
-    engine = AlertEngine(
-        consumer=FakeConsumer([]),
-        producer=producer,
-        alerts_topic="alerts.triggers",
-        session_factory=FakeSessionFactory([rule_dict()], filter_fn=_active_only),
-        logger=FakeLogger(),
-        dispatcher=dispatcher,
+async def test_non_candle_event_does_not_queue_a_delivery() -> None:
+    engine, factory = _build_engine([rule_dict()])
+
+    await engine._process(
+        DomainEvent(
+            event_type="alert_rule_created",
+            aggregate_id="rule-1",
+            tenant_id="tenant-1",
+            data={},
+        ).to_message()
     )
 
-    # Should not raise despite RuntimeError from dispatcher
-    await engine._process(candle_payload(close=51000.0))
-
-    # Trigger still persisted + published
-    assert len(producer.published) == 1
+    assert _outbox(factory) == []
 
 
 @pytest.mark.asyncio
-async def test_dispatcher_payload_has_unique_trigger_id() -> None:
-    """Each trigger dispatched must carry a unique trigger_id."""
-    ch = _RecordingChannel()
-    dispatcher = NotificationDispatcher([ch])
-    engine = _build_engine_with_dispatcher([rule_dict()], dispatcher)
-
-    await engine._process(candle_payload(close=51000.0))
-    await engine._process(candle_payload(open_time_ms=1_710_000_060_000, close=51100.0))
-
-    assert len(ch.received) == 2
-    ids = {p.trigger_id for p in ch.received}
-    assert len(ids) == 2, "each trigger must have a unique ID"
-
-
-@pytest.mark.asyncio
-async def test_non_candle_event_does_not_dispatch() -> None:
-    """Non-candle events (watchlist_created, etc.) must never reach the
-    notification dispatcher."""
-    ch = _RecordingChannel()
-    dispatcher = NotificationDispatcher([ch])
-    engine = _build_engine_with_dispatcher([], dispatcher)
-
-    payload = DomainEvent(
-        event_type="watchlist_created",
-        aggregate_id="wl-1",
-        tenant_id="tenant-1",
-        data={},
-    ).to_message()
-    await engine._process(payload)
-
-    assert len(ch.received) == 0
-
-
-@pytest.mark.asyncio
-async def test_disabled_rule_does_not_dispatch() -> None:
-    """A rule with status=paused must not trigger notifications."""
-    ch = _RecordingChannel()
-    dispatcher = NotificationDispatcher([ch])
-    engine = _build_engine_with_dispatcher([rule_dict(status="paused")], dispatcher)
+async def test_paused_rule_does_not_queue_a_delivery() -> None:
+    engine, factory = _build_engine([rule_dict(status="paused")])
 
     await engine._process(candle_payload(close=51000.0))
 
-    assert len(ch.received) == 0, "paused rule should not fire"
+    assert _outbox(factory) == []
 
 
 # ---------------------------------------------------------------------------
@@ -834,3 +743,119 @@ async def test_deleted_rule_does_not_fire_trigger() -> None:
     await engine._process(candle)
 
     assert engine._producer.published == []
+
+
+# ---------------------------------------------------------------------------
+# HP-6: composite rules
+# ---------------------------------------------------------------------------
+
+COMPOSITE = {
+    "type": "and",
+    "children": [
+        {
+            "type": "condition",
+            "symbol": "BTCUSDT",
+            "comparator": "above",
+            "threshold": 50000.0,
+            "window_seconds": None,
+        },
+        {
+            "type": "condition",
+            "symbol": "ETHUSDT",
+            "comparator": "below",
+            "threshold": 3000.0,
+            "window_seconds": None,
+        },
+    ],
+}
+
+
+@pytest.mark.asyncio
+async def test_composite_rule_fires_from_a_non_primary_series_event() -> None:
+    producer = FakeProducer()
+    engine = make_engine(
+        [rule_dict(expression=COMPOSITE, symbol="BTCUSDT")], producer=producer
+    )
+    # The BTC leg is already in history at the same open time.
+    engine._history.append("tenant-1", "BTCUSDT", "1m", 1_710_000_000_000, 51_000.0)
+
+    await engine._process(
+        candle_payload(symbol="ETHUSDT", close=2_900.0, open_time_ms=1_710_000_000_000)
+    )
+
+    assert len(producer.published) == 1
+    _, key, data = producer.published[0]
+    assert key == "BTCUSDT"
+    assert data["expression"] == COMPOSITE
+    assert data["matched_symbol"] == "ETHUSDT"
+    assert data["current_value"] == pytest.approx(2_900.0)
+
+
+@pytest.mark.asyncio
+async def test_composite_rule_ignores_series_it_does_not_reference() -> None:
+    producer = FakeProducer()
+    engine = make_engine([rule_dict(expression=COMPOSITE)], producer=producer)
+    engine._history.append("tenant-1", "BTCUSDT", "1m", 1_710_000_000_000, 51_000.0)
+    engine._history.append("tenant-1", "ETHUSDT", "1m", 1_710_000_000_000, 2_900.0)
+
+    await engine._process(
+        candle_payload(symbol="SOLUSDT", close=1.0, open_time_ms=1_710_000_000_000)
+    )
+
+    assert producer.published == []
+
+
+@pytest.mark.asyncio
+async def test_composite_rule_waits_for_the_missing_series() -> None:
+    producer = FakeProducer()
+    engine = make_engine([rule_dict(expression=COMPOSITE)], producer=producer)
+
+    await engine._process(candle_payload(symbol="BTCUSDT", close=51_000.0))
+
+    assert producer.published == []
+
+
+@pytest.mark.asyncio
+async def test_composite_not_does_not_fire_on_warm_up() -> None:
+    producer = FakeProducer()
+    expression = {
+        "type": "not",
+        "children": [
+            {
+                "type": "condition",
+                "symbol": "BTCUSDT",
+                "comparator": "crosses_above",
+                "threshold": 50_000.0,
+                "window_seconds": None,
+            }
+        ],
+    }
+    engine = make_engine([rule_dict(expression=expression)], producer=producer)
+
+    # One close cannot decide a crossing, so NOT must stay untriggered.
+    await engine._process(candle_payload(close=51_000.0))
+
+    assert producer.published == []
+
+
+@pytest.mark.asyncio
+async def test_composite_rule_respects_interval() -> None:
+    producer = FakeProducer()
+    engine = make_engine(
+        [rule_dict(expression=COMPOSITE, interval="5m")], producer=producer
+    )
+
+    await engine._process(candle_payload(interval="1m", close=51_000.0))
+
+    assert producer.published == []
+
+
+@pytest.mark.asyncio
+async def test_flat_rule_is_not_evaluated_for_another_symbols_candle() -> None:
+    """Removing the SQL symbol filter must not make a flat rule read any symbol."""
+    producer = FakeProducer()
+    engine = make_engine([rule_dict(threshold=1.0)], producer=producer)
+
+    await engine._process(candle_payload(symbol="ETHUSDT", close=51_000.0))
+
+    assert producer.published == []

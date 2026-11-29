@@ -176,3 +176,152 @@ def _evaluate_rsi(
     if comparator == "rsi_above":
         return value > threshold, value
     return value < threshold, value
+
+
+# ---------------------------------------------------------------------------
+# Composite expressions (roadmap HP-6)
+# ---------------------------------------------------------------------------
+
+from dataclasses import dataclass  # noqa: E402
+from typing import Any  # noqa: E402
+
+from cryptoscope_shared.comparators import SPREAD_COMPARATORS  # noqa: E402
+
+
+@dataclass(frozen=True)
+class ExpressionResult:
+    """Outcome of one composite tree for one candle event."""
+
+    triggered: bool
+    value: float
+    symbol: str | None
+    # False when at least one required series was still warming up or a spread
+    # leg was missing, so the tree could not be decided. A ``not`` node must
+    # never invert an unknown into a trigger.
+    ready: bool
+
+
+@dataclass(frozen=True)
+class _Outcome:
+    state: bool | None
+    value: float
+    symbol: str | None
+
+
+def evaluate_expression(
+    tree: dict[str, Any], series: dict[str, list[Close]]
+) -> ExpressionResult:
+    """Evaluate a composite rule tree over per-symbol close series.
+
+    ``and`` requires every child to be true, ``or`` any child, and ``not``
+    inverts a single child. A child that cannot be evaluated yet makes the
+    result unknown instead of false, so ``not`` of a warming-up condition stays
+    untriggered rather than firing on missing data.
+    """
+    outcome = _evaluate_node(tree, series)
+    return ExpressionResult(
+        triggered=outcome.state is True,
+        value=round(outcome.value, 6) if outcome.state is not None else 0.0,
+        symbol=outcome.symbol,
+        ready=outcome.state is not None,
+    )
+
+
+def _evaluate_node(node: dict[str, Any], series: dict[str, list[Close]]) -> _Outcome:
+    node_type = node.get("type")
+    if node_type == "condition":
+        return _evaluate_leaf(node, series)
+    if node_type == "not":
+        child = _evaluate_node(node["children"][0], series)
+        if child.state is None:
+            return child
+        return _Outcome(not child.state, child.value, child.symbol)
+    if node_type in ("and", "or"):
+        return _evaluate_logic(node_type, node["children"], series)
+    return _Outcome(None, 0.0, None)
+
+
+def _evaluate_logic(
+    node_type: str, children: list[dict[str, Any]], series: dict[str, list[Close]]
+) -> _Outcome:
+    outcomes = [_evaluate_node(child, series) for child in children]
+    decided = [outcome for outcome in outcomes if outcome.state is not None]
+
+    if node_type == "and":
+        false = [outcome for outcome in decided if outcome.state is False]
+        if false:
+            return false[0]
+        if len(decided) < len(outcomes):
+            return _Outcome(None, 0.0, None)
+        # Every child held; report the last condition's value as the number
+        # that was compared.
+        last = decided[-1]
+        return _Outcome(True, last.value, last.symbol)
+
+    true = [outcome for outcome in decided if outcome.state is True]
+    if true:
+        return true[0]
+    if len(decided) < len(outcomes):
+        return _Outcome(None, 0.0, None)
+    last = decided[-1]
+    return _Outcome(False, last.value, last.symbol)
+
+
+def _evaluate_leaf(node: dict[str, Any], series: dict[str, list[Close]]) -> _Outcome:
+    comparator = node["comparator"]
+    symbol = node["symbol"]
+    threshold = float(node["threshold"])
+    closes = series.get(symbol, [])
+    symbol_b = node.get("symbol_b")
+    closes_b = series.get(symbol_b, []) if symbol_b else []
+
+    ready = _leaf_ready(comparator, node.get("window_seconds"), closes, closes_b)
+    if not ready:
+        return _Outcome(None, 0.0, symbol)
+
+    if comparator in SPREAD_COMPARATORS:
+        triggered, value = evaluate_spread(comparator, threshold, closes, closes_b)
+    else:
+        triggered, value = evaluate(
+            comparator, threshold, node.get("window_seconds"), closes
+        )
+    return _Outcome(triggered, value, symbol)
+
+
+def _leaf_ready(
+    comparator: str,
+    window_seconds: int | None,
+    closes: list[Close],
+    closes_b: list[Close],
+) -> bool:
+    """Whether a condition has enough aligned data to produce a real answer."""
+    if not closes:
+        return False
+
+    if comparator in SPREAD_COMPARATORS:
+        # Mirror the live spread contract: a stale or missing leg suppresses
+        # the comparison rather than comparing an older price.
+        if not closes_b or closes_b[-1][0] != closes[-1][0]:
+            return False
+        aligned_a, aligned_b = _aligned(closes, closes_b)
+        if not aligned_a:
+            return False
+        if comparator == "spread_zscore_above":
+            spreads = [
+                spread_bps(close_a, close_b)
+                for (_, close_a), (_, close_b) in zip(aligned_a, aligned_b)
+            ]
+            return _zscore(spreads) is not None
+        return True
+
+    if comparator in ("crosses_above", "crosses_below"):
+        return len(closes) >= 2
+    if comparator in ("pct_change_above", "pct_change_below"):
+        window_ms = (window_seconds or 0) * 1000
+        current_time = closes[-1][0]
+        return any(
+            open_time_ms <= current_time - window_ms for open_time_ms, _ in closes[:-1]
+        )
+    if comparator in ("rsi_above", "rsi_below"):
+        return rsi([close for _, close in closes]) is not None
+    return True

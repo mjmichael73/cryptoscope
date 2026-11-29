@@ -36,6 +36,8 @@ class AlertRuleModel(Base):
     window_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cooldown_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=300)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    expression: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    schema_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -59,6 +61,10 @@ class AlertTriggerModel(Base):
     current_value: Mapped[float] = mapped_column(Float, nullable=False)
     interval: Mapped[str] = mapped_column(String(8), nullable=False, default="1m")
     window_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Composite triggers snapshot the rule's tree and name the condition that
+    # decided the result; flat triggers leave both NULL.
+    expression: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    matched_symbol: Mapped[str | None] = mapped_column(String(20), nullable=True)
     triggered_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -121,6 +127,7 @@ class BacktestRunModel(Base):
     threshold: Mapped[float] = mapped_column(Float, nullable=False)
     window_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cooldown_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    expression: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     from_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
     to_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
@@ -133,6 +140,137 @@ class BacktestRunModel(Base):
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class NotificationChannelModel(Base):
+    """A tenant-owned delivery destination.
+
+    ``config`` holds only non-secret fields (recipient, chat id). Provider
+    credentials live in ``secret`` encrypted by ``SecretBox`` and are never
+    returned by the API or written to logs.
+    """
+
+    __tablename__ = "notification_channels"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class AlertRuleChannelModel(Base):
+    """Routes one rule to one channel. Tenant_id is carried for scoping."""
+
+    __tablename__ = "alert_rule_channels"
+
+    rule_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("alert_rules.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    channel_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("notification_channels.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False, index=True)
+
+
+class NotificationSettingsModel(Base):
+    """Per-tenant quiet hours and digest schedule."""
+
+    __tablename__ = "notification_settings"
+
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    quiet_hours_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    quiet_start_minute: Mapped[int] = mapped_column(Integer, nullable=False, default=1320)
+    quiet_end_minute: Mapped[int] = mapped_column(Integer, nullable=False, default=420)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="UTC")
+    digest_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    digest_hour: Mapped[int] = mapped_column(Integer, nullable=False, default=8)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class NotificationOutboxModel(Base):
+    """One pending delivery, written in the trigger transaction.
+
+    A NULL ``channel_id`` means the process-wide environment channels, the
+    legacy behavior used when a rule has no explicit routing.
+    """
+
+    __tablename__ = "notification_outbox"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False, index=True)
+    rule_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False, index=True)
+    trigger_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False, index=True)
+    channel_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("notification_channels.id"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DeliveryAttemptModel(Base):
+    """Every send attempt, including failures, so a broken channel is visible."""
+
+    __tablename__ = "delivery_attempts"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    outbox_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("notification_outbox.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False, index=True)
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class NotificationDigestModel(Base):
+    """An overnight summary delivered for one tenant, channel and date."""
+
+    __tablename__ = "notification_digests"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False, index=True)
+    channel_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("notification_channels.id"), nullable=False
+    )
+    digest_date: Mapped[str] = mapped_column(String(10), nullable=False)
+    trigger_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    trigger_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="sent")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 def build_engine(dsn: str):

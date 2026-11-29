@@ -7,8 +7,15 @@ import type {
   BackfillJob,
   BacktestRun,
   Candle,
+  DeliveryAttempt,
   IndicatorPoint,
   IndicatorSeries,
+  NotificationChannel,
+  NotificationChannelKind,
+  NotificationDelivery,
+  NotificationDigest,
+  NotificationSettings,
+  RuleExpression,
   ScreenerSnapshot,
   SymbolSummary,
   Watchlist,
@@ -177,18 +184,92 @@ export const client = {
   },
 
   createAlertRule(input: {
-    symbol: string;
+    symbol?: string;
     symbol_b?: string | null;
-    comparator: string;
-    threshold: number;
+    comparator?: string;
+    threshold?: number;
     interval?: string;
     window_seconds?: number | null;
     cooldown_seconds?: number;
+    expression?: RuleExpression | null;
   }): Promise<{ id: string }> {
     return api('/v1/alert-rules', {
       method: 'POST',
       body: JSON.stringify(input),
     });
+  },
+
+  listNotificationChannels(): Promise<NotificationChannel[]> {
+    return alertApi('/v1/notification-channels');
+  },
+
+  createNotificationChannel(input: {
+    name: string;
+    kind: NotificationChannelKind;
+    config: Record<string, unknown>;
+    secret?: string | null;
+    enabled?: boolean;
+  }): Promise<NotificationChannel> {
+    return alertApi('/v1/notification-channels', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateNotificationChannel(
+    channelId: string,
+    input: {
+      name?: string;
+      config?: Record<string, unknown>;
+      secret?: string | null;
+      clear_secret?: boolean;
+      enabled?: boolean;
+    },
+  ): Promise<NotificationChannel> {
+    return alertApi(`/v1/notification-channels/${encodeURIComponent(channelId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteNotificationChannel(channelId: string): Promise<void> {
+    return alertApi(`/v1/notification-channels/${encodeURIComponent(channelId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  getNotificationSettings(): Promise<NotificationSettings> {
+    return alertApi('/v1/notification-settings');
+  },
+
+  saveNotificationSettings(input: Omit<NotificationSettings, 'tenant_id'>): Promise<NotificationSettings> {
+    return alertApi('/v1/notification-settings', {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
+  },
+
+  getRuleChannels(ruleId: string): Promise<{ rule_id: string; channel_ids: string[] }> {
+    return alertApi(`/v1/alert-rules/${encodeURIComponent(ruleId)}/channels`);
+  },
+
+  setRuleChannels(ruleId: string, channelIds: string[]): Promise<{ rule_id: string; channel_ids: string[] }> {
+    return alertApi(`/v1/alert-rules/${encodeURIComponent(ruleId)}/channels`, {
+      method: 'PUT',
+      body: JSON.stringify({ channel_ids: channelIds }),
+    });
+  },
+
+  listNotificationDeliveries(limit = 50): Promise<NotificationDelivery[]> {
+    return alertApi(`/v1/notification-deliveries?limit=${limit}`);
+  },
+
+  listDeliveryAttempts(limit = 50): Promise<DeliveryAttempt[]> {
+    return alertApi(`/v1/notification-attempts?limit=${limit}`);
+  },
+
+  listNotificationDigests(limit = 30): Promise<NotificationDigest[]> {
+    return alertApi(`/v1/notification-digests?limit=${limit}`);
   },
 
   listAlertTemplates(): Promise<AlertTemplate[]> {

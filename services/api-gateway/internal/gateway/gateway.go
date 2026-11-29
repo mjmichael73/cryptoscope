@@ -136,6 +136,20 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	// 202 and the client polls the run instead of waiting for the replay.
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
 		Post("/v1/alert-rules/{rule_id}/backtests", g.proxyToAlert)
+	// Notification routing (HP-7): channel management, per-rule routing,
+	// quiet hours/digest settings and delivery history all live in the alert
+	// service, scoped by the verified tenant header.
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/notification-channels", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/notification-channels", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Patch("/v1/notification-channels/*", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Delete("/v1/notification-channels/*", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/notification-settings", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Put("/v1/notification-settings", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Put("/v1/alert-rules/{rule_id}/channels", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/notification-deliveries", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/notification-attempts", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/notification-digests", g.proxyToAlert)
+
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/backtests", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/backtests/{run_id}", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).

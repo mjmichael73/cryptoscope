@@ -8,6 +8,7 @@ const links = [
   { to: '/screener', label: 'Screener', icon: '⌗' },
   { to: '/watchlists', label: 'Watchlists', icon: '☰' },
   { to: '/alert-rules', label: 'Alert Rules', icon: '⚑' },
+  { to: '/notifications', label: 'Notifications', icon: '✉' },
   { to: '/triggers', label: 'Triggers', icon: '⚡' },
   { to: '/admin', label: 'Admin', icon: '⚙', adminOnly: true },
   { to: '/health', label: 'System', icon: '◎' },

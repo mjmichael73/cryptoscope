@@ -91,6 +91,7 @@ async def create_alert_rule(
                 interval=body.interval,
                 window_seconds=body.window_seconds,
                 cooldown_seconds=body.cooldown_seconds,
+                expression=body.expression,
             )
         )
     except ValidationError as exc:
