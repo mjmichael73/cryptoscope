@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,6 +38,11 @@ type Config struct {
 	Symbols      []string
 	PollInterval time.Duration
 
+	// LargePrintNotional is the minimum notional (price times size, in the
+	// quote currency) at which a single trade is forwarded on the tick as a
+	// large-print marker. Zero disables collection.
+	LargePrintNotional float64
+
 	OTLPEndpoint  string
 	OTLPNamespace string
 	MetricsAddr   string
@@ -67,10 +73,23 @@ func Load() Config {
 		Symbols:      shared.GetenvList("INGEST_SYMBOLS", []string{"BTCUSDT", "ETHUSDT"}),
 		PollInterval: shared.GetenvDuration("INGEST_POLL_INTERVAL_SECONDS", 15),
 
+		LargePrintNotional: largePrintNotional(shared.Getenv("INGEST_LARGE_PRINT_NOTIONAL", "100000")),
+
 		OTLPEndpoint:  shared.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317"),
 		OTLPNamespace: shared.Getenv("OTEL_SERVICE_NAMESPACE", "cryptoscope"),
 		MetricsAddr:   ":" + shared.Getenv("PROMETHEUS_METRICS_PORT", "9100"),
 	}
+}
+
+// largePrintNotional parses the large-print threshold. A malformed or negative
+// value disables collection instead of silently forwarding every trade, which
+// would bloat every Kafka record.
+func largePrintNotional(raw string) float64 {
+	value, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil || value < 0 {
+		return 0
+	}
+	return value
 }
 
 // streamFlush keeps the publish cadence at one second or more. The pipeline's

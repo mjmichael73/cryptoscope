@@ -181,7 +181,9 @@ func parseCoinbaseStreamTrade(payload []byte) (Trade, bool, error) {
 		Cursor:    msg.TradeID,
 		Price:     price,
 		Size:      size,
-		Buy:       strings.EqualFold(msg.Side, "buy"),
-		TsMillis:  ts,
+		// The matches channel carries the maker order side, so the taker is
+		// the buyer when the maker side is "sell".
+		Buy:      strings.EqualFold(msg.Side, "sell"),
+		TsMillis: ts,
 	}, true, nil
 }

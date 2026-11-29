@@ -23,6 +23,14 @@ type CandleStore interface {
 	SaveCandles(ctx context.Context, tenantID string, candles []domain.Candle) error
 }
 
+// LargePrintStore persists individual trades above the ingest notional
+// threshold so the read side can mark them on a chart.
+type LargePrintStore interface {
+	// SaveLargePrints appends prints for one symbol. The write must be
+	// idempotent so a redelivered tick does not duplicate a marker.
+	SaveLargePrints(ctx context.Context, tenantID, symbol string, prints []domain.LargePrint) error
+}
+
 // EventPublisher emits domain events for downstream consumers (alert-service).
 type EventPublisher interface {
 	Publish(ctx context.Context, key string, value any) error

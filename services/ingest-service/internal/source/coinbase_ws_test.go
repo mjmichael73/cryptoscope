@@ -29,11 +29,19 @@ func TestParseCoinbaseStreamTrade(t *testing.T) {
 	if trade.CursorKey != "BTC-USD" {
 		t.Fatalf("expected the cursor key to be the product id, got %q", trade.CursorKey)
 	}
-	if trade.Cursor != 42 || trade.Price != 50000.5 || trade.Size != 0.25 || !trade.Buy {
-		t.Fatalf("unexpected trade values: %+v", trade)
+	// A maker buy means the taker sold, so this match must not count as a
+	// taker buy.
+	if trade.Cursor != 42 || trade.Price != 50000.5 || trade.Size != 0.25 || trade.Buy {
+		t.Fatalf("expected a taker sell from the maker-buy match, got %+v", trade)
 	}
 	if trade.Source != "coinbase" || trade.TsMillis == 0 {
 		t.Fatalf("unexpected trade metadata: %+v", trade)
+	}
+
+	makerSell := []byte(`{"type":"match","product_id":"BTC-USD","price":"50000","size":"0.1","side":"sell","time":"2026-11-29T00:00:00Z","trade_id":43}`)
+	takerBuy, ok, err := parseCoinbaseStreamTrade(makerSell)
+	if err != nil || !ok || !takerBuy.Buy {
+		t.Fatalf("expected a maker sell to be a taker buy, got ok=%v err=%v trade=%+v", ok, err, takerBuy)
 	}
 
 	// Acknowledgements and heartbeats carry no trade and are not errors.
@@ -105,8 +113,9 @@ func TestCoinbaseTradeStreamSubscribesAndSkipsCountedTrades(t *testing.T) {
 
 	select {
 	case trade := <-trades:
-		if trade.Cursor != 12 || trade.Symbol != "BTCUSD" || !trade.Buy {
-			t.Fatalf("expected the new BTCUSD taker buy, got %+v", trade)
+		// Trade 12 has a maker buy, which is a taker sell.
+		if trade.Cursor != 12 || trade.Symbol != "BTCUSD" || trade.Buy {
+			t.Fatalf("expected the new BTCUSD taker sell, got %+v", trade)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for a trade")

@@ -52,6 +52,7 @@ type tradeBucket struct {
 	buyVolume  float64
 	count      int64
 	lastMillis int64
+	prints     printCollector
 }
 
 type bucketKey struct {
@@ -68,13 +69,24 @@ type bucketKey struct {
 // promptly; Close only emits buckets whose second has passed, so late trades of
 // the current second still land in it.
 type TradeBatcher struct {
-	mu      sync.Mutex
-	buckets map[bucketKey]*tradeBucket
+	mu          sync.Mutex
+	buckets     map[bucketKey]*tradeBucket
+	minNotional float64
 }
 
-// NewTradeBatcher builds an empty batcher.
+// NewTradeBatcher builds an empty batcher with large-print collection off.
 func NewTradeBatcher() *TradeBatcher {
-	return &TradeBatcher{buckets: map[bucketKey]*tradeBucket{}}
+	return NewTradeBatcherWithThreshold(0)
+}
+
+// NewTradeBatcherWithThreshold builds a batcher that forwards individual trades
+// at or above minNotional as large-print markers. A threshold of zero disables
+// collection.
+func NewTradeBatcherWithThreshold(minNotional float64) *TradeBatcher {
+	return &TradeBatcher{
+		buckets:     map[bucketKey]*tradeBucket{},
+		minNotional: minNotional,
+	}
 }
 
 // Add records one trade. Trades without a usable price, size, symbol, or
@@ -91,7 +103,12 @@ func (b *TradeBatcher) Add(trade Trade) {
 
 	bucket := b.buckets[key]
 	if bucket == nil {
-		bucket = &tradeBucket{symbol: trade.Symbol, source: trade.Source, second: second}
+		bucket = &tradeBucket{
+			symbol: trade.Symbol,
+			source: trade.Source,
+			second: second,
+			prints: newPrintCollector(b.minNotional),
+		}
 		b.buckets[key] = bucket
 	}
 	// The newest trade supplies the tick price, matching the REST sources.
@@ -101,6 +118,7 @@ func (b *TradeBatcher) Add(trade Trade) {
 		bucket.buyVolume += trade.Size
 	}
 	bucket.count++
+	bucket.prints.add(trade.Price, trade.Size, trade.Buy, trade.TsMillis)
 	if trade.TsMillis > bucket.lastMillis {
 		bucket.lastMillis = trade.TsMillis
 	}
@@ -135,13 +153,14 @@ func (b *TradeBatcher) collect(ready func(second int64) bool) []domain.Tick {
 			buy = bucket.volume
 		}
 		ticks = append(ticks, domain.Tick{
-			Symbol:     bucket.symbol,
-			Price:      bucket.price,
-			Volume:     bucket.volume,
-			BuyVolume:  buy,
-			TradeCount: bucket.count,
-			Source:     bucket.source,
-			TsMillis:   bucket.lastMillis,
+			Symbol:      bucket.symbol,
+			Price:       bucket.price,
+			Volume:      bucket.volume,
+			BuyVolume:   buy,
+			TradeCount:  bucket.count,
+			Source:      bucket.source,
+			TsMillis:    bucket.lastMillis,
+			LargePrints: bucket.prints.result(),
 		})
 	}
 	// Deterministic output keeps tests and logs readable.

@@ -17,6 +17,19 @@ class CandleOut(BaseModel):
     buy_volume: float = 0.0
 
 
+class LargePrintOut(BaseModel):
+    ts_ms: int
+    price: float
+    size: float
+    # True when the taker was the buyer.
+    buy: bool
+    notional: float
+
+
+class LargePrintListOut(BaseModel):
+    prints: list[LargePrintOut]
+
+
 class IndicatorPointOut(BaseModel):
     time_ms: int
     value: float

@@ -44,6 +44,26 @@ func (f *fakeCandles) SaveCandles(_ context.Context, _ string, candles []domain.
 	return nil
 }
 
+type savedPrint struct {
+	symbol string
+	print  domain.LargePrint
+}
+
+type fakePrints struct {
+	saved []savedPrint
+	err   error
+}
+
+func (f *fakePrints) SaveLargePrints(_ context.Context, _ string, symbol string, prints []domain.LargePrint) error {
+	if f.err != nil {
+		return f.err
+	}
+	for _, print := range prints {
+		f.saved = append(f.saved, savedPrint{symbol: symbol, print: print})
+	}
+	return nil
+}
+
 type fakeDeadLetters struct {
 	keys      []string
 	published []domain.DeadLetter
@@ -84,13 +104,17 @@ func newProcessor(archive *fakeArchive, candles *fakeCandles, publisher *fakePub
 }
 
 func newProcessorWithDeadLetters(archive *fakeArchive, candles *fakeCandles, publisher *fakePublisher, deadLetters *fakeDeadLetters) *Processor {
+	return newProcessorWithPrints(archive, candles, publisher, deadLetters, &fakePrints{})
+}
+
+func newProcessorWithPrints(archive *fakeArchive, candles *fakeCandles, publisher *fakePublisher, deadLetters *fakeDeadLetters, prints *fakePrints) *Processor {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return New(aggregate.New([]string{"1m"}), archive, candles, publisher, deadLetters, "domain.events", "tenant-1", logger)
+	return New(aggregate.New([]string{"1m"}), archive, candles, prints, publisher, deadLetters, "domain.events", "tenant-1", logger)
 }
 
 func newProcessorIntervals(archive *fakeArchive, candles *fakeCandles, publisher *fakePublisher, intervals []string) *Processor {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return New(aggregate.New(intervals), archive, candles, publisher, &fakeDeadLetters{}, "domain.events", "tenant-1", logger)
+	return New(aggregate.New(intervals), archive, candles, &fakePrints{}, publisher, &fakeDeadLetters{}, "domain.events", "tenant-1", logger)
 }
 
 func payload(t *testing.T, tick domain.Tick) domain.Message {

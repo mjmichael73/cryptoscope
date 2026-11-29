@@ -7,6 +7,21 @@ import (
 	"fmt"
 )
 
+// LargePrint is one trade large enough to be worth marking on a chart. Ingest
+// forwards only trades at or above the configured notional threshold, and at
+// most maxLargePrintsPerTick per tick, so a busy second cannot bloat the Kafka
+// record.
+type LargePrint struct {
+	// TsMillis is the exchange trade time in Unix milliseconds.
+	TsMillis int64   `json:"ts_millis"`
+	Price    float64 `json:"price"`
+	Size     float64 `json:"size"`
+	// Buy reports whether the taker was the buyer.
+	Buy bool `json:"buy"`
+	// Notional is Price * Size in the quote currency.
+	Notional float64 `json:"notional"`
+}
+
 // Tick is a single normalized price observation from a market data source.
 // Every source is mapped into this shape so the rest of the pipeline does not
 // care where a price came from.
@@ -24,6 +39,10 @@ type Tick struct {
 	TradeCount int64  `json:"trade_count"`
 	Source     string `json:"source"`
 	TsMillis   int64  `json:"ts_millis"`
+	// LargePrints holds the trades in this observation that crossed the
+	// configured notional threshold, oldest first. It is empty when large-print
+	// collection is disabled.
+	LargePrints []LargePrint `json:"large_prints,omitempty"`
 }
 
 // DedupeKey returns a deterministic key for the tick. The same observation from
@@ -43,5 +62,13 @@ func (t Tick) Valid() bool {
 	}
 	// A negative quantity or buy share would corrupt a candle's volume and its
 	// taker split, so reject it rather than storing nonsense.
-	return t.Volume >= 0 && t.BuyVolume >= 0 && t.BuyVolume <= t.Volume
+	if t.Volume < 0 || t.BuyVolume < 0 || t.BuyVolume > t.Volume {
+		return false
+	}
+	for _, print := range t.LargePrints {
+		if print.Price <= 0 || print.Size < 0 || print.TsMillis <= 0 {
+			return false
+		}
+	}
+	return true
 }

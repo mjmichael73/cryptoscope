@@ -15,6 +15,24 @@ export interface SpreadPoint {
   bps: number;
 }
 
+/** One exchange trade above the ingest notional threshold. */
+export interface LargePrint {
+  ts_ms: number;
+  price: number;
+  size: number;
+  /** True when the taker was the buyer. */
+  buy: boolean;
+  notional: number;
+}
+
+/** A large print aligned to the candle whose window contains it. */
+export interface PrintMarker {
+  time_ms: number;
+  price: number;
+  buy: boolean;
+  notional: number;
+}
+
 export interface IndicatorPoint {
   time_ms: number;
   value: number;

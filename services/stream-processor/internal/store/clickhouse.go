@@ -37,6 +37,9 @@ func NewClickHouseCandles(ctx context.Context, addr, database, user, password st
 	if err := ensureCandlesTable(ctx, conn); err != nil {
 		return nil, fmt.Errorf("ensure candles table: %w", err)
 	}
+	if err := ensureLargePrintsTable(ctx, conn); err != nil {
+		return nil, fmt.Errorf("ensure large_prints table: %w", err)
+	}
 	return &ClickHouseCandles{conn: conn}, nil
 }
 
@@ -64,6 +67,50 @@ func ensureCandlesTable(ctx context.Context, conn driver.Conn) error {
 	return conn.Exec(ctx, `
 		ALTER TABLE candles ADD COLUMN IF NOT EXISTS buy_volume Float64 DEFAULT 0
 	`)
+}
+
+// ensureLargePrintsTable creates the per-print table. The ORDER BY key holds
+// the print's identity, so a redelivered tick converges instead of duplicating
+// a marker when the parts merge.
+func ensureLargePrintsTable(ctx context.Context, conn driver.Conn) error {
+	return conn.Exec(ctx, `
+		CREATE TABLE IF NOT EXISTS large_prints (
+			tenant_id String,
+			symbol    String,
+			ts_millis Int64,
+			price     Float64,
+			size      Float64,
+			buy       Bool,
+			notional  Float64
+		) ENGINE = ReplacingMergeTree()
+		ORDER BY (tenant_id, symbol, ts_millis, price, size, buy)
+	`)
+}
+
+// SaveLargePrints writes the prints carried by one tick.
+func (c *ClickHouseCandles) SaveLargePrints(ctx context.Context, tenantID, symbol string, prints []domain.LargePrint) error {
+	if len(prints) == 0 {
+		return nil
+	}
+	batch, err := c.conn.PrepareBatch(ctx, `
+		INSERT INTO large_prints (tenant_id, symbol, ts_millis, price, size, buy, notional)`)
+	if err != nil {
+		return err
+	}
+	for _, print := range prints {
+		if err := batch.Append(
+			tenantID,
+			symbol,
+			print.TsMillis,
+			print.Price,
+			print.Size,
+			print.Buy,
+			print.Notional,
+		); err != nil {
+			return err
+		}
+	}
+	return batch.Send()
 }
 
 // SaveCandles writes a batch of candles. The batch API keeps the write

@@ -9,7 +9,7 @@ from typing import Any
 import clickhouse_connect
 from clickhouse_connect.driver.client import Client
 
-from app.domain.models import Candle, SymbolSummary
+from app.domain.models import Candle, LargePrint, SymbolSummary
 
 
 @dataclass
@@ -150,6 +150,45 @@ class ClickHouseReadRepository:
                 )
             )
         return series
+
+    async def large_prints(
+        self,
+        tenant_id: str,
+        symbol: str,
+        from_ms: int,
+        to_ms: int,
+        min_notional: float,
+        limit: int,
+    ) -> list[LargePrint]:
+        query = """
+            SELECT ts_millis, price, size, buy, notional
+            FROM large_prints
+            WHERE tenant_id = %(tenant_id)s
+              AND symbol = %(symbol)s
+              AND ts_millis BETWEEN %(from_ms)s AND %(to_ms)s
+              AND notional >= %(min_notional)s
+            ORDER BY ts_millis
+            LIMIT %(limit)s
+        """
+        params = {
+            "tenant_id": tenant_id,
+            "symbol": symbol,
+            "from_ms": from_ms,
+            "to_ms": to_ms,
+            "min_notional": min_notional,
+            "limit": limit,
+        }
+        rows = await self._pool.query(query, params)
+        return [
+            LargePrint(
+                ts_ms=int(row[0]),
+                price=float(row[1]),
+                size=float(row[2]),
+                buy=bool(row[3]),
+                notional=float(row[4]),
+            )
+            for row in rows
+        ]
 
     async def symbols(self, tenant_id: str) -> list[str]:
         query = """

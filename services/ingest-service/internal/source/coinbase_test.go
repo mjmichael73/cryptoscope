@@ -139,9 +139,12 @@ func TestCoinbaseFoldsNewTradesIntoTakerSplit(t *testing.T) {
 			_, _ = w.Write([]byte(`[{"trade_id":10,"price":"50000.00","size":"0.4","side":"sell","time":"2026-01-15T10:30:00Z"}]`))
 			return
 		}
+		// Coinbase's side is the maker order side. The 0.5 trade has a maker
+		// sell, so its taker bought; the 0.3 trade has a maker buy, so its
+		// taker sold.
 		_, _ = w.Write([]byte(`[
-			{"trade_id":12,"price":"50100.00","size":"0.5","side":"buy","time":"2026-01-15T10:30:12Z"},
-			{"trade_id":11,"price":"50090.00","size":"0.3","side":"sell","time":"2026-01-15T10:30:11Z"},
+			{"trade_id":12,"price":"50100.00","size":"0.5","side":"sell","time":"2026-01-15T10:30:12Z"},
+			{"trade_id":11,"price":"50090.00","size":"0.3","side":"buy","time":"2026-01-15T10:30:11Z"},
 			{"trade_id":10,"price":"50000.00","size":"0.4","side":"sell","time":"2026-01-15T10:30:00Z"}
 		]`))
 	}))
@@ -172,7 +175,7 @@ func TestCoinbaseFoldsNewTradesIntoTakerSplit(t *testing.T) {
 		t.Fatalf("expected 0.8 volume from the two new trades, got %v", tick.Volume)
 	}
 	if tick.BuyVolume != 0.5 {
-		t.Fatalf("expected 0.5 taker-buy volume, got %v", tick.BuyVolume)
+		t.Fatalf("expected 0.5 taker-buy volume from the maker-sell trade, got %v", tick.BuyVolume)
 	}
 	if tick.TradeCount != 2 {
 		t.Fatalf("expected 2 trades, got %d", tick.TradeCount)

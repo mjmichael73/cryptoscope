@@ -6,4 +6,5 @@ use (
 	./services/ingest-service
 	./services/stream-processor
 	./services/api-gateway
+	./tools/loadtest
 )

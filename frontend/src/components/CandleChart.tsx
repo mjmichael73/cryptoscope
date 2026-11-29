@@ -9,7 +9,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { BacktestTrigger, Candle, IndicatorPoint } from "../types";
+import { alignPrintsToCandles, largestPrintPerCandle } from "../lib/prints";
+import type { BacktestTrigger, Candle, IndicatorPoint, LargePrint } from "../types";
 
 /** A price-scale indicator drawn as a line over the candles. */
 export interface ChartOverlay {
@@ -25,6 +26,8 @@ interface Props {
   markers?: BacktestTrigger[];
   /** Overlay lines, such as moving averages or Bollinger bands. */
   overlays?: ChartOverlay[];
+  /** Individual large prints; the chart aligns them to candle windows. */
+  prints?: LargePrint[];
 }
 
 function formatTime(ms: number): string {
@@ -32,7 +35,15 @@ function formatTime(ms: number): string {
   return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
 }
 
-export default function CandleChart({ candles, markers = [], overlays = [] }: Props) {
+export default function CandleChart({
+  candles,
+  markers = [],
+  overlays = [],
+  prints = [],
+}: Props) {
+  // Recharts draws one point per row and series, so a bar with several prints
+  // shows its largest buy and largest sell; the count is stated in the page.
+  const printPoints = largestPrintPerCandle(alignPrintsToCandles(candles, prints));
   // Markers are keyed by candle open time, so a trigger is only drawn when its
   // candle is part of the requested range.
   const markerCloseByOpen = new Map(
@@ -50,6 +61,8 @@ export default function CandleChart({ candles, markers = [], overlays = [] }: Pr
       t: formatTime(c.open_time_ms),
       color: c.close >= c.open ? "#22c55e" : "#ef4444",
       trigger_close: markerCloseByOpen.get(c.open_time_ms),
+      large_buy: printPoints.buy.get(c.open_time_ms)?.price,
+      large_sell: printPoints.sell.get(c.open_time_ms)?.price,
     };
     for (const overlay of overlayValues) {
       row[overlay.key] = overlay.values.get(c.open_time_ms);
@@ -114,6 +127,24 @@ export default function CandleChart({ candles, markers = [], overlays = [] }: Pr
             fill="#fbbf24"
             stroke="#0f172a"
             strokeWidth={1}
+            isAnimationActive={false}
+          />
+        )}
+        {printPoints.buy.size > 0 && (
+          <Scatter
+            dataKey="large_buy"
+            name="Large taker buy"
+            fill="#22c55e"
+            shape="triangle"
+            isAnimationActive={false}
+          />
+        )}
+        {printPoints.sell.size > 0 && (
+          <Scatter
+            dataKey="large_sell"
+            name="Large taker sell"
+            fill="#ef4444"
+            shape="triangle"
             isAnimationActive={false}
           />
         )}

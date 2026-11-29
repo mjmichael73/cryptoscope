@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from app.domain import indicators, screening
 from app.domain.errors import ValidationError
-from app.domain.models import Candle, IndicatorPoint, SymbolSummary
+from app.domain.models import Candle, IndicatorPoint, LargePrint, SymbolSummary
 from app.domain.repository import ReadRepository
 
 _INTERVALS = {"1m", "5m", "1h", "1d"}
@@ -21,6 +21,10 @@ _INTERVALS = {"1m", "5m", "1h", "1d"}
 # every supported type, so the cap is a guard against unbounded work per call,
 # not a limit that clients hit in normal use.
 MAX_BATCH_INDICATORS = 20
+
+# One large-print request may return this many markers. It bounds a single
+# response while still covering a dense 24-hour window at a coarse threshold.
+MAX_LARGE_PRINTS = 1000
 
 
 @dataclass(frozen=True)
@@ -133,6 +137,34 @@ class QueryService:
             from_ms=start_ms,
             to_ms=end_ms,
             rows=screening.rank(rows),
+        )
+
+    async def get_large_prints(
+        self,
+        tenant_id: str,
+        symbol: str,
+        from_ms: int,
+        to_ms: int,
+        min_notional: float = 0.0,
+        limit: int = 500,
+    ) -> list[LargePrint]:
+        """Individual prints above the ingest threshold, oldest first.
+
+        ``min_notional`` narrows the response without changing what ingest
+        stored, so a client can raise the threshold without a reprocess.
+        """
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        if min_notional < 0:
+            raise ValidationError("min_notional must not be negative")
+        if limit < 1 or limit > MAX_LARGE_PRINTS:
+            raise ValidationError(f"limit must be between 1 and {MAX_LARGE_PRINTS}")
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        return await self._repo.large_prints(
+            tenant_id, symbol.strip().upper(), from_ms, to_ms, min_notional, limit
         )
 
     async def list_symbols(self, tenant_id: str) -> list[str]:

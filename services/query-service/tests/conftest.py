@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.domain.models import Candle, SymbolSummary
+from app.domain.models import Candle, LargePrint, SymbolSummary
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -30,14 +30,17 @@ class FakeReadRepository:
         symbols: list[str] | None = None,
         summaries: list[SymbolSummary] | None = None,
         screener_series: dict[str, list[Candle]] | None = None,
+        prints: list[LargePrint] | None = None,
     ) -> None:
         self._candles = candles or []
         self._symbols = symbols or []
         self._summaries = summaries or []
         self._screener_series = screener_series or {}
+        self._prints = prints or []
         self.calls: list[tuple] = []
         self.search_calls: list[tuple] = []
         self.screener_calls: list[tuple] = []
+        self.print_calls: list[tuple] = []
 
     async def candles(self, tenant_id, symbol, interval, from_ms, to_ms):
         self.calls.append((tenant_id, symbol, interval, from_ms, to_ms))
@@ -49,6 +52,19 @@ class FakeReadRepository:
             symbol: [c for c in candles if from_ms <= c.open_time_ms <= to_ms]
             for symbol, candles in self._screener_series.items()
         }
+
+    async def large_prints(
+        self, tenant_id, symbol, from_ms, to_ms, min_notional, limit
+    ):
+        self.print_calls.append(
+            (tenant_id, symbol, from_ms, to_ms, min_notional, limit)
+        )
+        return [
+            print_
+            for print_ in self._prints
+            if from_ms <= print_.ts_ms <= to_ms
+            and print_.notional >= min_notional
+        ][:limit]
 
     async def symbols(self, tenant_id):
         return list(self._symbols)

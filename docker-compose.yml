@@ -162,6 +162,7 @@ services:
       - "9090:9090"
     volumes:
       - ./deploy/prometheus.yaml:/etc/prometheus/prometheus.yaml
+      - ./deploy/prometheus/alerts.yaml:/etc/prometheus/alerts.yaml:ro
       - promdata:/prometheus
     logging: *default-logging
     networks:

@@ -114,6 +114,7 @@ func main() {
 			}),
 		}
 		runner := pipeline.NewStreamRunner(streams, cfg.Symbols, cfg.StreamFlush, proc, logger)
+		runner.SetLargePrintNotional(cfg.LargePrintNotional)
 
 		logger.Info("ingest service starting with WebSocket trade streams",
 			"symbols", cfg.Symbols,
@@ -125,10 +126,11 @@ func main() {
 			os.Exit(1)
 		}
 	} else {
-		sources := []source.Source{
-			source.NewBinanceWithCursors(cfg.BinanceBaseURL, cursors),
-			source.NewCoinbaseWithCursors(cfg.CoinbaseBaseURL, cursors),
-		}
+		binance := source.NewBinanceWithCursors(cfg.BinanceBaseURL, cursors)
+		binance.SetLargePrintNotional(cfg.LargePrintNotional)
+		coinbase := source.NewCoinbaseWithCursors(cfg.CoinbaseBaseURL, cursors)
+		coinbase.SetLargePrintNotional(cfg.LargePrintNotional)
+		sources := []source.Source{binance, coinbase}
 		scheduler := pipeline.NewScheduler(sources, cfg.Symbols, cfg.PollInterval, proc, recorder, logger)
 
 		logger.Info("ingest service starting with REST polling",

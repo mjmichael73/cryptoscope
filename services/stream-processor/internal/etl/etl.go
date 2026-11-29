@@ -28,6 +28,7 @@ type Processor struct {
 	aggregator  *aggregate.Aggregator
 	archive     store.RawArchive
 	candles     store.CandleStore
+	prints      store.LargePrintStore
 	publisher   store.EventPublisher
 	deadLetters store.DeadLetterPublisher
 	eventsTopic string
@@ -38,11 +39,12 @@ type Processor struct {
 // New builds a Processor. The tenant id is passed in because, in this
 // single-tenant ingestion path, every tick belongs to the platform tenant;
 // per-tenant routing lives at the gateway.
-func New(agg *aggregate.Aggregator, archive store.RawArchive, candles store.CandleStore, publisher store.EventPublisher, deadLetters store.DeadLetterPublisher, eventsTopic string, tenantID string, logger *slog.Logger) *Processor {
+func New(agg *aggregate.Aggregator, archive store.RawArchive, candles store.CandleStore, prints store.LargePrintStore, publisher store.EventPublisher, deadLetters store.DeadLetterPublisher, eventsTopic string, tenantID string, logger *slog.Logger) *Processor {
 	return &Processor{
 		aggregator:  agg,
 		archive:     archive,
 		candles:     candles,
+		prints:      prints,
 		publisher:   publisher,
 		deadLetters: deadLetters,
 		eventsTopic: eventsTopic,
@@ -64,6 +66,14 @@ func (p *Processor) Handle(ctx context.Context, msg domain.Message) error {
 
 	if err := p.archive.SaveTick(ctx, p.tenantID, tick); err != nil {
 		return err
+	}
+
+	// Prints are persisted per observation, not per candle: they carry the
+	// trade's own time, which a bar cannot reconstruct.
+	if len(tick.LargePrints) > 0 {
+		if err := p.prints.SaveLargePrints(ctx, p.tenantID, tick.Symbol, tick.LargePrints); err != nil {
+			return err
+		}
 	}
 
 	closed := p.aggregator.Add(tick)

@@ -34,6 +34,9 @@ type Coinbase struct {
 	cursors map[string]int64
 	seeded  map[string]bool
 	store   cursor.Store
+	// largePrintNotional is the minimum trade notional in the quote currency
+	// that is forwarded as a chart marker. Zero disables collection.
+	largePrintNotional float64
 }
 
 // NewCoinbase builds a Coinbase source with in-memory cursors only.
@@ -53,6 +56,12 @@ func NewCoinbaseWithCursors(baseURL string, store cursor.Store) *Coinbase {
 		seeded:  map[string]bool{},
 		store:   store,
 	}
+}
+
+// SetLargePrintNotional configures the notional threshold for forwarding
+// individual trades as large-print markers.
+func (c *Coinbase) SetLargePrintNotional(notional float64) {
+	c.largePrintNotional = notional
 }
 
 // Name returns the provider name.
@@ -151,6 +160,7 @@ func (c *Coinbase) fetchProduct(
 		count, newTrades   int64
 		lastTime           time.Time
 	)
+	prints := newPrintCollector(c.largePrintNotional)
 	for _, trade := range trades {
 		if trade.TradeID <= current {
 			continue
@@ -170,12 +180,21 @@ func (c *Coinbase) fetchProduct(
 			price = p
 		}
 		volume += size
-		if strings.EqualFold(trade.Side, "buy") {
+		// Coinbase reports the maker order side, not the taker side: a maker
+		// sell means the taker bought. Treating "buy" as a taker buy would
+		// invert the taker split and every volume-delta indicator built on it.
+		takerBought := strings.EqualFold(trade.Side, "sell")
+		if takerBought {
 			buy += size
 		}
-		if ts, timeErr := time.Parse(time.RFC3339Nano, trade.Time); timeErr == nil && ts.After(lastTime) {
-			lastTime = ts
+		var tradeMs int64
+		if ts, timeErr := time.Parse(time.RFC3339Nano, trade.Time); timeErr == nil {
+			tradeMs = ts.UnixMilli()
+			if ts.After(lastTime) {
+				lastTime = ts
+			}
 		}
+		prints.add(p, size, takerBought, tradeMs)
 		count++
 	}
 
@@ -204,6 +223,7 @@ func (c *Coinbase) fetchProduct(
 		return domain.Tick{}, &reason, gap, false, nil
 	}
 	tick, ok := buildCoinbaseTick(product, price, volume, buy, lastTime, count, true)
+	tick.LargePrints = prints.result()
 	return tick, nil, gap, ok, nil
 }
 

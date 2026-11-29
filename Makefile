@@ -102,6 +102,23 @@ seed: ## Seed a demo tenant and tracked symbols
 	./scripts/bootstrap.sh
 
 
+# ── Operations ─────────────────────────────────────────────────────────
+
+LOADTEST_ARGS ?= -duration 30s
+
+.PHONY: loadtest
+loadtest: ## Run the HTTP/SSE load test (LOADTEST_ARGS="-base ... -bearer ...")
+	cd tools/loadtest && go run . $(LOADTEST_ARGS)
+
+.PHONY: backup
+backup: ## Dump PostgreSQL, ClickHouse, MongoDB, and Kafka configs (BACKUP_DIR=...)
+	./scripts/backup.sh
+
+.PHONY: restore
+restore: ## Restore a backup directory (RESTORE_CONFIRM=yes BACKUP_DIR=...)
+	./scripts/restore.sh
+
+
 # ── Protobuf ───────────────────────────────────────────────────────────
 
 .PHONY: proto

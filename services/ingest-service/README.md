@@ -8,14 +8,20 @@ Symbols are configured with `INGEST_SYMBOLS`; REST endpoints with `BINANCE_BASE_
 
 Each tick describes the trades that appeared since the previous one: `volume` is the base-asset quantity traded, `buy_volume` is the part where the taker was the buyer, and `trade_count` is how many trades the tick represents. The stream processor adds `volume` to the current candle, so a candle's volume is real interval volume rather than a rolling provider figure. Taker sell volume is `volume - buy_volume`.
 
+Coinbase reports the **maker** order side in both `/products/{id}/trades` and the `matches` channel, so a maker sell is a taker buy. The adapters derive taker buy as `side == "sell"`; treating `buy` as a taker buy inverts taker-buy volume and every volume-delta indicator. Binance reports `m` (buyer is maker), so its taker buy is `!m`. The full mapping is in [docs/trade-semantics.md](../../docs/trade-semantics.md).
+
 A tick is published at most once per symbol per second, because the Redis dedupe key includes the second. Both transports respect that: the REST poller runs on `INGEST_POLL_INTERVAL_SECONDS` (15 seconds by default), and the stream runner folds each second's trades into one tick.
+
+## Large prints
+
+`INGEST_LARGE_PRINT_NOTIONAL` (default `100000`, `0` disables) sets the notional threshold at which an individual trade is attached to its tick as a large print. Notional is `price * size` in the quote currency, so `BTCUSDT` and `BTCUSD` are measured in their own quotes. At most the 20 largest prints per tick are forwarded, so a busy second is sampled rather than complete; the raw-tick archive stores exactly what the tick carried. Prints reach ClickHouse `large_prints` through the stream processor and are served by `GET /v1/large-prints`.
 
 ## Transports
 
 ### REST polling (default)
 
 - **Binance** reads `/api/v3/aggTrades`, following the last aggregate-trade id with `fromId` and reading up to five 1,000-trade pages per poll. A page that would exceed that cap is not lost: the cursor stops at the last trade read, so the next poll continues from there. A buyer-is-maker (`m`) trade is taker sell; the rest are taker buy.
-- **Coinbase** reads `/products/{id}/trades`, keeping the highest `trade_id` seen per product. The page is newest first and capped at 1,000 trades, so a burst larger than that is under-counted; the scheduler logs `trade burst exceeded one page` with the missed count instead of hiding it. Coinbase's ticker `volume` is a rolling 24-hour figure and is deliberately not used.
+- **Coinbase** reads `/products/{id}/trades` (whose `side` is the maker side), keeping the highest `trade_id` seen per product. The page is newest first and capped at 1,000 trades, so a burst larger than that is under-counted; the scheduler logs `trade burst exceeded one page` with the missed count instead of hiding it. Coinbase's ticker `volume` is a rolling 24-hour figure and is deliberately not used.
 
 ### WebSocket streams (`INGEST_WEBSOCKET_ENABLED=true`)
 

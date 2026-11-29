@@ -31,6 +31,9 @@ type StreamRunner struct {
 	flush    time.Duration
 	pipeline *Pipeline
 	logger   *slog.Logger
+	// largePrintNotional is passed to the batcher so trades at or above it are
+	// forwarded as chart markers. Zero disables collection.
+	largePrintNotional float64
 }
 
 // NewStreamRunner builds a runner. A flush interval below one second is raised
@@ -55,11 +58,17 @@ func NewStreamRunner(
 	}
 }
 
+// SetLargePrintNotional configures the notional threshold at or above which a
+// streamed trade is forwarded as a large-print marker.
+func (r *StreamRunner) SetLargePrintNotional(notional float64) {
+	r.largePrintNotional = notional
+}
+
 // Run starts every stream and publishes completed one-second buckets until the
 // context is cancelled. On shutdown the open buckets are drained and published
 // with a fresh context, because the cancelled one cannot reach Kafka.
 func (r *StreamRunner) Run(ctx context.Context) error {
-	batcher := source.NewTradeBatcher()
+	batcher := source.NewTradeBatcherWithThreshold(r.largePrintNotional)
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 

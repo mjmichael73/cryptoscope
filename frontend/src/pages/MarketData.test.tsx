@@ -1,16 +1,17 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MarketData from './MarketData';
 
-const { listSymbols, getCandles, getIndicators } = vi.hoisted(() => ({
+const { listSymbols, getCandles, getIndicators, getLargePrints } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
   getCandles: vi.fn(),
   getIndicators: vi.fn(),
+  getLargePrints: vi.fn(),
 }));
 
 vi.mock('../api/client', () => ({
-  client: { listSymbols, getCandles, getIndicators },
+  client: { listSymbols, getCandles, getIndicators, getLargePrints },
 }));
 
 vi.mock('../hooks/useCandleStream', () => ({
@@ -20,8 +21,12 @@ vi.mock('../hooks/useCandleStream', () => ({
 
 // Charts need layout measurements; record the series each one receives.
 vi.mock('../components/CandleChart', () => ({
-  default: ({ overlays }: { overlays?: unknown[] }) => (
-    <div data-testid="candle-chart" data-overlays={String(overlays?.length ?? 0)} />
+  default: ({ overlays, prints }: { overlays?: unknown[]; prints?: unknown[] }) => (
+    <div
+      data-testid="candle-chart"
+      data-overlays={String(overlays?.length ?? 0)}
+      data-prints={String(prints?.length ?? 0)}
+    />
   ),
 }));
 
@@ -51,6 +56,7 @@ beforeEach(() => {
   listSymbols.mockReset().mockResolvedValue({ symbols: ['BTCUSDT'] });
   getCandles.mockReset().mockResolvedValue({ candles: [] });
   getIndicators.mockReset().mockResolvedValue({ series: {} });
+  getLargePrints.mockReset().mockResolvedValue({ prints: [] });
 });
 
 describe('MarketData page', () => {
@@ -125,6 +131,23 @@ describe('MarketData page', () => {
     expect(chart).not.toHaveAttribute('data-band', 'none');
     expect(screen.getByText('500.00 bps')).toBeInTheDocument();
     expect(getCandles).toHaveBeenCalledWith('BTCUSD', '1m');
+  });
+
+  it('marks large prints on the candle chart and can hide them', async () => {
+    const user = userEvent.setup();
+    getLargePrints.mockResolvedValue({
+      prints: [
+        { ts_ms: 1_700_000_000_000, price: 50_000, size: 4, buy: true, notional: 200_000 },
+      ],
+    });
+    render(<MarketData />);
+
+    const chart = await screen.findByTestId('candle-chart');
+    await waitFor(() => expect(chart).toHaveAttribute('data-prints', '1'));
+    expect(getLargePrints).toHaveBeenCalledWith('BTCUSDT');
+
+    await user.click(screen.getByRole('checkbox', { name: 'Large prints' }));
+    expect(chart).toHaveAttribute('data-prints', '0');
   });
 
   it('hides a series and its empty pane when toggled off', async () => {

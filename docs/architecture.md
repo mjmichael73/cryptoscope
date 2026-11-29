@@ -9,6 +9,7 @@ Binance REST/WS ─┐
                  ├─ ingest-service ── market.ticks.raw ── stream-processor
 Coinbase REST/WS┘                                                                                                ├─ MongoDB raw_ticks
                                                        ├─ ClickHouse candles
+                                                       ├─ ClickHouse large_prints
                                                        ├─ market.ticks.dlq (unparseable payloads)
                                                        └─ domain.events
                                                             └─ alert-service
@@ -26,9 +27,9 @@ The gateway is the client edge. In non-development mode it validates Keycloak RS
 
 | Service | Inputs | Work and outputs |
 | --- | --- | --- |
-| `ingest-service` | Binance and Coinbase public trade REST polling, or their WebSocket trade streams when `INGEST_WEBSOCKET_ENABLED=true` | Folds new trades into one tick per symbol per second with volume, taker-buy split, and trade count; persists trade cursors in Redis, dedupes in Redis, and publishes to Kafka |
+| `ingest-service` | Binance and Coinbase public trade REST polling, or their WebSocket trade streams when `INGEST_WEBSOCKET_ENABLED=true` | Folds new trades into one tick per symbol per second with volume, taker-buy split, trade count, and any prints above the notional threshold; persists trade cursors in Redis, dedupes in Redis, and publishes to Kafka |
 | `stream-processor` | Raw tick topic | Archives ticks in MongoDB, aggregates configured intervals, writes candles to ClickHouse, emits `candle_updated` events, copies unparseable payloads to the dead-letter topic |
-| `query-service` | REST and gRPC requests | Tenant-scoped candle, indicator, symbol-search, and export reads from ClickHouse |
+| `query-service` | REST and gRPC requests | Tenant-scoped candle, indicator, large-print, symbol-search, and export reads from ClickHouse |
 | `command-service` | Gateway HTTP proxy | Tenant-scoped watchlist and alert-rule writes in PostgreSQL; publishes domain events |
 | `alert-service` | Domain-event topic, PostgreSQL, and query-service HTTP | Evaluates alert rules against persisted rolling closes, stores trigger history, runs asynchronous backfill jobs and rule backtests, publishes alert events, dispatches configured notification channels |
 | `api-gateway` | Browser HTTP/SSE | JWT checks, tenant propagation, Redis rate limiting, REST proxying, gRPC translation, SSE fanout |
@@ -38,10 +39,10 @@ The API gateway serves client REST and SSE; query-service also has its own HTTP 
 ## Storage and messaging
 
 - **Kafka** carries `market.ticks.raw` and `domain.events`; `alerts.triggers` is the configured notification event topic. `market.ticks.dlq` holds ticks the stream processor could not parse, with the source topic, partition, offset, key, error, and the original bytes (base64 in JSON) so a record can be inspected and replayed. A dead-letter write must succeed before the source offset is committed, so a broker outage retries the message instead of losing it.
-- **ClickHouse** stores candle rows keyed by tenant, symbol, interval, and open time, including `volume`, `buy_volume`, and `trade_count`. The stream processor uses `ReplacingMergeTree` for repeated writes and adds `buy_volume` to older tables in place.
+- **ClickHouse** stores candle rows keyed by tenant, symbol, interval, and open time, including `volume`, `buy_volume`, and `trade_count`, plus a `large_prints` table keyed by tenant, symbol, trade time, price, size, and taker side. The stream processor uses `ReplacingMergeTree` for repeated writes and adds `buy_volume` to older tables in place.
 
-Volume semantics: both ingestion sources read trades (`/api/v3/aggTrades` and `/products/{id}/trades`), so candle volume is the base-asset quantity traded during that interval rather than a provider's rolling 24-hour figure. `buy_volume` is the taker-buy share; taker sell is `volume - buy_volume`. Binance is read by aggregate-trade id with up to five pages per poll (leftover trades continue next poll), while Coinbase reads one newest-first page, so a Coinbase burst above 1,000 trades per poll under-counts that interval and is logged. Trade cursors are persisted in Redis under a provider and series key, so a restart resumes instead of re-seeding: the REST poller continues from the last counted id and therefore recovers trades that happened while it was down, while a WebSocket stream resumes at the stored id and does not replay exchange history. A missing cursor seeds from the provider's newest trade, and exchange trade ids are additionally deduped per second by the pipeline.
-- **MongoDB** stores individual raw tick documents in `raw_ticks` for audit/replay use.
+Volume semantics: both ingestion sources read trades (`/api/v3/aggTrades` and `/products/{id}/trades`), so candle volume is the base-asset quantity traded during that interval rather than a provider's rolling 24-hour figure. `buy_volume` is the taker-buy share; taker sell is `volume - buy_volume`. Binance is read by aggregate-trade id with up to five pages per poll (leftover trades continue next poll), while Coinbase reads one newest-first page, so a Coinbase burst above 1,000 trades per poll under-counts that interval and is logged. Trade cursors are persisted in Redis under a provider and series key, so a restart resumes instead of re-seeding: the REST poller continues from the last counted id and therefore recovers trades that happened while it was down, while a WebSocket stream resumes at the stored id and does not replay exchange history. A missing cursor seeds from the provider's newest trade, and exchange trade ids are additionally deduped per second by the pipeline. Coinbase reports the maker order side, so taker buy is a maker sell; Binance reports buyer-is-maker, so taker buy is `!m`. Large prints are collected only from trade-level data (never from a rolling ticker), capped at the 20 largest prints per tick, archived with the tick, and written to `large_prints` per observation so each marker keeps its own time and price. [Trade semantics](trade-semantics.md) records the full field mapping and the limits of comparing the venues.
+- **MongoDB** stores individual raw tick documents in `raw_ticks` for audit/replay use, including the prints attached to a tick.
 - **PostgreSQL** holds tenants, watchlists, alert rules, alert triggers, the alert engine's rolling `price_history` closes, `backfill_jobs`, and `backtest_runs`. Command-service migrations define the shared command tables; alert-service reads and writes the alert-owned rows.
 - **Redis** stores gateway rate-limit state and short-lived ingestion dedupe keys.
 
@@ -58,6 +59,7 @@ Services use shared structured logging, OpenTelemetry tracing, and Prometheus me
 - Ingestion uses REST trade polling by default. Setting `INGEST_WEBSOCKET_ENABLED=true` switches both venues to WebSocket trade streams (Binance `aggTrade`, Coinbase `matches`), which deliver every trade, batch to one tick per symbol per second, and reconnect with backoff from a persisted cursor. The two modes are exclusive, because running both would double-count volume for the same second.
 - Coinbase trades USD pairs, so a request for `BTCUSDT` is fetched as the `BTC-USD` product and published as `BTCUSD`. USD and USDT quotes therefore form separate candle series and never blend into one bar; clients that need a USDT series get it from Binance. See [roadmap findings](roadmap.md).
 - Alert-service rolling closes are persisted in PostgreSQL and restored on startup; the HTTP routes scope every read and write to the gateway-forwarded tenant.
+- Large-print markers are a bounded sample: a second with more than 20 qualifying prints keeps the largest 20, and the chart draws at most the largest buy and largest sell per candle. They are markers for reading order flow, not a complete trade log; the raw exchange history remains at the venue.
 - SSE is the implemented live update transport. There is no WebSocket endpoint.
 
 See [ADRs](adr/README.md) for recorded design choices and [API](API.md) for current public routes.

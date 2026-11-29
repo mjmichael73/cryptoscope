@@ -39,6 +39,9 @@ type Binance struct {
 	cursors map[string]int64
 	seeded  map[string]bool
 	store   cursor.Store
+	// largePrintNotional is the minimum trade notional in the quote currency
+	// that is forwarded as a chart marker. Zero disables collection.
+	largePrintNotional float64
 }
 
 // NewBinance builds a Binance source with in-memory cursors only.
@@ -58,6 +61,12 @@ func NewBinanceWithCursors(baseURL string, store cursor.Store) *Binance {
 		seeded:  map[string]bool{},
 		store:   store,
 	}
+}
+
+// SetLargePrintNotional configures the notional threshold for forwarding
+// individual trades as large-print markers.
+func (b *Binance) SetLargePrintNotional(notional float64) {
+	b.largePrintNotional = notional
 }
 
 // Name returns the provider name.
@@ -132,7 +141,7 @@ func (b *Binance) fetchSymbol(ctx context.Context, symbol string, result *FetchR
 		next = trades[len(trades)-1].ID + 1
 	}
 
-	tick, parsed := aggregateBinanceTrades(symbol, all)
+	tick, parsed := aggregateBinanceTrades(symbol, all, b.largePrintNotional)
 	if len(all) > 0 {
 		// Advance past trades that cannot be parsed too, or one bad trade would
 		// block the cursor and retry forever.
@@ -221,13 +230,14 @@ func (b *Binance) fetchPage(
 // buy volume is the quantity of trades where the buyer was not the maker, so
 // the remaining volume is taker sell volume.
 func aggregateBinanceTrades(
-	symbol string, trades []binanceAggTrade,
+	symbol string, trades []binanceAggTrade, minNotional float64,
 ) (domain.Tick, bool) {
 	var (
 		price, volume, buyVolume float64
 		lastTs                   int64
 		count                    int64
 	)
+	prints := newPrintCollector(minNotional)
 	for _, trade := range trades {
 		qty, err := parseFloat(trade.Qty)
 		if err != nil || qty < 0 {
@@ -239,12 +249,14 @@ func aggregateBinanceTrades(
 		}
 		price = p
 		volume += qty
-		if !trade.BuyerIsMaker {
+		takerBought := !trade.BuyerIsMaker
+		if takerBought {
 			buyVolume += qty
 		}
 		if trade.Time > 0 {
 			lastTs = trade.Time
 		}
+		prints.add(p, qty, takerBought, trade.Time)
 		count++
 	}
 	if count == 0 {
@@ -257,12 +269,13 @@ func aggregateBinanceTrades(
 		buyVolume = volume
 	}
 	return domain.Tick{
-		Symbol:     symbol,
-		Price:      price,
-		Volume:     volume,
-		BuyVolume:  buyVolume,
-		TradeCount: count,
-		Source:     "binance",
-		TsMillis:   lastTs,
+		Symbol:      symbol,
+		Price:       price,
+		Volume:      volume,
+		BuyVolume:   buyVolume,
+		TradeCount:  count,
+		Source:      "binance",
+		TsMillis:    lastTs,
+		LargePrints: prints.result(),
 	}, true
 }

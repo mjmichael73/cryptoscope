@@ -86,7 +86,9 @@ func main() {
 	deadLetters := kafka.NewProducerWithTransport(cfg.KafkaBrokers, cfg.DeadLetterTopic, kafkaTransport)
 	defer deadLetters.Close()
 
-	proc := etl.New(aggregator, archive, candles, producer, deadLetters, cfg.EventsTopic, cfg.TenantID, logger)
+	// The candle store also owns the large_prints table, so one ClickHouse
+	// connection serves both writes.
+	proc := etl.New(aggregator, archive, candles, candles, producer, deadLetters, cfg.EventsTopic, cfg.TenantID, logger)
 
 	consumer := kafka.NewConsumerWithTransport(cfg.KafkaBrokers, cfg.TicksTopic, cfg.ConsumerGroup, kafkaTransport)
 	defer consumer.Close()

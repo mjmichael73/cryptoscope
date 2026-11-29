@@ -10,6 +10,7 @@ import type {
   DeliveryAttempt,
   IndicatorPoint,
   IndicatorSeries,
+  LargePrint,
   NotificationChannel,
   NotificationChannelKind,
   NotificationDelivery,
@@ -131,6 +132,15 @@ export const client = {
       period: String(period),
     });
     return api(`/v1/indicators/batch?${p}`);
+  },
+
+  getLargePrints(
+    symbol: string,
+    minNotional?: number,
+  ): Promise<{ prints: LargePrint[] }> {
+    const p = new URLSearchParams({ symbol });
+    if (minNotional) p.set('min_notional', String(minNotional));
+    return api(`/v1/large-prints?${p}`);
   },
 
   getScreener(

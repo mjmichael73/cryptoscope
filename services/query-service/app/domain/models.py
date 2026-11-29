@@ -19,6 +19,18 @@ class Candle:
 
 
 @dataclass(frozen=True)
+class LargePrint:
+    """One trade above the ingest notional threshold."""
+
+    ts_ms: int
+    price: float
+    size: float
+    # buy is True when the taker was the buyer.
+    buy: bool
+    notional: float
+
+
+@dataclass(frozen=True)
 class IndicatorPoint:
     time_ms: int
     value: float

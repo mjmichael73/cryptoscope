@@ -42,6 +42,15 @@ func (m *memCandleStore) SaveCandles(_ context.Context, _ string, candles []doma
 	return nil
 }
 
+type memLargePrintStore struct {
+	prints []domain.LargePrint
+}
+
+func (m *memLargePrintStore) SaveLargePrints(_ context.Context, _ string, _ string, prints []domain.LargePrint) error {
+	m.prints = append(m.prints, prints...)
+	return nil
+}
+
 type memEventPublisher struct {
 	events []domain.CandleUpdatedEvent
 }
@@ -71,6 +80,7 @@ func (m *memDeadLetterPublisher) Publish(_ context.Context, _ string, value any)
 type pipeline struct {
 	archive     *memArchive
 	candles     *memCandleStore
+	prints      *memLargePrintStore
 	publisher   *memEventPublisher
 	deadLetters *memDeadLetterPublisher
 	processor   *etl.Processor
@@ -79,14 +89,16 @@ type pipeline struct {
 func newPipeline(intervals []string) *pipeline {
 	archive := &memArchive{}
 	candles := &memCandleStore{}
+	prints := &memLargePrintStore{}
 	publisher := &memEventPublisher{}
 	deadLetters := &memDeadLetterPublisher{}
 	agg := aggregate.New(intervals)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	proc := etl.New(agg, archive, candles, publisher, deadLetters, "domain.events", "tenant-1", logger)
+	proc := etl.New(agg, archive, candles, prints, publisher, deadLetters, "domain.events", "tenant-1", logger)
 	return &pipeline{
 		archive:     archive,
 		candles:     candles,
+		prints:      prints,
 		publisher:   publisher,
 		deadLetters: deadLetters,
 		processor:   proc,

@@ -24,6 +24,19 @@ type DeadLetter struct {
 	FailedAtMs  int64  `json:"failed_at_ms"`
 }
 
+// LargePrint is one trade that crossed the ingest notional threshold. It keeps
+// the trade's own time and price, so a chart can mark the print itself rather
+// than a bar aggregate.
+type LargePrint struct {
+	TsMillis int64   `json:"ts_millis"`
+	Price    float64 `json:"price"`
+	Size     float64 `json:"size"`
+	// Buy reports whether the taker was the buyer.
+	Buy bool `json:"buy"`
+	// Notional is Price * Size in the quote currency.
+	Notional float64 `json:"notional"`
+}
+
 // Tick mirrors the message produced by the ingest service. The processor only
 // reads ticks, so this is a lean copy of the fields it needs.
 type Tick struct {
@@ -36,6 +49,9 @@ type Tick struct {
 	// the tick represents (0 for older producers, which count as one tick).
 	BuyVolume  float64 `json:"buy_volume"`
 	TradeCount int64   `json:"trade_count"`
+	// LargePrints carries the prints above the ingest threshold for this
+	// observation. Older producers simply omit it.
+	LargePrints []LargePrint `json:"large_prints,omitempty"`
 }
 
 // Candle is an aggregated open, high, low, close bar for one symbol over one

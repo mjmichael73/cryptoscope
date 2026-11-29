@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — 2026-11-30
+- Coinbase taker side: both adapters treated the maker-side `side` field as the taker side, so `buy_volume` on every `*-USD` series held taker-sell volume and `cvd`/`taker_buy_ratio` read backwards. A maker sell is now a taker buy in the REST and WebSocket paths, with tests covering both directions and the docs recording the venue convention
+
+### Added — 2026-11-30
+- Large-print trade markers (roadmap HP-3 finish): ingest attaches individual trades at or above `INGEST_LARGE_PRINT_NOTIONAL` (default 100000, `0` disables) to their tick, keeping at most the 20 largest per tick. The tick archive stores them, the stream processor writes a new ClickHouse `large_prints` table keyed by trade identity, and tenant-scoped `GET /v1/large-prints` serves them oldest first with an optional `min_notional` filter. The Market Data candle chart marks the largest taker buy and sell per bar, aligned to the candle that contains the print, and can hide them
+- Production-operations harnesses: `tools/loadtest` (stdlib HTTP/SSE load generator with p50/p95/p99 and JSON reports, `make loadtest`), `deploy/prometheus/alerts.yaml` (scrape failure, ingest staleness, fetch error ratio, missing symbols) loaded by `deploy/prometheus.yaml`, `docs/operations.md` (SLIs, proposed SLOs, thresholds, error-budget policy), `docs/performance.md` (empty baseline table and measurement caveats), incident/backup/outage runbooks, and `scripts/backup.sh` / `scripts/restore.sh` with a dry-run mode. No baseline run or restore drill was executed
+- `docs/trade-semantics.md`: field-by-field comparison of Binance `aggTrades`/`aggTrade` and Coinbase `trades`/`matches`, taker-side derivation, aggregation and drop limits, quote separation, and the definition and bounds of a large print
+
 ### Added — 2026-11-29
 - WebSocket trade streams (roadmap HP-3): `INGEST_WEBSOCKET_ENABLED=true` replaces REST polling with the Binance `aggTrade` and Coinbase `matches` feeds. Streams manage their own subscriptions (Binance combined streams are split into connections of 100 symbols), reconnect with capped exponential backoff plus jitter, refresh their read deadline per message, and close on context cancellation. Trades are folded into one tick per symbol per second, because the pipeline's dedupe key includes the second, and the runner drains the open second on shutdown
 - Durable trade cursors: `internal/cursor` stores the last counted trade per provider and series in Redis (`ingest:cursors:<provider>:<series>`, seven-day TTL). Both REST sources and both streams load and advance it, so a restart resumes instead of re-seeding from the newest trade: the REST poller now recovers trades that happened while it was down, and a replayed or reconnected trade cannot double-count volume. A cursor store failure is logged as a poll warning and never drops ticks

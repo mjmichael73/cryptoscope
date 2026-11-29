@@ -1,0 +1,77 @@
+# Prometheus rules for cryptoscope.
+#
+# Thresholds are chosen against the shipping defaults and must be re-tuned when
+# the corresponding settings change:
+#
+#   - Ingest staleness uses 300s, i.e. 20 missed 15s polls
+#     (INGEST_POLL_INTERVAL_SECONDS). Raise it if the poll interval is raised.
+#   - Fetch errors are evaluated as a ratio so a low-traffic provider does not
+#     alert on one isolated failure.
+#
+# Only metrics the services actually export are referenced here: ingest
+# coverage metrics plus the standard `up` scrape signal. Gateway and
+# query-service HTTP latency are instrumented with OpenTelemetry traces, not
+# Prometheus histograms, so the latency SLO in docs/operations.md has no alert
+# rule until those metrics exist. That gap is recorded there rather than hidden
+# behind an invented metric name.
+groups:
+  - name: cryptoscope-availability
+    rules:
+      - alert: CryptoscopeScrapeTargetDown
+        # Only the Go services expose a Prometheus endpoint today. The scrape
+        # config still lists command-service and query-service /metrics targets,
+        # which those services do not serve; alerting on them would be permanent
+        # noise. See docs/operations.md.
+        expr: up{job=~"ingest-service|stream-processor|api-gateway"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} is not being scraped"
+          description: >-
+            Prometheus has failed to scrape {{ $labels.instance }} for two
+            minutes. Check the pod/container and its metrics port.
+
+  - name: cryptoscope-ingestion
+    rules:
+      - record: cryptoscope:ingest_fetch_error_ratio:rate5m
+        expr: >-
+          sum by (source) (rate(cryptoscope_ingest_fetch_total{outcome="error"}[5m]))
+          /
+          clamp_min(sum by (source) (rate(cryptoscope_ingest_fetch_total[5m])), 0.001)
+
+      - alert: CryptoscopeIngestStale
+        expr: time() - max by (source) (cryptoscope_ingest_last_success_timestamp_seconds) > 300
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.source }} ingestion has produced no ticks"
+          description: >-
+            The last successful {{ $labels.source }} poll is more than five
+            minutes old. Check provider reachability and ingest-service logs
+            for fetch errors.
+
+      - alert: CryptoscopeIngestFetchErrors
+        expr: cryptoscope:ingest_fetch_error_ratio:rate5m > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.source }} polls are failing"
+          description: >-
+            More than 10% of {{ $labels.source }} polls failed over five
+            minutes. A partial batch is not an error, so this is a provider or
+            transport problem rather than one unlisted symbol.
+
+      - alert: CryptoscopeIngestMissingSymbols
+        expr: sum by (source, symbol) (increase(cryptoscope_ingest_missing_symbols_total[15m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.source }} cannot price {{ $labels.symbol }}"
+          description: >-
+            {{ $labels.symbol }} produced no tick from {{ $labels.source }} for
+            15 minutes. Check for a delisting, a symbol mapping change, or a
+            provider outage.

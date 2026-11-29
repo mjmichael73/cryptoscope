@@ -7,7 +7,12 @@ import IndicatorChart, {
 import SpreadChart from "../components/SpreadChart";
 import { downloadBlob, useCandleStream } from "../hooks/useCandleStream";
 import { MIN_BASELINE_POINTS, spreadStats, type SpreadStats } from "../lib/spread";
-import type { Candle, IndicatorPoint, IndicatorSeries } from "../types";
+import type {
+  Candle,
+  IndicatorPoint,
+  IndicatorSeries,
+  LargePrint,
+} from "../types";
 
 const INTERVALS = ["1m", "5m", "1h", "1d"];
 
@@ -89,6 +94,8 @@ export default function MarketData() {
     () => new Set(DEFAULT_VISIBLE),
   );
   const [loadingIndicators, setLoadingIndicators] = useState(false);
+  const [prints, setPrints] = useState<LargePrint[]>([]);
+  const [showPrints, setShowPrints] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -142,6 +149,17 @@ export default function MarketData() {
     }
   }, [symbol, interval_]);
 
+  // Large prints are individual trades above the ingest threshold, so they are
+  // fetched on their own rather than derived from a candle aggregate.
+  const loadPrints = useCallback(async () => {
+    try {
+      const r = await client.getLargePrints(symbol);
+      setPrints(r.prints);
+    } catch {
+      // Keep the previous markers rather than blanking the chart on one failure.
+    }
+  }, [symbol]);
+
   // The spread view reads the same tenant-scoped candle endpoint for both legs,
   // so the pair is always aligned by candle open time and never interpolated.
   const loadSpread = useCallback(async () => {
@@ -170,12 +188,13 @@ export default function MarketData() {
     const refresh = () => {
       void loadCandles();
       void loadIndicators();
+      void loadPrints();
     };
 
     refresh();
     const timer = window.setInterval(refresh, 60_000);
     return () => window.clearInterval(timer);
-  }, [loadCandles, loadIndicators, symbol, interval_]);
+  }, [loadCandles, loadIndicators, loadPrints, symbol, interval_]);
 
   useEffect(() => {
     if (!symbol) return;
@@ -321,6 +340,16 @@ export default function MarketData() {
           <h3 className="text-sm font-medium text-gray-300">
             Candles — {symbol} ({interval_})
           </h3>
+          <label className="flex items-center gap-2 text-xs text-gray-400">
+            <input
+              type="checkbox"
+              aria-label="Large prints"
+              checked={showPrints}
+              onChange={() => setShowPrints((previous) => !previous)}
+              className="accent-violet-500"
+            />
+            Large prints
+          </label>
           <span
             aria-live="polite"
             className={`rounded-full px-2.5 py-1 text-xs ${
@@ -339,7 +368,11 @@ export default function MarketData() {
             Loading...
           </div>
         ) : (
-          <CandleChart candles={candles} overlays={overlaySeries} />
+          <CandleChart
+            candles={candles}
+            overlays={overlaySeries}
+            prints={showPrints ? prints : []}
+          />
         )}
       </div>
 

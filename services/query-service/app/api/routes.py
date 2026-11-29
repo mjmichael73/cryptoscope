@@ -20,6 +20,8 @@ from app.api.schemas import (
     CandleOut,
     IndicatorBatchOut,
     IndicatorPointOut,
+    LargePrintListOut,
+    LargePrintOut,
     ScreenerOut,
     ScreenerRowOut,
     SymbolSearchOut,
@@ -157,6 +159,41 @@ async def get_screener(
             )
             for row in result.rows
         ],
+    )
+
+
+@router.get("/large-prints", response_model=LargePrintListOut)
+async def get_large_prints(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    from_ms: int = Query(default=0),
+    to_ms: int = Query(default=2**63 - 1),
+    min_notional: float = Query(default=0.0),
+    limit: int = Query(default=500),
+) -> LargePrintListOut:
+    """Trades above the ingest threshold, oldest first.
+
+    ``min_notional`` filters what is returned; it does not change what ingest
+    stored, so raising it never requires a reprocess.
+    """
+    try:
+        prints = await _service(request).get_large_prints(
+            tenant.id, symbol, from_ms, to_ms, min_notional, limit
+        )
+    except ValidationError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    return LargePrintListOut(
+        prints=[
+            LargePrintOut(
+                ts_ms=p.ts_ms,
+                price=p.price,
+                size=p.size,
+                buy=p.buy,
+                notional=p.notional,
+            )
+            for p in prints
+        ]
     )
 
 
