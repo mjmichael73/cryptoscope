@@ -394,6 +394,11 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+    # The UI is served by the dev profile: it depends on Keycloak, and Compose
+    # rejects a default project where an unprofiled service depends on a
+    # profiled one. `make up` enables the profile; `make up-all` runs the
+    # frontend on the host instead.
+    profiles: ["dev"]
     ports:
       - "5173:80"
     depends_on:

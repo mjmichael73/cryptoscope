@@ -10,6 +10,10 @@
 # copied; topics are recreated from the description dump and the pipeline
 # refills candles from live ticks.
 #
+# The script checks that the PostgreSQL dump and MongoDB archive are non-empty
+# and records source row counts in counts.txt, which scripts/restore.sh compares
+# against the restored target.
+#
 # Usage:
 #   POSTGRES_DSN=... ./scripts/backup.sh
 #   BACKUP_DIR=/secure/cryptoscope-2026-11-30 DRY_RUN=1 ./scripts/backup.sh
@@ -94,6 +98,36 @@ run_shell "$COMPOSE exec -T kafka kafka-topics --bootstrap-server localhost:9092
 run_shell "$COMPOSE exec -T kafka kafka-configs --bootstrap-server localhost:9092 --describe --all --entity-type topics > \"$BACKUP_DIR/kafka-topic-configs.txt\""
 
 if [ "$DRY_RUN" != "1" ]; then
+  note "validating artifacts"
+  [ -s "$BACKUP_DIR/postgres.dump" ] || fail "postgres.dump is empty"
+  [ -s "$BACKUP_DIR/mongo-$MONGO_DB.archive.gz" ] || fail "MongoDB archive is empty"
+  [ -s "$BACKUP_DIR/kafka-topics.txt" ] ||
+    printf '    warning: kafka-topics.txt is empty; the broker described no topics\n'
+
+  note "row counts -> $BACKUP_DIR/counts.txt"
+  counts_file="$BACKUP_DIR/counts.txt"
+  : >"$counts_file"
+  record_count() { printf '%s|%s|%s\n' "$1" "$2" "$3" >>"$counts_file"; }
+  pg_count() {
+    if [ -n "${PG_CONTAINER:-}" ]; then
+      docker exec "$PG_CONTAINER" psql "$POSTGRES_DSN" -tAc "$1"
+    else
+      psql "$POSTGRES_DSN" -tAc "$1"
+    fi
+  }
+  for table in alert_rules alert_triggers price_history watchlists; do
+    n=$(pg_count "SELECT count(*) FROM $table" 2>/dev/null | tr -d '[:space:]') || n=""
+    [ -n "$n" ] && record_count postgres "$table" "$n"
+  done
+  for table in candles large_prints; do
+    [ -f "$BACKUP_DIR/clickhouse-$table.native" ] || continue
+    n=$($COMPOSE exec -T clickhouse clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --database "$CLICKHOUSE_DB" --query "SELECT count() FROM $table" 2>/dev/null | tr -d '[:space:]') || n=""
+    [ -n "$n" ] && record_count clickhouse "$table" "$n"
+  done
+  n=$($COMPOSE exec -T mongo mongosh --quiet "$MONGO_URI" --eval "print(db.getSiblingDB('$MONGO_DB').raw_ticks.countDocuments())" 2>/dev/null | tr -d '[:space:]') || n=""
+  [ -n "$n" ] && record_count mongo raw_ticks "$n"
+  note "wrote $counts_file"
+
   {
     printf 'created_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     printf 'git_commit=%s\n' "$(git rev-parse HEAD 2>/dev/null || echo unknown)"

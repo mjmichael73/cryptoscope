@@ -104,5 +104,10 @@ without a matching measurement are placeholders and must be labelled as such.
   `2026-11-30-stream.json`, summarized in `docs/performance.md`). The stream run
   is a 150 s smoke baseline, and neither report records the symbol set, candle
   interval, per-service resource limits, or the rate limit in force.
-- The backup and restore scripts have syntax and dry-run checks only; no restore
-  drill has been executed.
+- The backup and restore drill was executed on 2026-12-01 against a local
+  Compose stack and a scratch project/database: every restored count matched the
+  backup, and it took 6 s to back up and 3 s to restore a 33 KB PostgreSQL dump,
+  379 candles, 75 prints, and 1,416 raw documents. That is a procedure check on
+  a tiny dataset, not a measured production RTO; Prometheus, Loki, and Grafana
+  state remain unbacked-up. Details are in
+  `docs/runbooks/backup-restore.md`.

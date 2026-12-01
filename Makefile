@@ -32,7 +32,7 @@ up: ## Apply database migrations, then start all services via Docker
 
 .PHONY: up-all
 up-all: ## Start backend services + frontend dev server with hot-reload
-	$(COMPOSE) up -d --build postgres clickhouse mongo redis zookeeper kafka \
+	$(COMPOSE) up -d --build clickhouse mongo redis zookeeper kafka \
 		otel-collector prometheus grafana \
 		ingest-service stream-processor command-service query-service api-gateway alert-service
 	@echo ""

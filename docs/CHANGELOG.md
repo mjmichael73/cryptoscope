@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — 2026-12-01
+- Restore safety and verification: `scripts/restore.sh` now preflights the backup artifacts, `pg_restore`/`psql` (host or `PG_CONTAINER`), `CLICKHOUSE_USER`/`CLICKHOUSE_PASSWORD`, and the presence of every target ClickHouse table before the first destructive step, so a new stack without the `candles`/`large_prints` schema no longer replaces PostgreSQL and then dies on `TRUNCATE`. The post-restore check uses `PG_CONTAINER` when set, compares PostgreSQL, ClickHouse, and MongoDB row counts with the backup's `counts.txt`, and exits non-zero on a mismatch instead of swallowing `psql: command not found` behind `|| true`. `scripts/backup.sh` fails on an empty PostgreSQL dump or MongoDB archive and records source counts in `counts.txt`
+- `docker-compose.yml` could not be parsed without `--profile dev`: `frontend` depended on the profiled `keycloak`, so plain `docker compose` commands failed at config time, and `make up-all` also listed a `postgres` service the file does not define. The frontend now carries the `dev` profile (already enabled by `make up`), and `make up-all` no longer names `postgres`
+
+### Testing — 2026-12-01
+- Backup/restore drill (roadmap priority 3): the procedure was executed end to end against a local Compose stack and a scratch project plus database, restoring 379 candles, 75 large prints, 1,416 raw ticks, 1 rule, 1 watchlist, 2 triggers, and 227 price-history closes with every count matching the source. Measured 6 s to back up and 3 s to restore; the defects the drill exposed are listed above and the results are recorded in `docs/runbooks/backup-restore.md`
+
 ### Fixed — 2026-11-30
 - Coinbase taker side: both adapters treated the maker-side `side` field as the taker side, so `buy_volume` on every `*-USD` series held taker-sell volume and `cvd`/`taker_buy_ratio` read backwards. A maker sell is now a taker buy in the REST and WebSocket paths, with tests covering both directions and the docs recording the venue convention
 - Binance taker side: both Binance payloads carry an `M` (ignore) flag after `m` (buyer is maker), and Go's JSON decoder matches field names case-insensitively, so `M` overwrote `m` and every Binance trade decoded as a taker sell. `buy_volume` stayed zero on all `BTCUSDT` series, which made `cvd` and `taker_buy_ratio` read one-sided. Both adapters now model `M` explicitly and ignore it, with tests pinning the decoding and taker split for the REST and WebSocket paths
