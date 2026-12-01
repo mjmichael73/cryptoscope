@@ -50,6 +50,15 @@ taker buy as `side == "sell"`; the tests in `coinbase_test.go` and
 Binance reports the buyer-is-maker flag per aggregate trade, so taker buy is the
 complement of `m`. This is the same convention the REST adapter has always used.
 
+One trap: both Binance payloads also carry an **`M`** (ignore) flag immediately
+after `m`. Go's JSON decoder matches field names case-insensitively, so decoding
+`m` into a struct without an explicit `M` field lets the later `M` key overwrite
+the taker side. Before that was fixed, every Binance trade decoded as
+`m: false` (taker sell), `buy_volume` stayed zero on all `BTCUSDT` series, and
+`cvd` and `taker_buy_ratio` read one-sided. Both adapters now model `M`
+explicitly and ignore it; `binance_taker_side_test.go` pins the decoding for both
+paths.
+
 ## Known differences that matter for analysis
 
 - **Aggregation granularity.** Binance `aggTrade` groups the fills of one taker

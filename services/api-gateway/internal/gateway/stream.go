@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mojimich2015/cryptoscope/libs/go/tenant"
+	cryptov1 "github.com/mojimich2015/cryptoscope/proto/cryptoscope/v1"
 )
 
 const streamPollInterval = 5 * time.Second
@@ -51,19 +52,24 @@ type StreamHub struct {
 	clients map[*streamClient]struct{}
 	// cursors tracks the last polled timestamp per active series.
 	cursors map[streamSeries]time.Time
-	logger  *slog.Logger
-	stop    chan struct{}
+	// lastCandle is the newest candle open_time already delivered per series.
+	// Persisted candles only appear once their interval closes, so polls read
+	// an overlapping window and this keeps delivered bars from repeating.
+	lastCandle map[streamSeries]int64
+	logger     *slog.Logger
+	stop       chan struct{}
 }
 
 // NewStreamHub creates a hub that periodically fetches new candles and
 // broadcasts them to the clients subscribed to each series.
 func NewStreamHub(g *Gateway, logger *slog.Logger) *StreamHub {
 	h := &StreamHub{
-		gateway: g,
-		clients: make(map[*streamClient]struct{}),
-		cursors: make(map[streamSeries]time.Time),
-		logger:  logger,
-		stop:    make(chan struct{}),
+		gateway:    g,
+		clients:    make(map[*streamClient]struct{}),
+		cursors:    make(map[streamSeries]time.Time),
+		lastCandle: make(map[streamSeries]int64),
+		logger:     logger,
+		stop:       make(chan struct{}),
 	}
 	go h.poll()
 	return h
@@ -78,11 +84,18 @@ func (h *StreamHub) addClient(c *streamClient) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.clients[c] = struct{}{}
+	now := time.Now()
 	for _, series := range c.series {
 		if _, ok := h.cursors[series]; !ok {
 			// New subscriptions start from now; the client already loaded
 			// history for the series it asked for.
-			h.cursors[series] = time.Now()
+			h.cursors[series] = now
+		}
+		if _, ok := h.lastCandle[series]; !ok {
+			// The latest closed bar is the one the client already has, so the
+			// first event it sees is the next bar to close.
+			width := streamIntervalMs[series.Interval]
+			h.lastCandle[series] = now.Truncate(width).Add(-width).UnixMilli()
 		}
 	}
 	subscriber := ""
@@ -103,6 +116,7 @@ func (h *StreamHub) removeClient(c *streamClient) {
 	for _, series := range c.series {
 		if !h.seriesHasClientsLocked(series) {
 			delete(h.cursors, series)
+			delete(h.lastCandle, series)
 		}
 	}
 	h.logger.Debug("SSE client disconnected", "total", len(h.clients))
@@ -197,10 +211,11 @@ func (h *StreamHub) fetchSeries(series streamSeries) {
 	ctx, cancel := context.WithTimeout(context.Background(), streamPollInterval)
 	defer cancel()
 
-	// Re-read the bar that is still open as well as anything newer: an open
-	// candle is rewritten in place while its interval runs, so a poll that only
-	// asked for bars after the cursor would stay silent until the bar closed.
-	lookback := streamIntervalMs[series.Interval]
+	// Candles are written only when their interval closes, so the newest bar in
+	// the store is up to one interval behind the wall clock. Read two intervals
+	// back to always include it; lastCandle stops the overlap from repeating a
+	// bar that was already delivered.
+	lookback := 2 * streamIntervalMs[series.Interval]
 	candles, err := h.gateway.query.GetCandles(ctx, series.TenantID, series.Symbol, series.Interval, from.Add(-lookback).UnixMilli(), now.UnixMilli())
 	if err != nil {
 		h.logger.Warn("SSE candle fetch failed",
@@ -212,7 +227,18 @@ func (h *StreamHub) fetchSeries(series streamSeries) {
 		return
 	}
 
+	fresh := make([]*cryptov1.Candle, 0, len(candles))
+	h.mu.Lock()
 	for _, c := range candles {
+		if c.OpenTime <= h.lastCandle[series] {
+			continue
+		}
+		fresh = append(fresh, c)
+		h.lastCandle[series] = c.OpenTime
+	}
+	h.mu.Unlock()
+
+	for _, c := range fresh {
 		h.broadcast(series, "candle", map[string]any{
 			"open_time_ms": c.OpenTime,
 			"open":         c.Open,

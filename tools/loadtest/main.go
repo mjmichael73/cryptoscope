@@ -61,6 +61,7 @@ type endpointResult struct {
 	Name        string        `json:"endpoint"`
 	Requests    int64         `json:"requests"`
 	Errors      int64         `json:"errors"`
+	RateLimited int64         `json:"rate_limited"`
 	StatusCodes map[int]int64 `json:"status_codes"`
 	P50Ms       float64       `json:"p50_ms"`
 	P95Ms       float64       `json:"p95_ms"`
@@ -186,7 +187,12 @@ func runAPI(ctx context.Context, client *http.Client, cfg config) []endpointResu
 				results[index].Requests++
 				results[index].StatusCodes[status]++
 				results[index].latencies = append(results[index].latencies, elapsed)
-				if err != nil || status >= 500 || status == http.StatusTooManyRequests {
+				switch {
+				case status == http.StatusTooManyRequests:
+					// Backpressure, not a server failure: a run that hits the
+					// limiter is measuring the limiter, not the read path.
+					results[index].RateLimited++
+				case err != nil || status >= 500:
 					results[index].Errors++
 				}
 				mu.Unlock()
@@ -228,12 +234,12 @@ func summarizeEndpoint(result *endpointResult, duration time.Duration) {
 	result.latencies = nil
 }
 
+// streamRetryDelay keeps a failing or rejected connection from turning into a
+// tight reconnect loop against the gateway.
+const streamRetryDelay = 500 * time.Millisecond
+
 // runStream opens one SSE connection per worker and counts candle events.
 func runStream(ctx context.Context, client *http.Client, cfg config) (*streamResult, error) {
-	token, err := mintStreamToken(ctx, client, cfg)
-	if err != nil {
-		return nil, err
-	}
 	result := &streamResult{}
 	var mu sync.Mutex
 	deadline := time.Now().Add(cfg.Duration)
@@ -244,6 +250,19 @@ func runStream(ctx context.Context, client *http.Client, cfg config) (*streamRes
 		go func() {
 			defer wg.Done()
 			for time.Now().Before(deadline) {
+				// Tokens are short-lived and the server caps a connection's
+				// lifetime, so every reconnect needs a fresh one.
+				token, err := mintStreamToken(ctx, client, cfg)
+				if err != nil {
+					mu.Lock()
+					result.Errors++
+					mu.Unlock()
+					if ctx.Err() != nil {
+						return
+					}
+					time.Sleep(streamRetryDelay)
+					continue
+				}
 				events, connectLatency, err := readStream(ctx, client, cfg, token, deadline)
 				mu.Lock()
 				result.Connections++
@@ -255,6 +274,9 @@ func runStream(ctx context.Context, client *http.Client, cfg config) (*streamRes
 				mu.Unlock()
 				if ctx.Err() != nil {
 					return
+				}
+				if err != nil {
+					time.Sleep(streamRetryDelay)
 				}
 			}
 		}()
@@ -364,8 +386,8 @@ func printReport(rep report, w io.Writer) {
 	fmt.Fprintf(w, "scenario %s against %s (%d clients, %.0fs)\n",
 		rep.Scenario, rep.Base, rep.Concurrency, rep.DurationSec)
 	for _, endpoint := range rep.Endpoints {
-		fmt.Fprintf(w, "  %-18s requests=%-6d errors=%-4d p50=%.1fms p95=%.1fms p99=%.1fms rps=%.1f\n",
-			endpoint.Name, endpoint.Requests, endpoint.Errors,
+		fmt.Fprintf(w, "  %-18s requests=%-6d errors=%-4d 429=%-5d p50=%.1fms p95=%.1fms p99=%.1fms rps=%.1f\n",
+			endpoint.Name, endpoint.Requests, endpoint.Errors, endpoint.RateLimited,
 			endpoint.P50Ms, endpoint.P95Ms, endpoint.P99Ms, endpoint.Throughput)
 	}
 	if rep.Stream != nil {

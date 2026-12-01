@@ -70,6 +70,26 @@ func TestRunAPICountsFailures(t *testing.T) {
 	}
 }
 
+func TestRunAPISeparatesRateLimitingFromErrors(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer server.Close()
+
+	rep, err := run(context.Background(), server.Client(), testConfig(server.URL))
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	for _, endpoint := range rep.Endpoints {
+		if endpoint.Errors != 0 {
+			t.Fatalf("429 must not count as a server error: %+v", endpoint)
+		}
+		if endpoint.RateLimited == 0 {
+			t.Fatalf("expected the 429 responses to be counted: %+v", endpoint)
+		}
+	}
+}
+
 func TestPercentiles(t *testing.T) {
 	samples := []time.Duration{}
 	for i := 1; i <= 100; i++ {

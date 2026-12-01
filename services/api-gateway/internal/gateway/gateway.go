@@ -437,7 +437,7 @@ func (g *Gateway) addInternalAuth(r *http.Request) {
 }
 
 // streamIntervalMs is the width of each supported candle interval. The stream
-// hub uses it to re-read the bar that is still open.
+// hub uses it to bound its read window and to seed the last delivered bar.
 var streamIntervalMs = map[string]time.Duration{
 	"1m": time.Minute,
 	"5m": 5 * time.Minute,

@@ -1,0 +1,48 @@
+{
+  "base": "http://localhost:8080",
+  "scenario": "api",
+  "started_at": "2026-11-29T21:44:33Z",
+  "duration_seconds": 60,
+  "concurrency": 8,
+  "endpoints": [
+    {
+      "endpoint": "candles",
+      "requests": 6011,
+      "errors": 0,
+      "rate_limited": 0,
+      "status_codes": {
+        "200": 6011
+      },
+      "p50_ms": 27.054,
+      "p95_ms": 47.122,
+      "p99_ms": 60.26,
+      "requests_per_second": 100.18333333333334
+    },
+    {
+      "endpoint": "indicators_batch",
+      "requests": 6011,
+      "errors": 0,
+      "rate_limited": 0,
+      "status_codes": {
+        "200": 6011
+      },
+      "p50_ms": 24.377,
+      "p95_ms": 41.33,
+      "p99_ms": 54.869,
+      "requests_per_second": 100.18333333333334
+    },
+    {
+      "endpoint": "screener",
+      "requests": 6011,
+      "errors": 0,
+      "rate_limited": 0,
+      "status_codes": {
+        "200": 6011
+      },
+      "p50_ms": 22.607,
+      "p95_ms": 37.962,
+      "p99_ms": 51.953,
+      "requests_per_second": 100.18333333333334
+    }
+  ]
+}

@@ -409,7 +409,7 @@ func TestStreamRouteRejectsExpiredToken(t *testing.T) {
 	assertRejectedStream(t, gw, "/v1/candles/stream?token="+url.QueryEscape(token)+"&symbol=BTCUSDT&interval=1m")
 }
 
-func TestStreamHubRefetchesTheOpenBar(t *testing.T) {
+func TestStreamHubRefetchesTheLastClosedBar(t *testing.T) {
 	fake := &fakeQueryService{}
 	hub := newStreamHub(&Gateway{query: fake, logger: testLogger()})
 	defer hub.Stop()
@@ -422,13 +422,42 @@ func TestStreamHubRefetchesTheOpenBar(t *testing.T) {
 	if len(calls) != 1 {
 		t.Fatalf("expected one query, got %+v", calls)
 	}
-	// The open bar may have started up to one interval before the cursor, so
-	// the read must start that far back or the bar is never re-delivered.
-	if calls[0].from > time.Now().Add(-time.Hour).UnixMilli() {
-		t.Fatalf("expected the read to start one interval back, got %d", calls[0].from)
+	// Closed bars land in the store up to one interval after the latest poll
+	// cursor, so the read must reach two intervals back or the bar is missed.
+	if calls[0].from > time.Now().Add(-2*time.Hour).UnixMilli() {
+		t.Fatalf("expected the read to start two intervals back, got %d", calls[0].from)
 	}
 	if calls[0].to < time.Now().Add(-time.Minute).UnixMilli() {
 		t.Fatalf("expected the read to end at the poll time, got %d", calls[0].to)
+	}
+}
+
+func TestStreamHubDeliversAClosedBarOnce(t *testing.T) {
+	closed := testCandle(100)
+	fake := &fakeQueryService{candles: map[string][]*cryptov1.Candle{
+		"tenant-a": {closed},
+	}}
+	hub := newStreamHub(&Gateway{query: fake, logger: testLogger()})
+	defer hub.Stop()
+
+	series := streamSeries{TenantID: "tenant-a", Symbol: "BTCUSDT", Interval: "1m"}
+	client := newTestClient(series)
+	hub.addClient(client)
+
+	hub.fetchSeries(series)
+	select {
+	case msg := <-client.ch:
+		assertContainsEvent(t, msg, "candle")
+	case <-time.After(time.Second):
+		t.Fatal("client did not receive the closed candle")
+	}
+
+	// The next poll re-reads the same bar; it must not be broadcast twice.
+	hub.fetchSeries(series)
+	select {
+	case msg := <-client.ch:
+		t.Fatalf("the same bar was delivered twice: %s", msg)
+	case <-time.After(100 * time.Millisecond):
 	}
 }
 
@@ -776,11 +805,12 @@ func testLogger() *slog.Logger {
 
 func newStreamHub(gw *Gateway) *StreamHub {
 	return &StreamHub{
-		gateway: gw,
-		clients: make(map[*streamClient]struct{}),
-		cursors: make(map[streamSeries]time.Time),
-		logger:  gw.logger,
-		stop:    make(chan struct{}),
+		gateway:    gw,
+		clients:    make(map[*streamClient]struct{}),
+		cursors:    make(map[streamSeries]time.Time),
+		lastCandle: make(map[streamSeries]int64),
+		logger:     gw.logger,
+		stop:       make(chan struct{}),
 	}
 }
 

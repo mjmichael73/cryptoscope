@@ -325,8 +325,10 @@ services:
       # KEYCLOAK_* env vars are intentionally omitted in dev mode.
       # DEV_MODE=true bypasses auth. For production set KEYCLOAK_JWKS_URL,
       # KEYCLOAK_ISSUER, KEYCLOAK_AUDIENCE and deploy a Keycloak instance.
-      RATE_LIMIT_REQUESTS_PER_MINUTE: "120"
-      RATE_LIMIT_BURST: "40"
+      # Interpolated so a load-test run can raise the ceiling without
+      # editing the file. Measurement runs must record the limit used.
+      RATE_LIMIT_REQUESTS_PER_MINUTE: ${RATE_LIMIT_REQUESTS_PER_MINUTE:-120}
+      RATE_LIMIT_BURST: ${RATE_LIMIT_BURST:-40}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       OTEL_SERVICE_NAMESPACE: cryptoscope
       PROMETHEUS_METRICS_PORT: "9100"

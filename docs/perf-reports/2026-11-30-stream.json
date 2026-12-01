@@ -1,0 +1,15 @@
+{
+  "base": "http://localhost:8080",
+  "scenario": "stream",
+  "started_at": "2026-11-29T21:58:38Z",
+  "duration_seconds": 150,
+  "concurrency": 3,
+  "stream": {
+    "connections": 3,
+    "events": 6,
+    "errors": 0,
+    "connect_p50_ms": 0.52,
+    "connect_p95_ms": 0.52,
+    "events_per_second": 0.04
+  }
+}

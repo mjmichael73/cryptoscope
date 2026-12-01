@@ -1,9 +1,10 @@
 # Service levels and operations
 
 This page defines what "healthy" means for cryptoscope, which signals measure
-it, and where the operational procedures live. The SLO targets are **proposed**
-and have not been validated against a measured baseline; `docs/performance.md`
-records how to produce one, and `tools/loadtest` is the harness.
+it, and where the operational procedures live. The SLO targets are **proposed**.
+`docs/performance.md` records a measured local-stack baseline (candle read p95
+47 ms at concurrency 8, zero rate-limited responses) to check them against; that
+number is not production capacity, and `tools/loadtest` is the harness.
 
 ## Service-level indicators
 
@@ -41,8 +42,10 @@ adding the endpoints is a prerequisite for the availability SLO.
 | Alert evaluation lag | < 60 s behind the newest candle | 1 hour | SQL against `price_history` |
 | Backup restore drill | Restore verified within RTO (proposed 4 h) | per drill | `docs/runbooks/backup-restore.md` |
 
-The latency targets are intentionally modest starting points to be replaced by
-the measured baseline, not claims about current performance.
+The latency targets remain proposals. The recorded local baseline clears the
+300 ms candle-read p95 by a wide margin at concurrency 8, but it was measured on
+one Compose host with the gateway rate limit raised and no production data
+volume, so it neither justifies tightening the target nor proves availability.
 
 ## Alert thresholds
 
@@ -96,7 +99,10 @@ without a matching measurement are placeholders and must be labelled as such.
 
 - The alert rules load through Prometheus configuration, but they were not
   evaluated against a running Prometheus for this change.
-- The load-test harness has unit tests; no baseline run against a full stack has
-  been recorded.
+- The load-test harness has unit tests and two recorded runs against a local
+  Compose stack (`docs/perf-reports/2026-11-30-api.json` and
+  `2026-11-30-stream.json`, summarized in `docs/performance.md`). The stream run
+  is a 150 s smoke baseline, and neither report records the symbol set, candle
+  interval, per-service resource limits, or the rate limit in force.
 - The backup and restore scripts have syntax and dry-run checks only; no restore
   drill has been executed.

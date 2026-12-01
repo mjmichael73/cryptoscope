@@ -78,6 +78,11 @@ type binanceAggTrade struct {
 	Qty          string `json:"q"`
 	Time         int64  `json:"T"`
 	BuyerIsMaker bool   `json:"m"`
+	// Ignore is Binance's "M" flag. It is modelled explicitly because Go's
+	// JSON decoder falls back to case-insensitive matching: without this
+	// field the later "M" key overwrote BuyerIsMaker, so every Binance trade
+	// decoded as a taker sell and buy_volume stayed zero.
+	Ignore bool `json:"M"`
 }
 
 // Fetch reads new aggregate trades for each requested symbol and folds them

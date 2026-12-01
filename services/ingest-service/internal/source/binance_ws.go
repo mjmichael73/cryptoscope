@@ -197,6 +197,10 @@ type binanceStreamTrade struct {
 	Quantity    string `json:"q"`
 	Time        int64  `json:"T"`
 	Maker       bool   `json:"m"`
+	// Ignore is Binance's "M" flag. Without an explicit field, Go's
+	// case-insensitive JSON matching maps "M" onto Maker and overwrites the
+	// taker side. See binanceAggTrade.
+	Ignore bool `json:"M"`
 }
 
 // parseBinanceStreamTrade maps one stream frame into a Trade. ok is false for a
