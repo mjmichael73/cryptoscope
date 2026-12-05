@@ -49,7 +49,7 @@ class BackfillRequest(BaseModel):
 
     symbol: str = Field(min_length=1, max_length=32)
     interval: str = Field(default="1m", max_length=8)
-    days: int = Field(default=7, ge=1, le=90)
+    days: int = Field(default=7, ge=1, le=481)
     to_ms: int | None = Field(default=None, gt=0)
 
 

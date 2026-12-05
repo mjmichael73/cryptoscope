@@ -5,6 +5,19 @@ import { useAuth } from '../auth/AuthContext';
 import type { BackfillJob } from '../types';
 
 const INTERVALS = ['1m', '5m', '1h', '1d'];
+// Whole-day request limits whose worker windows cover at most 481 candles.
+const MAX_LOOKBACK_DAYS: Record<string, number> = {
+  '1m': 1,
+  '5m': 2,
+  '1h': 21,
+  '1d': 481,
+};
+const MAX_LOOKBACK_RANGE: Record<string, string> = {
+  '1m': '8 hours, 1 minute',
+  '5m': '1 day, 16 hours, 5 minutes',
+  '1h': '20 days, 1 hour',
+  '1d': '481 days',
+};
 const POLL_MS = 2000;
 
 const STATUS_STYLES: Record<BackfillJob['status'], string> = {
@@ -21,9 +34,11 @@ function isActive(job: BackfillJob): boolean {
 
 export default function Admin() {
   const { isAdmin } = useAuth();
-  const [symbol, setSymbol] = useState('BTCUSDT');
+  const [symbol, setSymbol] = useState('');
+  const [symbols, setSymbols] = useState<string[]>([]);
+  const [allSymbols, setAllSymbols] = useState(false);
   const [interval, setInterval] = useState('1m');
-  const [days, setDays] = useState('7');
+  const [days, setDays] = useState('1');
   const [creating, setCreating] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
@@ -42,6 +57,16 @@ export default function Admin() {
   useEffect(() => {
     if (isAdmin) void load();
   }, [isAdmin, load]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    void client.listSymbols().then((result) => {
+      setSymbols(result.symbols);
+      setSymbol((current) => current || result.symbols[0] || '');
+    }).catch((reason) => {
+      setError(reason instanceof Error ? reason.message : 'Could not load symbols');
+    });
+  }, [isAdmin]);
 
   // Refresh while a job is queued or running so the status reaches the
   // terminal state without the admin reloading the page.
@@ -92,22 +117,42 @@ export default function Admin() {
     setSuccess(null);
 
     const parsedDays = Number(days);
-    if (!Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 90) {
-      setError('Days must be a whole number between 1 and 90');
+    if (!Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > MAX_LOOKBACK_DAYS[interval]) {
+      setError(`Days must be a whole number between 1 and ${MAX_LOOKBACK_DAYS[interval]} for ${interval}`);
+      return;
+    }
+    const targets = allSymbols ? symbols : [symbol];
+    if (targets.length === 0) {
+      setError('No registered symbols are available to backfill');
       return;
     }
 
     setCreating(true);
+    let queued = 0;
     try {
-      const job = await client.createBackfillJob({
-        symbol: symbol.trim().toUpperCase(),
-        interval,
-        days: parsedDays,
-      });
-      setSuccess(`Backfill queued for ${job.symbol} ${job.interval}`);
+      for (const target of targets) {
+        await client.createBackfillJob({
+          symbol: target,
+          interval,
+          days: parsedDays,
+        });
+        queued += 1;
+        if (allSymbols) {
+          setSuccess(`Queued ${queued} of ${targets.length} symbol backfills (${interval})`);
+        }
+        if (allSymbols && queued < targets.length) {
+          await new Promise((resolve) => window.setTimeout(resolve, 550));
+        }
+      }
+      setSuccess(allSymbols
+        ? `Backfills queued for all ${queued} symbols (${interval})`
+        : `Backfill queued for ${targets[0]} ${interval}`);
       await load();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Backfill could not be queued');
+      const detail = reason instanceof Error ? reason.message : 'Backfill could not be queued';
+      const queuedText = allSymbols ? `Queued ${queued} of ${targets.length} symbol backfills before an error. ` : '';
+      setError(`${queuedText}${detail}`);
+      if (allSymbols) await load();
     } finally {
       setCreating(false);
     }
@@ -140,14 +185,26 @@ export default function Admin() {
             <label htmlFor="backfill-symbol" className="mb-1 block text-xs text-gray-500">
               Symbol
             </label>
-            <input
+            <select
               id="backfill-symbol"
               className="w-full rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-sm"
               value={symbol}
               onChange={(event) => setSymbol(event.target.value)}
-              placeholder="BTCUSDT"
+              disabled={allSymbols || symbols.length === 0}
               required
-            />
+            >
+              {symbols.map((item) => <option key={item} value={item}>{item}</option>)}
+              {symbols.length === 0 && <option value="">No registered symbols</option>}
+            </select>
+            <label className="mt-2 flex min-h-11 items-center gap-2 text-xs text-gray-300">
+              <input
+                type="checkbox"
+                checked={allSymbols}
+                onChange={(event) => setAllSymbols(event.target.checked)}
+                disabled={symbols.length === 0 || creating}
+              />
+              Backfill all {symbols.length} registered symbols
+            </label>
           </div>
           <div>
             <label htmlFor="backfill-interval" className="mb-1 block text-xs text-gray-500">
@@ -157,7 +214,11 @@ export default function Admin() {
               id="backfill-interval"
               className="w-full rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-sm"
               value={interval}
-              onChange={(event) => setInterval(event.target.value)}
+              onChange={(event) => {
+                const nextInterval = event.target.value;
+                setInterval(nextInterval);
+                setDays((current) => String(Math.min(Number(current) || 1, MAX_LOOKBACK_DAYS[nextInterval])));
+              }}
             >
               {INTERVALS.map((iv) => (
                 <option key={iv} value={iv}>
@@ -175,19 +236,24 @@ export default function Admin() {
               className="w-full rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-sm"
               type="number"
               min={1}
-              max={90}
+              max={MAX_LOOKBACK_DAYS[interval]}
               value={days}
               onChange={(event) => setDays(event.target.value)}
               required
             />
+            <p className="mt-1 text-xs text-gray-500">
+              Accepted: 1–{MAX_LOOKBACK_DAYS[interval]} days. The worker caps this at {MAX_LOOKBACK_RANGE[interval]}.
+            </p>
           </div>
           <div className="flex items-end">
             <button
               type="submit"
-              disabled={creating}
+              disabled={creating || symbols.length === 0}
               className="min-h-11 rounded bg-violet-600 px-4 py-1.5 text-sm font-medium transition-colors hover:bg-violet-500 disabled:opacity-50"
             >
-              {creating ? 'Queueing…' : 'Queue backfill'}
+              {creating
+                ? `Queueing ${allSymbols ? 'all symbols' : 'backfill'}…`
+                : allSymbols ? 'Queue all backfills' : 'Queue backfill'}
             </button>
           </div>
         </div>

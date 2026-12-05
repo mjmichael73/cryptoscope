@@ -48,8 +48,8 @@ def compute_window(
     """Pick a range no wider than needed to fill the comparator window.
 
     ``days`` is an upper bound from the admin request, but a backfill only
-    needs ``maxlen`` closes. Bounding by interval here keeps a 90-day request
-    for 1m candles from pulling ~130k rows out of ClickHouse.
+    needs ``maxlen`` closes. Bounding by interval prevents a long request from
+    pulling more rows out of ClickHouse than the rolling history can retain.
     """
     interval_ms = INTERVAL_MS[interval]
     needed = (maxlen + 1) * interval_ms

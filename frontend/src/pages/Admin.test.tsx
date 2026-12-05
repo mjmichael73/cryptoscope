@@ -5,16 +5,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackfillJob } from '../types';
 import Admin from './Admin';
 
-const { createBackfillJob, listBackfillJobs, cancelBackfillJob, retryBackfillJob, auth } =
+const { createBackfillJob, listBackfillJobs, listSymbols, cancelBackfillJob, retryBackfillJob, auth } =
   vi.hoisted(() => ({
     createBackfillJob: vi.fn(),
     listBackfillJobs: vi.fn(),
+    listSymbols: vi.fn(),
     cancelBackfillJob: vi.fn(),
     retryBackfillJob: vi.fn(),
     auth: { isAdmin: true },
   }));
 vi.mock('../api/client', () => ({
-  client: { createBackfillJob, listBackfillJobs, cancelBackfillJob, retryBackfillJob },
+  client: { createBackfillJob, listBackfillJobs, listSymbols, cancelBackfillJob, retryBackfillJob },
 }));
 vi.mock('../auth/AuthContext', () => ({ useAuth: () => auth }));
 
@@ -41,6 +42,7 @@ beforeEach(() => {
   auth.isAdmin = true;
   createBackfillJob.mockReset();
   listBackfillJobs.mockReset().mockResolvedValue([]);
+  listSymbols.mockReset().mockResolvedValue({ symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'] });
   cancelBackfillJob.mockReset();
   retryBackfillJob.mockReset();
   vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
@@ -63,19 +65,18 @@ describe('Admin page', () => {
     ]);
     renderPage();
 
-    const symbol = screen.getByLabelText('Symbol');
-    await user.clear(symbol);
-    await user.type(symbol, 'ethusdt');
+    await screen.findByRole('option', { name: 'BTCUSDT' });
+    await user.selectOptions(screen.getByLabelText('Symbol'), 'ETHUSDT');
     await user.selectOptions(screen.getByLabelText('Interval'), '5m');
     const days = screen.getByLabelText('Lookback (days)');
     await user.clear(days);
-    await user.type(days, '30');
+    await user.type(days, '2');
     await user.click(screen.getByRole('button', { name: 'Queue backfill' }));
 
     expect(createBackfillJob).toHaveBeenCalledWith({
       symbol: 'ETHUSDT',
       interval: '5m',
-      days: 30,
+      days: 2,
     });
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Backfill queued for ETHUSDT 5m',
@@ -163,13 +164,14 @@ describe('Admin page', () => {
     const user = userEvent.setup();
     renderPage();
 
+    await screen.findByRole('option', { name: 'BTCUSDT' });
     const days = screen.getByLabelText('Lookback (days)');
     await user.clear(days);
     await user.type(days, '91');
     await user.click(screen.getByRole('button', { name: 'Queue backfill' }));
 
     expect(createBackfillJob).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toHaveTextContent('Days must be a whole number between 1 and 90');
+    expect(screen.getByRole('alert')).toHaveTextContent('Days must be a whole number between 1 and 1 for 1m');
   });
 
   it('shows the API error when the job cannot be queued', async () => {
@@ -177,6 +179,7 @@ describe('Admin page', () => {
     createBackfillJob.mockRejectedValue(new Error('alert service rejected the backfill'));
     renderPage();
 
+    await screen.findByRole('option', { name: 'BTCUSDT' });
     await user.click(screen.getByRole('button', { name: 'Queue backfill' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('alert service rejected the backfill');

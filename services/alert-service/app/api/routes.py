@@ -31,7 +31,7 @@ from app.api.schemas import (
     RuleChannelsOut,
 )
 from app.domain.backtest import MAX_BARS, bar_count
-from app.infra.backfill import compute_window
+from app.infra.backfill import INTERVAL_MS, compute_window
 from app.infra.backfill_store import (
     cancel_job,
     create_job,
@@ -150,6 +150,13 @@ async def create_backfill_price_history_job(
 
     settings = getattr(request.app.state, "settings", None)
     maxlen = getattr(settings, "price_history_maxlen", DEFAULT_MAXLEN)
+    max_window_ms = (maxlen + 1) * INTERVAL_MS[payload.interval]
+    max_days = (max_window_ms + 86_400_000 - 1) // 86_400_000
+    if payload.days > max_days:
+        raise HTTPException(
+            status_code=422,
+            detail=f"days must be between 1 and {max_days} for {payload.interval}",
+        )
     from_ms, to_ms = compute_window(
         to_ms=to_ms,
         days=payload.days,

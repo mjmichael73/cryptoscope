@@ -13,9 +13,25 @@ import (
 	"github.com/mojimich2015/cryptoscope/services/api-gateway/internal/auth"
 )
 
-// maxBackfillDays bounds how far back an admin can ask to backfill. The alert
-// service narrows the actual candle request to its history size.
-const maxBackfillDays = 90
+// maxBackfillBars is the default rolling history (480) plus the worker's
+// boundary candle. The alert service narrows requests to its configured size.
+const maxBackfillBars = 481
+
+var backfillIntervalMillis = map[string]int64{
+	"1m": 60_000,
+	"5m": 300_000,
+	"1h": 3_600_000,
+	"1d": 86_400_000,
+}
+
+func maxBackfillDaysForInterval(interval string) int {
+	intervalMs := backfillIntervalMillis[interval]
+	if intervalMs == 0 {
+		return 0
+	}
+	windowMs := int64(maxBackfillBars) * intervalMs
+	return int((windowMs + 86_400_000 - 1) / 86_400_000)
+}
 
 // RequireRealmRole rejects requests whose validated token does not carry role.
 // It expects AuthMiddleware to have placed claims in the request context.
@@ -75,9 +91,13 @@ func (g *Gateway) backfillPriceHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Days == 0 {
 		req.Days = 7
+		if maxDays := maxBackfillDaysForInterval(interval); req.Days > maxDays {
+			req.Days = maxDays
+		}
 	}
-	if req.Days < 1 || req.Days > maxBackfillDays {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("days must be between 1 and %d", maxBackfillDays))
+	intervalMaxDays := maxBackfillDaysForInterval(interval)
+	if req.Days < 1 || req.Days > intervalMaxDays {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("days must be between 1 and %d for %s", intervalMaxDays, interval))
 		return
 	}
 	if req.ToMs < 0 || req.ToMs > time.Now().Add(time.Minute).UnixMilli() {
