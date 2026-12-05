@@ -1,0 +1,497 @@
+# cryptoscope SELF-CONTAINED local development stack.
+#
+# This is the clean-checkout variant of docker-compose.yml: it bundles its
+# own PostgreSQL on a Compose-managed network, so no external
+# shared-services-network or shared PostgreSQL is needed. The canonical
+# docker-compose.yml deliberately stays on the shared-services topology —
+# do not make it self-contained; change this file instead.
+#
+# Usage:
+#   docker compose -f docker-compose.local.yml up -d --build
+# or `make up-local`.
+#
+# Usage:
+#   docker compose up -d --build
+#   docker compose logs -f
+#   docker compose down -v
+
+name: cryptoscope
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+    # Stamp each container's service name into its log lines so Fluent Bit
+    # (deploy/fluent-bit/fluent-bit.conf) can promote it to the Loki label.
+    labels: "com.docker.compose.service,com.docker.swarm.service.name"
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        mkdir -p /opt/keycloak/data/import
+        escaped_password=$$(printf '%s' "$$KEYCLOAK_DEMO_PASSWORD" | sed 's/[\\&|]/\\\\&/g')
+        sed "s|__KEYCLOAK_DEMO_PASSWORD__|$$escaped_password|g" /opt/keycloak/realm-template/realm-export.json > /opt/keycloak/data/import/realm-export.json
+        exec /opt/keycloak/bin/kc.sh start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HTTP_RELATIVE_PATH: /auth
+      KEYCLOAK_DEMO_PASSWORD: ${KEYCLOAK_DEMO_PASSWORD:-demo-password}
+    volumes:
+      - ./deploy/keycloak:/opt/keycloak/realm-template:ro
+    ports:
+      - "8081:8080"
+    profiles: ["dev"]
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  # ---------------------------------------------------------------------------
+  # Data stores
+  # ---------------------------------------------------------------------------
+  # Postgres runs in-stack so a clean checkout starts with no external
+  # prerequisites: `cp .env.example .env && make up-local`. To use an externally
+  # managed PostgreSQL instead, set POSTGRES_DSN in .env to its DSN and drop
+  # this service (and the command/alert depends_on entries) from your local
+  # copy of this file.
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cryptoscope}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cryptoscope}
+      POSTGRES_DB: ${POSTGRES_DB:-cryptoscope}
+    ports:
+      # Loopback only: the application services reach it over
+      # cryptoscope-network; the host port is for local psql inspection.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.3-alpine
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:?Set CLICKHOUSE_USER in .env}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
+      CLICKHOUSE_DB: cryptoscope
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    volumes:
+      - chdata:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8123/ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  mongo:
+    image: mongo:7.0
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?Set MONGO_ROOT_USERNAME in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in .env}
+      MONGO_INITDB_DATABASE: cryptoscope
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodata:/data/db
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh --quiet -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD"
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      # Host 6379 belongs to the shared-services redis; expose this one on 6380.
+      - "6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  # ---------------------------------------------------------------------------
+  # Message broker
+  # ---------------------------------------------------------------------------
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.12
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.12
+    depends_on:
+      zookeeper:
+        condition: service_started
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    ports:
+      - "9092:9092"
+    healthcheck:
+      test: ["CMD", "kafka-topics", "--bootstrap-server", "localhost:9092", "--list"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  # ---------------------------------------------------------------------------
+  # Observability
+  # ---------------------------------------------------------------------------
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.100.0
+    command: ["--config=/etc/otel-collector.yaml"]
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    volumes:
+      - ./deploy/otel-collector.yaml:/etc/otel-collector.yaml
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yaml
+      - --storage.tsdb.path=/prometheus
+      - --web.console.libraries=/usr/share/prometheus/console_libraries
+      - --web.console.templates=/usr/share/prometheus/consoles
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./deploy/prometheus.yaml:/etc/prometheus/prometheus.yaml
+      - ./deploy/prometheus/alerts.yaml:/etc/prometheus/alerts.yaml:ro
+      - promdata:/prometheus
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  grafana:
+    image: grafana/grafana:11.6.16
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?Set GRAFANA_ADMIN_USER in .env}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_INSTALL_PLUGINS: ""
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafanadata:/var/lib/grafana
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning
+      - ./deploy/grafana-dashboards:/var/lib/grafana/dashboards
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  # ---------------------------------------------------------------------------
+  # Application services
+  # ---------------------------------------------------------------------------
+  ingest-service:
+    build:
+      context: .
+      dockerfile: services/ingest-service/Dockerfile
+    environment:
+      LOG_LEVEL: debug
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_TOPIC_TICKS: market.ticks.raw
+      REDIS_ADDR: redis:6379
+      BINANCE_BASE_URL: https://api.binance.com
+      COINBASE_BASE_URL: https://api.exchange.coinbase.com
+      INGEST_SYMBOLS: BTCUSDT,ETHUSDT,SOLUSDT
+      INGEST_POLL_INTERVAL_SECONDS: 15
+      # Exchange WebSocket trade streams are the default; set to "false" to
+      # fall back to REST trade polling instead.
+      INGEST_WEBSOCKET_ENABLED: "true"
+      BINANCE_STREAM_URL: wss://stream.binance.com:9443/stream
+      COINBASE_STREAM_URL: wss://ws-feed.exchange.coinbase.com
+      INGEST_STREAM_FLUSH_SECONDS: 1
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_SERVICE_NAMESPACE: cryptoscope
+      PROMETHEUS_METRICS_PORT: "9100"
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  stream-processor:
+    build:
+      context: .
+      dockerfile: services/stream-processor/Dockerfile
+    environment:
+      LOG_LEVEL: debug
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_TOPIC_TICKS: market.ticks.raw
+      KAFKA_TOPIC_TICKS_DLQ: market.ticks.dlq
+      KAFKA_CONSUMER_GROUP: cryptoscope
+      MONGO_URI: mongodb://${MONGO_ROOT_USERNAME:?Set MONGO_ROOT_USERNAME in .env}:${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in .env}@mongo:27017/?authSource=admin
+      MONGO_DB: cryptoscope
+      CLICKHOUSE_ADDR: clickhouse:9000
+      CLICKHOUSE_DB: cryptoscope
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:?Set CLICKHOUSE_USER in .env}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
+      # Match the demo tenant seeded by command-service migrations and used by the frontend.
+      TENANT_ID: 11111111-2222-3333-4444-555555555555
+      PROCESSOR_INTERVALS: 1m,5m,1h,1d
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_SERVICE_NAMESPACE: cryptoscope
+      PROMETHEUS_METRICS_PORT: "9100"
+    depends_on:
+      kafka:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  command-service:
+    build:
+      context: .
+      dockerfile: services/command-service/Dockerfile
+    environment:
+      LOG_LEVEL: debug
+      POSTGRES_DSN: ${POSTGRES_DSN:-postgresql://${POSTGRES_USER:-cryptoscope}:${POSTGRES_PASSWORD:-cryptoscope}@postgres:5432/${POSTGRES_DB:-cryptoscope}}
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_TOPIC_EVENTS: domain.events
+      COMMAND_SERVICE_HTTP_PORT: "8002"
+      # Shared with the gateway; the gateway presents it on every proxied
+      # request so the service can reject callers that bypass the gateway.
+      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:?Set INTERNAL_AUTH_TOKEN in .env}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_SERVICE_NAMESPACE: cryptoscope
+    ports:
+      # Internal only: the gateway is the API edge.
+      - "127.0.0.1:8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    command: >
+      sh -c "python -m app.migrate && uvicorn app.main:app --host 0.0.0.0 --port 8002"
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  query-service:
+    build:
+      context: .
+      dockerfile: services/query-service/Dockerfile
+    environment:
+      LOG_LEVEL: debug
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_HTTP_PORT: 8123
+      CLICKHOUSE_DB: cryptoscope
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:?Set CLICKHOUSE_USER in .env}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
+      QUERY_SERVICE_HTTP_PORT: "8001"
+      QUERY_SERVICE_GRPC_PORT: "9001"
+      # Shared with the gateway; required on both the HTTP and gRPC surfaces.
+      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:?Set INTERNAL_AUTH_TOKEN in .env}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_SERVICE_NAMESPACE: cryptoscope
+    ports:
+      # Internal only: the gateway is the API edge.
+      - "127.0.0.1:8001:8001"
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: services/api-gateway/Dockerfile
+    environment:
+      LOG_LEVEL: debug
+      # DEV_MODE=true is only accepted when the environment is explicitly
+      # development; the gateway refuses to start otherwise.
+      CRYPTOSCOPE_ENV: development
+      DEV_MODE: "true"
+      API_GATEWAY_HTTP_PORT: "8080"
+      QUERY_SERVICE_GRPC_ADDR: query-service:9001
+      QUERY_SERVICE_HTTP_ADDR: http://query-service:8001
+      COMMAND_SERVICE_HTTP_ADDR: http://command-service:8002
+      ALERT_SERVICE_HTTP_ADDR: http://alert-service:8003
+      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:?Set INTERNAL_AUTH_TOKEN in .env}
+      REDIS_ADDR: redis:6379
+      # KEYCLOAK_* env vars are intentionally omitted in dev mode.
+      # DEV_MODE=true bypasses auth. For production set KEYCLOAK_JWKS_URL,
+      # KEYCLOAK_ISSUER, KEYCLOAK_AUDIENCE and deploy a Keycloak instance.
+      # Interpolated so a load-test run can raise the ceiling without
+      # editing the file. Measurement runs must record the limit used.
+      RATE_LIMIT_REQUESTS_PER_MINUTE: ${RATE_LIMIT_REQUESTS_PER_MINUTE:-120}
+      RATE_LIMIT_BURST: ${RATE_LIMIT_BURST:-40}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_SERVICE_NAMESPACE: cryptoscope
+      PROMETHEUS_METRICS_PORT: "9100"
+    ports:
+      - "8080:8080"
+    depends_on:
+      query-service:
+        condition: service_started
+      command-service:
+        condition: service_started
+      alert-service:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  alert-service:
+    build:
+      context: .
+      dockerfile: services/alert-service/Dockerfile
+    environment:
+      LOG_LEVEL: debug
+      POSTGRES_DSN: ${POSTGRES_DSN:-postgresql://${POSTGRES_USER:-cryptoscope}:${POSTGRES_PASSWORD:-cryptoscope}@postgres:5432/${POSTGRES_DB:-cryptoscope}}
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_TOPIC_EVENTS: domain.events
+      KAFKA_TOPIC_ALERTS: alerts.triggers
+      ALERT_SERVICE_HTTP_PORT: "8003"
+      INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:?Set INTERNAL_AUTH_TOKEN in .env}
+      # Async price-history backfill reads candles through query-service.
+      QUERY_SERVICE_URL: http://query-service:8001
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_SERVICE_NAMESPACE: cryptoscope
+      # --- Notification channels (all optional, empty = disabled) ---
+      # Uncomment and configure the channels you want to enable.
+      #
+      # Email (SMTP) — sends alert emails via an SMTP server.
+      # SMTP_HOST: ""
+      # SMTP_PORT: "587"
+      # SMTP_USERNAME: ""
+      # SMTP_PASSWORD: ""
+      # SMTP_FROM: "alerts@example.com"
+      # SMTP_TO: "ops@example.com"  # comma-separated for multiple recipients
+      #
+      # Slack — posts rich-formatted alerts to a Slack incoming webhook.
+      # SLACK_WEBHOOK_URL: ""
+      #
+      # Generic webhook — POSTs JSON trigger data to any HTTP endpoint.
+      # ALERT_WEBHOOK_URL: ""
+      # ALERT_WEBHOOK_AUTH: ""  # e.g. "Bearer <token>"
+    ports:
+      # Internal only: the gateway is the API edge.
+      - "127.0.0.1:8003:8003"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    # The UI is served by the dev profile: it depends on Keycloak, and Compose
+    # rejects a default project where an unprofiled service depends on a
+    # profiled one. `make up` enables the profile; `make up-all` runs the
+    # frontend on the host instead.
+    profiles: ["dev"]
+    ports:
+      - "5173:80"
+    depends_on:
+      api-gateway:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  # ---------------------------------------------------------------------------
+  # Log shipping (opt-in)
+  # ---------------------------------------------------------------------------
+  # Start with: docker compose --profile logs up -d loki fluent-bit
+  # Fluent Bit tails every container's json-file logs and ships them to Loki;
+  # explore them in Grafana (Loki datasource is auto-provisioned).
+  loki:
+    image: grafana/loki:3.4.2
+    command: ["-config.file=/etc/loki/loki-config.yaml"]
+    profiles: ["logs"]
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./deploy/loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      - lokidata:/loki
+    logging: *default-logging
+    networks:
+      - cryptoscope-network
+
+  # Its own logging driver is `none` so it cannot tail itself into a loop.
+  fluent-bit:
+    image: fluent/fluent-bit:3.2.10
+    profiles: ["logs"]
+    volumes:
+      - ./deploy/fluent-bit:/fluent-bit/etc:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - fluentbitstorage:/var/log/fluent-bit-storage
+    logging:
+      driver: none
+    depends_on:
+      loki:
+        condition: service_started
+    networks:
+      - cryptoscope-network
+
+volumes:
+  pgdata:
+  chdata:
+  mongodata:
+  promdata:
+  grafanadata:
+  lokidata:
+  fluentbitstorage:
+
+# Compose-managed network: the stack is self-contained and no longer needs
+# the external shared-services-network from ~/projects/shared-services.
+networks:
+  cryptoscope-network:
+    name: cryptoscope-network
+    driver: bridge

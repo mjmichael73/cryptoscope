@@ -8,6 +8,9 @@
 SHELL := /bin/bash
 COMPOSE := docker compose
 COMPOSE_TEST := docker compose -f docker-compose.tests.yml
+# Self-contained stack (bundled PostgreSQL); docker-compose.yml itself stays
+# on the shared-services topology and must not be made self-contained.
+COMPOSE_LOCAL := docker compose -f docker-compose.local.yml
 # Service short names used to build docker-compose.tests.yml service names.
 GO_SERVICE_NAMES := ingest processor gateway
 PY_SERVICE_NAMES := command query alert
@@ -26,14 +29,24 @@ help: ## Show this help
 
 .PHONY: up
 up: ## Apply database migrations, then start all services via Docker
-	$(COMPOSE) --profile dev up -d postgres
 	$(COMPOSE) --profile dev run --build --rm --no-deps command-service python -m app.migrate
 	$(COMPOSE) --profile dev up -d --build
 	./scripts/bootstrap.sh
 
+.PHONY: up-local
+up-local: ## Start the self-contained stack (docker-compose.local.yml, bundled PostgreSQL)
+	$(COMPOSE_LOCAL) --profile dev up -d postgres
+	$(COMPOSE_LOCAL) --profile dev run --build --rm --no-deps command-service python -m app.migrate
+	$(COMPOSE_LOCAL) --profile dev up -d --build
+	./scripts/bootstrap.sh
+
+.PHONY: down-local
+down-local: ## Stop the self-contained stack and remove its volumes
+	$(COMPOSE_LOCAL) --profile dev down -v
+
 .PHONY: up-all
 up-all: ## Start backend services + frontend dev server with hot-reload
-	$(COMPOSE) up -d --build postgres clickhouse mongo redis zookeeper kafka \
+	$(COMPOSE) up -d --build clickhouse mongo redis zookeeper kafka \
 		otel-collector prometheus grafana \
 		ingest-service stream-processor command-service query-service api-gateway alert-service
 	@echo ""
