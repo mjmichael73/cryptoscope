@@ -59,17 +59,30 @@ services:
       - |
         escaped_password=$$(printf '%s' "$$KEYCLOAK_DEMO_PASSWORD" | sed 's/[\\&|]/\\\\&/g')
         sed "s|__KEYCLOAK_DEMO_PASSWORD__|$$escaped_password|g" /opt/keycloak/realm-template/realm-export.json > /opt/keycloak/data/import/realm-export.json
-        exec /opt/keycloak/bin/kc.sh start-dev --import-realm
+        exec /opt/keycloak/bin/kc.sh start --import-realm
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       KC_HTTP_RELATIVE_PATH: /auth
+      # Public hostname browsers use to reach the issuer. Set it to the real
+      # HTTPS hostname; traffic must arrive through a TLS-terminating front
+      # (KC_HTTP_ENABLED only allows the plaintext hop from that front).
+      KC_HOSTNAME: ${KC_HOSTNAME:-auth.example.com}
+      KC_HTTP_ENABLED: "true"
       KEYCLOAK_DEMO_PASSWORD: ${KEYCLOAK_DEMO_PASSWORD:-demo-password}
     volumes:
       - ./deploy/keycloak:/opt/keycloak/realm-template:ro
       - keycloak-import:/opt/keycloak/data/import
-    expose:
-      - "8080"
+    ports:
+      # Published so browsers can reach the issuer through the Swarm routing
+      # mesh; terminate TLS in front of this port (see KC_HOSTNAME above).
+      - "8081:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8080/auth/health/ready || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
     logging: *default-logging
     deploy:
       <<: *swarm-restart
@@ -80,6 +93,12 @@ services:
   # ---------------------------------------------------------------------------
   ingest-service:
     image: cryptoscope/ingest-service:${CRYPTOSCOPE_IMAGE_TAG:-latest}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/ingest", "-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     environment:
       LOG_LEVEL: info
       CRYPTOSCOPE_ENV: production
@@ -114,6 +133,12 @@ services:
 
   stream-processor:
     image: cryptoscope/stream-processor:${CRYPTOSCOPE_IMAGE_TAG:-latest}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/processor", "-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     environment:
       LOG_LEVEL: info
       CRYPTOSCOPE_ENV: production
@@ -152,6 +177,12 @@ services:
 
   command-service:
     image: cryptoscope/command-service:${CRYPTOSCOPE_IMAGE_TAG:-latest}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     environment:
       LOG_LEVEL: info
       CRYPTOSCOPE_ENV: production
@@ -167,10 +198,10 @@ services:
       - kafka_sasl_username
       - kafka_sasl_password
       - kafka_ca
-    # Alembic migrations run at boot; keep replicas at 1 while the migration
-    # locks the database, then scale manually if the write load grows.
+    # Migrations run at boot under a PostgreSQL advisory lock (app.migrate),
+    # so the replicas below can boot together safely.
     command: >
-      sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8002"
+      sh -c "python -m app.migrate && uvicorn app.main:app --host 0.0.0.0 --port 8002"
     logging: *default-logging
     deploy:
       <<: *swarm-restart
@@ -185,6 +216,12 @@ services:
 
   query-service:
     image: cryptoscope/query-service:${CRYPTOSCOPE_IMAGE_TAG:-latest}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     environment:
       LOG_LEVEL: info
       CRYPTOSCOPE_ENV: production
@@ -215,6 +252,12 @@ services:
 
   alert-service:
     image: cryptoscope/alert-service:${CRYPTOSCOPE_IMAGE_TAG:-latest}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8003/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     environment:
       LOG_LEVEL: info
       CRYPTOSCOPE_ENV: production
@@ -257,6 +300,12 @@ services:
 
   api-gateway:
     image: cryptoscope/api-gateway:${CRYPTOSCOPE_IMAGE_TAG:-latest}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/gateway", "-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     environment:
       LOG_LEVEL: info
       CRYPTOSCOPE_ENV: production
@@ -304,6 +353,12 @@ services:
 
   frontend:
     image: cryptoscope/frontend:${CRYPTOSCOPE_IMAGE_TAG:-latest}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     ports:
       - target: 80
         published: 80

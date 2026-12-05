@@ -87,6 +87,10 @@ class BacktestMetricsOut(BaseModel):
     longest_quiet_seconds: int | None = None
     evaluation: str
     note: str
+    # Present only for cross-venue replays: the quote leg and how many primary
+    # bars had an aligned quote close.
+    symbol_b: str | None = None
+    aligned_bars: int | None = None
 
 
 class BacktestRunOut(BaseModel):
@@ -94,6 +98,7 @@ class BacktestRunOut(BaseModel):
     tenant_id: str
     rule_id: str
     symbol: str
+    symbol_b: str | None = None
     interval: str
     comparator: str
     threshold: float

@@ -58,6 +58,17 @@ def test_create_alert_rule_request_accepts_a_spread_pair() -> None:
     assert req.comparator == "spread_above"
 
 
+def test_create_alert_rule_request_accepts_percentile_spread_comparators() -> None:
+    for comparator in ("spread_percentile_above", "spread_percentile_below"):
+        req = CreateAlertRuleRequest(
+            symbol="BTCUSDT",
+            symbol_b="BTCUSD",
+            comparator=comparator,
+            threshold=95.0,
+        )
+        assert req.comparator == comparator
+
+
 def test_create_alert_rule_request_rejects_bad_comparator() -> None:
     with pytest.raises(ValidationError):
         CreateAlertRuleRequest(

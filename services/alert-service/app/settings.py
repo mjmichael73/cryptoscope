@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from cryptoscope_shared.settings import BaseServiceSettings
-from pydantic import Field
+from pydantic import Field, model_validator
 
 
 class Settings(BaseServiceSettings):
@@ -58,6 +58,22 @@ class Settings(BaseServiceSettings):
     # percent change and RSI comparators. 480 closes of 1m candles ≈ 8 hours.
     # Backfill jobs also use it to bound how many candles they request.
     price_history_maxlen: int = Field(default=480, alias="PRICE_HISTORY_MAXLEN")
+
+    # Retained closes per series, in memory and in PostgreSQL. Spread rules
+    # baseline their z-score/percentile against the full retained pair history,
+    # so this is deliberately longer than the evaluation window above: the
+    # default covers about a week of 1m candles (or 70 days of 1h candles).
+    price_history_retention_maxlen: int = Field(
+        default=10080, alias="PRICE_HISTORY_RETENTION_MAXLEN"
+    )
+
+    @model_validator(mode="after")
+    def _retention_covers_evaluation_window(self) -> "Settings":
+        if self.price_history_retention_maxlen < self.price_history_maxlen:
+            raise ValueError(
+                "PRICE_HISTORY_RETENTION_MAXLEN must be at least PRICE_HISTORY_MAXLEN"
+            )
+        return self
 
     webhook_url: str = Field(default="", alias="ALERT_WEBHOOK_URL")
     webhook_auth_header: str = Field(default="", alias="ALERT_WEBHOOK_AUTH")

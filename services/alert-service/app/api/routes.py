@@ -311,11 +311,6 @@ async def create_backtest_run(
         rule = result.scalar_one_or_none()
     if rule is None:
         raise HTTPException(status_code=404, detail="alert rule not found")
-    if rule.symbol_b and rule.expression is None:
-        raise HTTPException(
-            status_code=422,
-            detail="cross-venue spread rules cannot be backtested yet",
-        )
 
     now_ms = int(time.time() * 1000)
     to_ms = payload.to_ms or now_ms
@@ -345,6 +340,7 @@ async def create_backtest_run(
         from_ms=to_ms - payload.days * 86_400_000,
         to_ms=to_ms,
         expression=rule.expression,
+        symbol_b=rule.symbol_b,
     )
     return _run_out(run)
 
@@ -447,6 +443,7 @@ def _run_out(run: BacktestRunModel) -> BacktestRunOut:
         tenant_id=run.tenant_id,
         rule_id=run.rule_id,
         symbol=run.symbol,
+        symbol_b=run.symbol_b,
         interval=run.interval,
         comparator=run.comparator,
         threshold=run.threshold,

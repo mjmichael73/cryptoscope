@@ -2,7 +2,7 @@
 
 ## Local Docker Compose
 
-Docker Compose v2 is required. The Compose file uses the external Docker network `shared-services-network` and the shared PostgreSQL instance reachable on it; PostgreSQL is not a service in this Compose file. Copy `.env.example` to `.env`; it already contains the shared `POSTGRES_DSN` and the local data-store credentials, so adjust only values that differ for your machine. Inspect `docker-compose.yml` before exposing ports or sharing the environment.
+Docker Compose v2 is required. The Compose stack is self-contained: it defines its own PostgreSQL service on the Compose-managed `cryptoscope-network`, so a clean checkout needs no external network or database. Copy `.env.example` to `.env`; it carries the local data-store credentials, so adjust only values that differ for your machine. Inspect `docker-compose.yml` before exposing ports or sharing the environment.
 
 ```sh
 make up       # apply PostgreSQL migrations, then build and start the complete stack
@@ -12,7 +12,7 @@ make seed     # create the demo watchlist and alert rule
 make down     # stop services and remove Compose-managed volumes
 ```
 
-`make up` runs `alembic upgrade head` in a one-off command-service container before starting the stack, so the shared PostgreSQL schema is current before application services start. The command-service also applies migrations when it starts directly through Docker Compose.
+`make up` starts the bundled PostgreSQL, then runs the migrations (`python -m app.migrate`, advisory-locked) in a one-off command-service container before starting the stack, so the schema is current before application services start. The command-service also applies migrations under the same lock when it starts directly through Docker Compose.
 
 `make up-all` starts backend and observability containers, then runs the Vite frontend on the host at port 5173. That command requires Node/npm. The frontend container serves the UI on host port 5173; the gateway is on 8080 and local Keycloak on 8081.
 
@@ -30,7 +30,7 @@ The frontend uses the authorization-code flow with PKCE and requests `openid pro
 | Query-service | 8001 / 9001 | HTTP / gRPC; internal use, bound to `127.0.0.1` |
 | Command-service | 8002 | Internal HTTP, bound to `127.0.0.1` |
 | Alert-service | 8003 | Internal HTTP, bound to `127.0.0.1` |
-| PostgreSQL | external | Shared service on `shared-services-network`; not defined in this Compose file |
+| PostgreSQL | 5432 (loopback) | Bundled Compose service on `cryptoscope-network`; override with `POSTGRES_DSN` in `.env` to use an external instance |
 | ClickHouse | 8123 / 9000 | HTTP / native protocol |
 | MongoDB | 27017 | Raw tick archive |
 | Redis | 6380 | Host port mapped to container port 6379 |

@@ -1,10 +1,14 @@
 # Service levels and operations
 
 This page defines what "healthy" means for cryptoscope, which signals measure
-it, and where the operational procedures live. The SLO targets are **proposed**.
-`docs/performance.md` records a measured local-stack baseline (candle read p95
-47 ms at concurrency 8, zero rate-limited responses) to check them against; that
-number is not production capacity, and `tools/loadtest` is the harness.
+it, and where the operational procedures live. The SLO targets below were
+**adopted on December 5, 2026** from the measured local-stack baseline in
+`docs/performance.md` (candle read p95 47 ms, batched indicators 41 ms,
+screener 38 ms at concurrency 8, zero rate-limited responses), with roughly
+3× headroom over the local numbers. That baseline is not production capacity:
+re-measure with `tools/loadtest` in the target environment and tighten or
+revise the targets there. The availability objective stays a proposal until
+the gateway exports a request histogram.
 
 ## Service-level indicators
 
@@ -15,9 +19,9 @@ number is not production capacity, and `tools/loadtest` is the harness.
 | Batched indicator latency | Server-side duration of `GET /v1/indicators/batch` | OpenTelemetry traces; no Prometheus histogram |
 | Screener latency | Server-side duration of `GET /v1/screener` | OpenTelemetry traces; no Prometheus histogram |
 | SSE delivery freshness | Time between a candle write and the matching `candle` SSE event | Client-observed by the load test and the Dashboard's `Live` badge; no server metric |
-| Ingestion freshness | Age of the last successful provider poll | `cryptoscope_ingest_last_success_timestamp_seconds{source}` |
+| Ingestion freshness | Age of the last successful provider poll (REST) or published stream tick (WebSocket) | `cryptoscope_ingest_last_success_timestamp_seconds{source}` |
 | Ingestion error rate | Share of provider polls classified `error` | `cryptoscope_ingest_fetch_total{source,outcome}` |
-| Ingestion coverage | Requested symbols a poll could not price | `cryptoscope_ingest_missing_symbols_total{source,symbol}` |
+| Ingestion coverage | Requested symbols a poll could not price, and the current covered/missing state per symbol | `cryptoscope_ingest_missing_symbols_total{source,symbol}`, `cryptoscope_ingest_symbol_covered{source,symbol}`, `cryptoscope_ingest_symbol_last_poll_timestamp_seconds{source,symbol}`; REST polls also persist the same snapshot in Redis (`ingest:coverage:<source>:<symbol>`) so it survives restarts |
 | Alert evaluation lag | Age of the newest `candle_updated` event processed per tenant/series | Not exported; compare `price_history` row timestamps with candle open times |
 | Notification delivery success | Deliveries that reach `sent` within the retry window | `notification_deliveries` and `delivery_attempts` tables (SQL, not metrics) |
 | Scrape health | Prometheus can scrape each target | `up{job=~"cryptoscope.*"}` |
@@ -30,22 +34,26 @@ endpoint, so scrape-health alerting is limited to `ingest-service`,
 `stream-processor`, and `api-gateway`. Fixing that scrape configuration or
 adding the endpoints is a prerequisite for the availability SLO.
 
-## Proposed objectives
+## Objectives
 
 | Objective | Target | Window | Measurement |
 | --- | --- | --- | --- |
-| Gateway availability | 99.9% non-5xx | 30 days | HTTP access logs until a histogram exists |
-| Candle read p95 | ≤ 300 ms at the recorded baseline concurrency | 30 days | `tools/loadtest -scenario api` |
+| Gateway availability (proposed) | 99.9% non-5xx | 30 days | HTTP access logs until a histogram exists |
+| Candle read p95 | ≤ 150 ms at concurrency 8 (baseline 47 ms) | 30 days | `tools/loadtest -scenario api` |
+| Batched indicator p95 | ≤ 150 ms at concurrency 8 (baseline 41 ms) | 30 days | `tools/loadtest -scenario api` |
+| Screener p95 | ≤ 150 ms at concurrency 8 (baseline 38 ms) | 30 days | `tools/loadtest -scenario api` |
 | SSE event p95 end-to-end | ≤ 2 s from candle write to client receipt | 30 days | `tools/loadtest -scenario stream` plus server logs |
-| Ingestion freshness | Last success < 2× poll interval | 1 hour | `CryptoscopeIngestStale` alert (threshold tuned to the configured interval) |
+| Ingestion freshness | Last success < 2× poll interval (REST) or last stream tick < 60 s (WebSocket) | 1 hour | `CryptoscopeIngestStale` alert (threshold tuned to the configured interval) |
 | Ingestion error rate | < 1% of polls over 1 hour | 1 hour | `cryptoscope:ingest_fetch_error_ratio:rate5m` |
 | Alert evaluation lag | < 60 s behind the newest candle | 1 hour | SQL against `price_history` |
 | Backup restore drill | Restore verified within RTO (proposed 4 h) | per drill | `docs/runbooks/backup-restore.md` |
 
-The latency targets remain proposals. The recorded local baseline clears the
-300 ms candle-read p95 by a wide margin at concurrency 8, but it was measured on
-one Compose host with the gateway rate limit raised and no production data
-volume, so it neither justifies tightening the target nor proves availability.
+The latency targets are adopted from the recorded local baseline with about
+3× headroom. That baseline was measured on one Compose host with the gateway
+rate limit raised and no production data volume, so the targets must be
+re-confirmed in the target environment (and alerted on once the gateway
+exports latency histograms); they do not claim production capacity or
+availability.
 
 ## Alert thresholds
 

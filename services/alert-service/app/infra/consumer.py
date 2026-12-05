@@ -10,7 +10,12 @@ from cryptoscope_shared.expressions import expression_symbols
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.domain.evaluation import evaluate, evaluate_expression, evaluate_spread
+from app.domain.evaluation import (
+    evaluate,
+    evaluate_expression,
+    evaluate_spread,
+    spread_symbols,
+)
 from app.domain.models import AlertRule, AlertRuleStatus
 from app.infra.db import AlertRuleModel, AlertTriggerModel
 from app.infra.history import PriceHistory
@@ -151,8 +156,13 @@ class AlertEngine:
                 if await self._cooldown_active(rule):
                     self._log_cooldown(rule)
                     continue
+                # Spread legs read the full retained baseline; every other
+                # condition keeps the evaluation slice it has always read.
+                baseline_symbols = spread_symbols(rule.expression)
                 series = {
-                    name: self._history.closes(tenant_id, name, interval)
+                    name: self._history.closes(
+                        tenant_id, name, interval, full=name in baseline_symbols
+                    )
                     for name in symbols
                 }
                 result = evaluate_expression(rule.expression, series)
@@ -171,11 +181,14 @@ class AlertEngine:
                 self._log_cooldown(rule)
                 continue
             if rule.symbol_b:
-                closes_b = self._history.closes(tenant_id, rule.symbol_b, interval)
+                closes_b = self._history.closes(
+                    tenant_id, rule.symbol_b, interval, full=True
+                )
+                closes_a = self._history.closes(tenant_id, symbol, interval, full=True)
                 # Only compare candles both venues have. If the quote leg has
                 # not produced the same candle yet, wait for the next update
                 # instead of comparing a stale price.
-                if not closes_b or closes_b[-1][0] != closes[-1][0]:
+                if not closes_b or closes_b[-1][0] != closes_a[-1][0]:
                     self._logger.debug(
                         "spread legs are not aligned",
                         rule_id=rule.id,
@@ -184,7 +197,7 @@ class AlertEngine:
                     )
                     continue
                 triggered, current_value = evaluate_spread(
-                    rule.comparator.value, rule.threshold, closes, closes_b
+                    rule.comparator.value, rule.threshold, closes_a, closes_b
                 )
             else:
                 triggered, current_value = evaluate(

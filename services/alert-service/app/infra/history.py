@@ -2,7 +2,11 @@
 
 The engine keeps the last N closes per (tenant, symbol, interval) built from
 candle_updated events. Crossing, percent-change and RSI comparators read from
-this series. Closes are also written to PostgreSQL by the alert service and
+the newest evaluation slice of this series. Cross-venue spread rules instead
+read the full retained series: their baseline is the pair's own aligned
+distribution, which is only meaningful over a window longer than the
+evaluation slice (see ``PRICE_HISTORY_RETENTION_MAXLEN``). Closes are also
+written to PostgreSQL by the alert service (pruned to the same retention) and
 hydrated on startup, so the windows survive a restart instead of warming up
 from empty. The admin backfill endpoint can repopulate them from historical
 candles.
@@ -21,13 +25,32 @@ SeriesKey = tuple[str, str, str]
 
 
 class PriceHistory:
-    def __init__(self, maxlen: int = DEFAULT_MAXLEN) -> None:
+    def __init__(
+        self, maxlen: int = DEFAULT_MAXLEN, eval_maxlen: int | None = None
+    ) -> None:
+        """Keep up to ``maxlen`` retained closes per series.
+
+        ``eval_maxlen`` bounds the slice the single-series comparators read;
+        it defaults to ``maxlen`` so existing callers keep the old behaviour
+        where retention and evaluation were the same window. Spread rules
+        read the full retained series via ``closes(..., full=True)``.
+        """
         self._maxlen = maxlen
+        self._eval_maxlen = maxlen if eval_maxlen is None else min(eval_maxlen, maxlen)
         self._series: dict[SeriesKey, deque[Close]] = {}
 
     @property
     def maxlen(self) -> int:
+        """Retained closes per series (also the PostgreSQL pruning bound)."""
         return self._maxlen
+
+    @property
+    def retention_maxlen(self) -> int:
+        return self._maxlen
+
+    @property
+    def eval_maxlen(self) -> int:
+        return self._eval_maxlen
 
     def append(
         self,
@@ -48,9 +71,19 @@ class PriceHistory:
             return
         series.append((open_time_ms, close))
 
-    def closes(self, tenant_id: str, symbol: str, interval: str) -> list[Close]:
-        """Snapshot of the series, oldest first."""
-        return list(self._series.get((tenant_id, symbol, interval), ()))
+    def closes(
+        self, tenant_id: str, symbol: str, interval: str, *, full: bool = False
+    ) -> list[Close]:
+        """Snapshot of the series, oldest first.
+
+        By default this is the evaluation slice (the newest ``eval_maxlen``
+        closes) the single-series comparators have always read. ``full=True``
+        returns the whole retained series for spread baselines.
+        """
+        series = list(self._series.get((tenant_id, symbol, interval), ()))
+        if full or len(series) <= self._eval_maxlen:
+            return series
+        return series[-self._eval_maxlen :]
 
     def restore(
         self, rows: Iterable[tuple[str, str, str, int, float]]

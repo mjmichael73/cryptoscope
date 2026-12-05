@@ -16,9 +16,19 @@ spec:
       labels:
         app: ingest-service
     spec:
+      imagePullSecrets:
+        - name: cryptoscope-registry
+      volumes:
+        - name: cryptoscope-secrets
+          secret:
+            secretName: cryptoscope-secrets
       containers:
         - name: ingest-service
           image: cryptoscope/ingest-service:latest
+          volumeMounts:
+            - name: cryptoscope-secrets
+              mountPath: /etc/cryptoscope/secrets
+              readOnly: true
           ports:
             - containerPort: 9100
               name: metrics
@@ -31,12 +41,12 @@ spec:
               value: "market.ticks.raw"
             - name: REDIS_ADDR
               value: "redis:6379"
-            - name: REDIS_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: cryptoscope-secrets
-                  key: REDIS_PASSWORD
-                  optional: true
+            - name: REDIS_PASSWORD_FILE
+              value: "/etc/cryptoscope/secrets/REDIS_PASSWORD"
+            - name: KAFKA_SASL_USERNAME_FILE
+              value: "/etc/cryptoscope/secrets/KAFKA_SASL_USERNAME"
+            - name: KAFKA_SASL_PASSWORD_FILE
+              value: "/etc/cryptoscope/secrets/KAFKA_SASL_PASSWORD"
             - name: BINANCE_BASE_URL
               value: "https://api.binance.com"
             - name: COINBASE_BASE_URL

@@ -6,13 +6,14 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/coverage"
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/source"
 )
 
 // FetcherMetrics records what each provider poll returned. It is satisfied by
 // *telemetry.Recorder and may be nil when metrics are not wired.
 type FetcherMetrics interface {
-	RecordFetch(source string, requested, fetched int, missing []string, err error)
+	RecordFetch(source string, requested int, fetched, missing []string, err error)
 }
 
 // Scheduler polls each source on a fixed interval and feeds the results into
@@ -24,6 +25,10 @@ type Scheduler struct {
 	pipeline *Pipeline
 	metrics  FetcherMetrics
 	logger   *slog.Logger
+	// coverage persists the last outcome per (source, symbol) so the current
+	// coverage state survives a restart. Optional: nil disables persistence.
+	coverage coverage.Store
+	now      func() time.Time
 }
 
 // NewScheduler builds a Scheduler. metrics may be nil.
@@ -35,7 +40,14 @@ func NewScheduler(sources []source.Source, symbols []string, interval time.Durat
 		pipeline: pipeline,
 		metrics:  metrics,
 		logger:   logger,
+		now:      time.Now,
 	}
+}
+
+// SetCoverageStore enables persistent per-symbol coverage snapshots. A store
+// failure is logged and never fails the poll that produced the outcome.
+func (s *Scheduler) SetCoverageStore(store coverage.Store) {
+	s.coverage = store
 }
 
 // Run polls until the context is cancelled. Each tick of the timer polls every
@@ -65,11 +77,16 @@ func (s *Scheduler) pollOnce(ctx context.Context) {
 				slog.Int("requested", requested),
 				slog.String("error", err.Error()),
 			)
-			s.recordFetch(src.Name(), requested, 0, nil, err)
+			// A whole-source failure misses every requested symbol; both the
+			// metrics snapshot and the persistent store should say so.
+			s.recordFetch(src.Name(), requested, nil, s.symbols, err)
+			s.recordCoverage(ctx, src.Name(), nil, nil, err)
 			continue
 		}
 
-		s.recordFetch(src.Name(), requested, len(result.Ticks), result.MissingSymbols(), nil)
+		fetched := fetchedSymbols(s.symbols, result.MissingSymbols())
+		s.recordFetch(src.Name(), requested, fetched, result.MissingSymbols(), nil)
+		s.recordCoverage(ctx, src.Name(), fetched, result.Misses, nil)
 		s.logCoverage(src.Name(), requested, result)
 		s.logTradeGaps(src.Name(), result)
 		s.logWarnings(src.Name(), result)
@@ -128,11 +145,60 @@ func (s *Scheduler) logWarnings(sourceName string, result source.FetchResult) {
 	}
 }
 
-func (s *Scheduler) recordFetch(sourceName string, requested, fetched int, missing []string, err error) {
+func (s *Scheduler) recordFetch(sourceName string, requested int, fetched, missing []string, err error) {
 	if s.metrics == nil {
 		return
 	}
 	s.metrics.RecordFetch(sourceName, requested, fetched, missing, err)
+}
+
+// recordCoverage persists the poll outcome per requested symbol. Fetched
+// symbols are covered; missed symbols carry their reason, and a whole-source
+// error marks every requested symbol missing with request_failed.
+func (s *Scheduler) recordCoverage(ctx context.Context, sourceName string, fetched []string, misses []source.SymbolMiss, err error) {
+	if s.coverage == nil {
+		return
+	}
+	at := s.now()
+	for _, symbol := range fetched {
+		s.storeCoverage(ctx, sourceName, symbol, coverage.StatusOK, "", at)
+	}
+	if err != nil {
+		for _, symbol := range s.symbols {
+			s.storeCoverage(ctx, sourceName, symbol, coverage.StatusMissing, source.ReasonRequestFailed, at)
+		}
+		return
+	}
+	for _, miss := range misses {
+		s.storeCoverage(ctx, sourceName, miss.Symbol, coverage.StatusMissing, miss.Reason, at)
+	}
+}
+
+func (s *Scheduler) storeCoverage(ctx context.Context, sourceName, symbol, status, reason string, at time.Time) {
+	if err := s.coverage.Record(ctx, sourceName, symbol, status, reason, at); err != nil {
+		s.logger.Warn("coverage snapshot write failed",
+			slog.String("source", sourceName),
+			slog.String("symbol", symbol),
+			slog.String("error", err.Error()),
+		)
+	}
+}
+
+// fetchedSymbols returns the requested symbols a poll did not report missing.
+// It is keyed on the requested names (not tick symbols) so a Coinbase tick
+// priced as BTCUSD still marks the requested BTCUSDT coverage as covered.
+func fetchedSymbols(requested, missing []string) []string {
+	missed := make(map[string]struct{}, len(missing))
+	for _, symbol := range missing {
+		missed[symbol] = struct{}{}
+	}
+	fetched := make([]string, 0, len(requested))
+	for _, symbol := range requested {
+		if _, ok := missed[symbol]; !ok {
+			fetched = append(fetched, symbol)
+		}
+	}
+	return fetched
 }
 
 func describeMisses(misses []source.SymbolMiss) []string {

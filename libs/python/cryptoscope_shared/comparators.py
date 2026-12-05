@@ -17,6 +17,9 @@ Semantics (evaluated by the alert service over a rolling series of closes):
   +/-threshold, evaluated only on timestamps both series have
 - ``spread_zscore_above``        — the current spread's z-score against the pair's
   own aligned spread history vs threshold
+- ``spread_percentile_above`` / ``spread_percentile_below`` — the current
+  spread's percentile rank (0–100) within the pair's own aligned spread
+  history vs threshold, which must be between 0 and 100
 
 Spread comparators need a second symbol (``symbol_b``) and never take a
 ``window_seconds`` baseline; the baseline is the aligned history both series
@@ -48,12 +51,22 @@ class Comparator(str, Enum):
     SPREAD_ABOVE = "spread_above"
     SPREAD_BELOW = "spread_below"
     SPREAD_ZSCORE_ABOVE = "spread_zscore_above"
+    SPREAD_PERCENTILE_ABOVE = "spread_percentile_above"
+    SPREAD_PERCENTILE_BELOW = "spread_percentile_below"
 
 
 SPREAD_COMPARATORS = {
     Comparator.SPREAD_ABOVE.value,
     Comparator.SPREAD_BELOW.value,
     Comparator.SPREAD_ZSCORE_ABOVE.value,
+    Comparator.SPREAD_PERCENTILE_ABOVE.value,
+    Comparator.SPREAD_PERCENTILE_BELOW.value,
+}
+
+# Percentile comparators compare a 0–100 rank, so their threshold is range-checked.
+PERCENTILE_COMPARATORS = {
+    Comparator.SPREAD_PERCENTILE_ABOVE.value,
+    Comparator.SPREAD_PERCENTILE_BELOW.value,
 }
 
 
@@ -67,12 +80,23 @@ def window_required(comparator: str) -> bool:
     return comparator in (Comparator.PCT_CHANGE_ABOVE.value, Comparator.PCT_CHANGE_BELOW.value)
 
 
-def validate_rule_params(comparator: str, window_seconds: int | None) -> None:
-    """Validate the comparator/window pairing. Raises ValueError when invalid."""
+def validate_rule_params(
+    comparator: str, window_seconds: int | None, threshold: float | None = None
+) -> None:
+    """Validate the comparator/window pairing. Raises ValueError when invalid.
+
+    ``threshold`` is optional because window-only validation predates it; when
+    given, percentile comparators must carry a threshold in the rank range
+    0–100 so a rule cannot silently compare against an impossible percentile.
+    """
     try:
         Comparator(comparator)
     except ValueError as exc:
         raise ValueError(f"unknown comparator: {comparator}") from exc
+
+    if comparator in PERCENTILE_COMPARATORS and threshold is not None:
+        if not 0.0 <= threshold <= 100.0:
+            raise ValueError(f"{comparator} threshold must be between 0 and 100")
 
     if window_required(comparator):
         if window_seconds is None:

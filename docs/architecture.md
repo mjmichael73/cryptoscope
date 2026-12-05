@@ -27,7 +27,7 @@ The gateway is the client edge. In non-development mode it validates Keycloak RS
 
 | Service | Inputs | Work and outputs |
 | --- | --- | --- |
-| `ingest-service` | Binance and Coinbase public trade REST polling, or their WebSocket trade streams when `INGEST_WEBSOCKET_ENABLED=true` | Folds new trades into one tick per symbol per second with volume, taker-buy split, trade count, and any prints above the notional threshold; persists trade cursors in Redis, dedupes in Redis, and publishes to Kafka |
+| `ingest-service` | Binance and Coinbase WebSocket trade streams by default, or REST trade polling when `INGEST_WEBSOCKET_ENABLED=false` | Folds new trades into one tick per symbol per second with volume, taker-buy split, trade count, and any prints above the notional threshold; persists trade cursors and per-symbol coverage snapshots in Redis, dedupes in Redis, and publishes to Kafka |
 | `stream-processor` | Raw tick topic | Archives ticks in MongoDB, aggregates configured intervals, writes candles to ClickHouse, emits `candle_updated` events, copies unparseable payloads to the dead-letter topic |
 | `query-service` | REST and gRPC requests | Tenant-scoped candle, indicator, large-print, symbol-search, and export reads from ClickHouse |
 | `command-service` | Gateway HTTP proxy | Tenant-scoped watchlist and alert-rule writes in PostgreSQL; publishes domain events |
@@ -56,7 +56,7 @@ Services use shared structured logging, OpenTelemetry tracing, and Prometheus me
 
 ## Important limitations
 
-- Ingestion uses REST trade polling by default. Setting `INGEST_WEBSOCKET_ENABLED=true` switches both venues to WebSocket trade streams (Binance `aggTrade`, Coinbase `matches`), which deliver every trade, batch to one tick per symbol per second, and reconnect with backoff from a persisted cursor. The two modes are exclusive, because running both would double-count volume for the same second.
+- Ingestion uses WebSocket trade streams by default (Binance `aggTrade`, Coinbase `matches`): they deliver every trade, batch to one tick per symbol per second, and reconnect with backoff from a persisted cursor. Setting `INGEST_WEBSOCKET_ENABLED=false` falls back to REST trade polling. The two modes are exclusive, because running both would double-count volume for the same second. REST polls also persist a per-(source, symbol) coverage snapshot in Redis (`ingest:coverage:<source>:<symbol>`: covered/missing, miss reason, poll time, 7-day TTL) so the current dark/covered state survives a restart; the same state is exported as `cryptoscope_ingest_symbol_covered` / `cryptoscope_ingest_symbol_last_poll_timestamp_seconds` gauges, which WebSocket mode advances per published tick.
 - Coinbase trades USD pairs, so a request for `BTCUSDT` is fetched as the `BTC-USD` product and published as `BTCUSD`. USD and USDT quotes therefore form separate candle series and never blend into one bar; clients that need a USDT series get it from Binance. See [roadmap findings](roadmap.md).
 - Alert-service rolling closes are persisted in PostgreSQL and restored on startup; the HTTP routes scope every read and write to the gateway-forwarded tenant.
 - Large-print markers are a bounded sample: a second with more than 20 qualifying prints keeps the largest 20, and the chart draws at most the largest buy and largest sell per candle. They are markers for reading order flow, not a complete trade log; the raw exchange history remains at the venue.

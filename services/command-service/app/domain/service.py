@@ -226,7 +226,7 @@ def _validated_rule_params(cmd: CreateAlertRule) -> _RuleParams:
     comparator = cmd.comparator or ""
     threshold = cmd.threshold if cmd.threshold is not None else 0.0
     try:
-        validate_rule_params(comparator, cmd.window_seconds)
+        validate_rule_params(comparator, cmd.window_seconds, threshold)
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
     symbol = (cmd.symbol or "").strip().upper()

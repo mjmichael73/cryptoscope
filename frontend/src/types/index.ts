@@ -52,7 +52,9 @@ export type Comparator =
   | "rsi_below"
   | "spread_above"
   | "spread_below"
-  | "spread_zscore_above";
+  | "spread_zscore_above"
+  | "spread_percentile_above"
+  | "spread_percentile_below";
 
 export type RuleCondition = {
   type: "condition";
@@ -166,6 +168,8 @@ export interface BacktestMetrics {
   longest_quiet_seconds: number | null;
   evaluation: string;
   note: string;
+  symbol_b: string | null;
+  aligned_bars: number | null;
 }
 
 export interface BacktestRun {
@@ -173,6 +177,7 @@ export interface BacktestRun {
   tenant_id: string;
   rule_id: string;
   symbol: string;
+  symbol_b: string | null;
   interval: string;
   comparator: string;
   threshold: number;

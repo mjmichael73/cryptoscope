@@ -3,9 +3,12 @@ kind: Kustomization
 
 namespace: cryptoscope
 
+# NOTE: there is deliberately no Secret resource here. The placeholder secret
+# used to be committed in secrets.yaml; it is now secrets.example.yaml, which
+# you apply (with real values) or replace with ExternalSecret/SealedSecret
+# output before deploying. Pods mount the resulting `cryptoscope-secrets`.
 resources:
   - namespace.yaml
-  - secrets.yaml
   - ingest-service.yaml
   - stream-processor.yaml
   - query-service.yaml
@@ -15,6 +18,10 @@ resources:
   - frontend.yaml
   - fluent-bit.yaml
   - loki.yaml
+  - prometheus.yaml
+  - grafana.yaml
+  - otel-collector.yaml
+  - jaeger.yaml
   - network-policies.yaml
   - network-policies-dns.yaml
   - network-policies-ingest.yaml
@@ -28,3 +35,31 @@ resources:
 
 commonLabels:
   app.kubernetes.io/managed-by: kustomize
+
+# Observability configuration, generated from the same files Docker Compose
+# mounts so both deployment paths stay in sync. Kustomize refuses generator
+# files above this directory (symlinks are resolved and rejected too), so
+# config/ holds copies of deploy/*.yaml, deploy/grafana/ and
+# deploy/grafana-dashboards/ — edit the originals under deploy/ and re-copy;
+# each YAML copy carries a header saying so (the JSON dashboards cannot).
+# The copies are verified identical by tests/test_k8s_config_copies.py.
+configMapGenerator:
+  - name: prometheus-config
+    files:
+      - config/prometheus.yaml
+      - config/alerts.yaml
+  - name: otel-collector-config
+    files:
+      - config/otel-collector.yaml
+  - name: grafana-provisioning-datasources
+    files:
+      - config/grafana/provisioning/datasources/loki.yaml
+      - config/grafana/provisioning/datasources/prometheus.yaml
+  - name: grafana-provisioning-dashboards
+    files:
+      - config/grafana/provisioning/dashboards/dashboards.yaml
+  - name: grafana-dashboards
+    files:
+      - config/grafana-dashboards/cryptoscope-overview.json
+      - config/grafana-dashboards/cryptoscope-gateway.json
+      - config/grafana-dashboards/cryptoscope-ingest.json

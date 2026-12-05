@@ -22,6 +22,11 @@ Close = tuple[int, float]
 
 RSI_PERIOD = 14
 
+# A percentile rule compares the newest spread against the pair's own aligned
+# history; below this many aligned pairs the rank is mostly the newest point
+# itself, so the rule stays untriggered (and ready=False in a composite tree).
+MIN_SPREAD_BASELINE_POINTS = 5
+
 
 def evaluate(
     comparator: str,
@@ -82,9 +87,10 @@ def evaluate_spread(
     basis points: ``(a - b) / b * 10000``.
 
     Returns ``(triggered, current_value)``. ``current_value`` is the spread in
-    basis points for ``spread_above``/``spread_below`` and the z-score for
-    ``spread_zscore_above``. With no aligned pair — one leg empty, or the legs'
-    newest candles differ — the result is untriggered and ``0.0``.
+    basis points for ``spread_above``/``spread_below``, the z-score for
+    ``spread_zscore_above``, and the percentile rank (0–100) for the percentile
+    comparators. With no aligned pair — one leg empty, or the legs' newest
+    candles differ — the result is untriggered and ``0.0``.
     """
     closes_a, closes_b = _aligned(closes_a, closes_b)
     if not closes_a:
@@ -105,8 +111,29 @@ def evaluate_spread(
         if z is None:
             return False, round(current, 4)
         return z >= threshold, round(z, 4)
+    if comparator in ("spread_percentile_above", "spread_percentile_below"):
+        if len(spreads) < MIN_SPREAD_BASELINE_POINTS:
+            return False, round(current, 4)
+        rank = spread_percentile_rank(spreads)
+        if comparator == "spread_percentile_above":
+            return rank >= threshold, round(rank, 4)
+        return rank <= threshold, round(rank, 4)
 
     return False, round(current, 4)
+
+
+def spread_percentile_rank(spreads: list[float]) -> float:
+    """Percentile rank (0–100) of the newest spread within ``spreads``.
+
+    The rank is the share of aligned spreads at or below the newest one, the
+    same definition the Market Data spread chart reports, so a rule threshold
+    of 95 fires exactly when the chart's rank reaches 95.
+    """
+    if not spreads:
+        return 0.0
+    current = spreads[-1]
+    at_or_below = sum(1 for value in spreads if value <= current)
+    return at_or_below / len(spreads) * 100.0
 
 
 def spread_bps(close_a: float, close_b: float) -> float:
@@ -227,6 +254,26 @@ def evaluate_expression(
     )
 
 
+def spread_symbols(tree: dict[str, Any]) -> set[str]:
+    """Symbols that take part in a spread condition anywhere in ``tree``.
+
+    Those legs need the full retained baseline series, not the shorter
+    evaluation slice the other comparators read, so the consumer uses this to
+    pick which series to load in full.
+    """
+    symbols: set[str] = set()
+    if tree.get("type") == "condition":
+        if tree.get("comparator") in SPREAD_COMPARATORS:
+            if tree.get("symbol"):
+                symbols.add(str(tree["symbol"]))
+            if tree.get("symbol_b"):
+                symbols.add(str(tree["symbol_b"]))
+        return symbols
+    for child in tree.get("children", []):
+        symbols.update(spread_symbols(child))
+    return symbols
+
+
 def _evaluate_node(node: dict[str, Any], series: dict[str, list[Close]]) -> _Outcome:
     node_type = node.get("type")
     if node_type == "condition":
@@ -312,6 +359,8 @@ def _leaf_ready(
                 for (_, close_a), (_, close_b) in zip(aligned_a, aligned_b)
             ]
             return _zscore(spreads) is not None
+        if comparator in ("spread_percentile_above", "spread_percentile_below"):
+            return len(aligned_a) >= MIN_SPREAD_BASELINE_POINTS
         return True
 
     if comparator in ("crosses_above", "crosses_below"):

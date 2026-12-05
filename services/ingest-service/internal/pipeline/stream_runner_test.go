@@ -29,6 +29,46 @@ func newRunner(streams []TradeStream, flush time.Duration, pub *fakePublisher) *
 	return NewStreamRunner(streams, []string{"BTCUSDT"}, flush, New(deduper, pub, testLogger()), testLogger())
 }
 
+type fakeTickMetrics struct {
+	ticks [][2]string
+}
+
+func (f *fakeTickMetrics) RecordStreamTick(source, symbol string) {
+	f.ticks = append(f.ticks, [2]string{source, symbol})
+}
+
+func TestStreamRunnerRecordsPublishedTicksAsCoverage(t *testing.T) {
+	pub := &fakePublisher{}
+	metrics := &fakeTickMetrics{}
+	stream := &fakeTradeStream{name: "binance", run: func(ctx context.Context, _ []string, sink source.TradeSink) error {
+		sink(source.Trade{Symbol: "BTCUSDT", Source: "binance", Price: 100, Size: 0.5, Buy: true, TsMillis: 1_700_000_000_100})
+		<-ctx.Done()
+		return ctx.Err()
+	}}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	runner := newRunner([]TradeStream{stream}, time.Second, pub)
+	runner.SetTickMetrics(metrics)
+	done := make(chan error, 1)
+	go func() { done <- runner.Run(ctx) }()
+
+	deadline := time.After(3 * time.Second)
+	for len(metrics.ticks) == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("timed out waiting for the first recorded tick")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	cancel()
+	<-done
+
+	if metrics.ticks[0] != [2]string{"binance", "BTCUSDT"} {
+		t.Fatalf("expected a binance BTCUSDT coverage tick, got %+v", metrics.ticks)
+	}
+}
+
 func TestStreamRunnerPublishesACompletedSecond(t *testing.T) {
 	pub := &fakePublisher{}
 	stream := &fakeTradeStream{name: "binance", run: func(ctx context.Context, _ []string, sink source.TradeSink) error {

@@ -12,6 +12,8 @@ export const COMPARATORS: { value: Comparator; label: string }[] = [
   { value: "spread_above", label: "Spread ≥ (bps)" },
   { value: "spread_below", label: "Spread ≤ −(bps)" },
   { value: "spread_zscore_above", label: "Spread z-score ≥" },
+  { value: "spread_percentile_above", label: "Spread percentile ≥ (0–100)" },
+  { value: "spread_percentile_below", label: "Spread percentile ≤ (0–100)" },
 ];
 
 const MAX_DEPTH = 3;

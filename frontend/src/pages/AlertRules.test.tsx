@@ -66,7 +66,7 @@ beforeEach(() => {
 });
 
 const backtestRun: BacktestRun = {
-  id: 'run-1', tenant_id: 'tenant-1', rule_id: 'rule-1', symbol: 'BTCUSDT',
+  id: 'run-1', tenant_id: 'tenant-1', rule_id: 'rule-1', symbol: 'BTCUSDT', symbol_b: null,
   interval: '5m', comparator: 'above', threshold: 65000, window_seconds: null,
   cooldown_seconds: 300, from_ms: 1_700_000_000_000, to_ms: 1_700_604_800_000,
   status: 'succeeded', bars: 1200, trigger_count: 4,
@@ -81,6 +81,7 @@ const backtestRun: BacktestRun = {
     },
     max_adverse_excursion_pct: -2.5, longest_quiet_seconds: 7200,
     evaluation: 'close_based', note: 'Evaluated on candle closes only.',
+    symbol_b: null, aligned_bars: null,
   },
   error: null, created_at: '2026-11-28T00:00:00Z',
   started_at: '2026-11-28T00:00:00Z', finished_at: '2026-11-28T00:00:01Z',

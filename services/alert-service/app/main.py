@@ -59,10 +59,13 @@ async def lifespan(app: FastAPI) -> Any:
     # Hydrate the comparator windows from PostgreSQL so a restart does not lose
     # the closes percent-change and RSI rules depend on. If the table is not
     # reachable the service still runs, but with a documented warm-up.
-    history = PriceHistory(maxlen=settings.price_history_maxlen)
+    history = PriceHistory(
+        maxlen=settings.price_history_retention_maxlen,
+        eval_maxlen=settings.price_history_maxlen,
+    )
     try:
         rows = await load_recent(
-            app.state.session_factory, settings.price_history_maxlen
+            app.state.session_factory, settings.price_history_retention_maxlen
         )
         history.restore(rows)
         logger.info("price history restored", closes=len(rows))

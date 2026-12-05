@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mojimich2015/cryptoscope/libs/go/healthcheck"
 	"github.com/mojimich2015/cryptoscope/libs/go/logging"
 	"github.com/mojimich2015/cryptoscope/libs/go/metrics"
 	"github.com/mojimich2015/cryptoscope/libs/go/ratelimit"
@@ -21,6 +22,7 @@ import (
 
 func main() {
 	cfg := config.Load()
+	healthcheck.MaybeRun(os.Args, "http://127.0.0.1"+cfg.HTTPPort+"/healthz")
 	logger := logging.New("api-gateway", cfg.LogLevel)
 	// An unset environment is not development: config validation requires an
 	// explicit development label before it accepts DEV_MODE=true.

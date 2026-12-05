@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — 2026-12-05
+- Spread percentile comparators (`spread_percentile_above`/`spread_percentile_below`, threshold validated to 0–100, minimum five aligned pairs) and a retained-baseline window longer than the evaluation slice (`PRICE_HISTORY_RETENTION_MAXLEN`, default 10,080) for spread z-score/percentile rules, live and in replay
+- Cross-venue spread backtesting: flat spread rules queue with a snapshotted `symbol_b` (migration `0012_backtest_run_spread`), replay both legs on aligned bars only, and report `symbol_b`/`aligned_bars`
+- Persistent ingest coverage: REST polls write per-(source, symbol) snapshots to Redis (`ingest:coverage:*`); both transports export `cryptoscope_ingest_symbol_covered` and `cryptoscope_ingest_symbol_last_poll_timestamp_seconds` gauges; stream ticks are recorded by `StreamRunner`
+- Kubernetes production wiring: `CRYPTOSCOPE_ENV=production` + `SASL_SSL` + Redis TLS + HTTPS CORS in the production overlay, file-backed secret mounts from an out-of-band `cryptoscope-secrets` (committed placeholder replaced by `secrets.example.yaml`), Ingress `tls:` blocks, `imagePullSecrets`, managed-datastore `ipBlock` egress, and Prometheus/Grafana/OpenTelemetry/Jaeger deployments
+- Swarm healthchecks for every service (Go binaries gained a shared `-healthcheck` mode in `libs/go/healthcheck`) and a production-mode Keycloak on a published port
+- Self-contained local Compose: bundled PostgreSQL on a Compose-managed network; `cp .env.example .env && make up` works from a clean checkout
+
+### Changed — 2026-12-05
+- WebSocket trade streams are now the ingest default (`INGEST_WEBSOCKET_ENABLED` defaults true; `false` restores REST polling)
+- Migrations run through `python -m app.migrate` under a PostgreSQL advisory lock on every path (K8s initContainer, Swarm, Compose, `make migrate`), so per-replica boot can no longer race DDL
+- SLO latency targets adopted in `docs/operations.md` from the 2026-11-30 baseline (p95 ≤ 150 ms for candles/indicators-batch/screener at concurrency 8)
+
 ### Fixed — 2026-12-01
 - Restore safety and verification: `scripts/restore.sh` now preflights the backup artifacts, `pg_restore`/`psql` (host or `PG_CONTAINER`), `CLICKHOUSE_USER`/`CLICKHOUSE_PASSWORD`, and the presence of every target ClickHouse table before the first destructive step, so a new stack without the `candles`/`large_prints` schema no longer replaces PostgreSQL and then dies on `TRUNCATE`. The post-restore check uses `PG_CONTAINER` when set, compares PostgreSQL, ClickHouse, and MongoDB row counts with the backup's `counts.txt`, and exits non-zero on a mismatch instead of swallowing `psql: command not found` behind `|| true`. `scripts/backup.sh` fails on an empty PostgreSQL dump or MongoDB archive and records source counts in `counts.txt`
 - `docker-compose.yml` could not be parsed without `--profile dev`: `frontend` depended on the profiled `keycloak`, so plain `docker compose` commands failed at config time, and `make up-all` also listed a `postgres` service the file does not define. The frontend now carries the `dev` profile (already enabled by `make up`), and `make up-all` no longer names `postgres`

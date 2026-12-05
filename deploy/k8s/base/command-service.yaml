@@ -16,19 +16,32 @@ spec:
       labels:
         app: command-service
     spec:
+      imagePullSecrets:
+        - name: cryptoscope-registry
+      volumes:
+        - name: cryptoscope-secrets
+          secret:
+            secretName: cryptoscope-secrets
       initContainers:
+        # Serialized by a PostgreSQL advisory lock (app.migrate) so replicas
+        # booting together cannot apply the same migration concurrently.
         - name: migrate
           image: cryptoscope/command-service:latest
-          command: ["alembic", "upgrade", "head"]
+          volumeMounts:
+            - name: cryptoscope-secrets
+              mountPath: /etc/cryptoscope/secrets
+              readOnly: true
+          command: ["python", "-m", "app.migrate"]
           env:
-            - name: POSTGRES_DSN
-              valueFrom:
-                secretKeyRef:
-                  name: cryptoscope-secrets
-                  key: POSTGRES_DSN
+            - name: POSTGRES_DSN_FILE
+              value: "/etc/cryptoscope/secrets/POSTGRES_DSN"
       containers:
         - name: command-service
           image: cryptoscope/command-service:latest
+          volumeMounts:
+            - name: cryptoscope-secrets
+              mountPath: /etc/cryptoscope/secrets
+              readOnly: true
           command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8002"]
           ports:
             - containerPort: 8002
@@ -36,22 +49,16 @@ spec:
           env:
             - name: LOG_LEVEL
               value: "info"
-            - name: POSTGRES_DSN
-              valueFrom:
-                secretKeyRef:
-                  name: cryptoscope-secrets
-                  key: POSTGRES_DSN
+            - name: POSTGRES_DSN_FILE
+              value: "/etc/cryptoscope/secrets/POSTGRES_DSN"
             - name: KAFKA_BROKERS
               value: "kafka:9092"
             - name: KAFKA_TOPIC_EVENTS
               value: "domain.events"
             - name: COMMAND_SERVICE_HTTP_PORT
               value: "8002"
-            - name: INTERNAL_AUTH_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: cryptoscope-secrets
-                  key: INTERNAL_AUTH_TOKEN
+            - name: INTERNAL_AUTH_TOKEN_FILE
+              value: "/etc/cryptoscope/secrets/INTERNAL_AUTH_TOKEN"
             - name: REDIS_ADDR
               value: "redis:6379"
             - name: REDIS_PASSWORD
@@ -60,6 +67,10 @@ spec:
                   name: cryptoscope-secrets
                   key: REDIS_PASSWORD
                   optional: true
+            - name: KAFKA_SASL_USERNAME_FILE
+              value: "/etc/cryptoscope/secrets/KAFKA_SASL_USERNAME"
+            - name: KAFKA_SASL_PASSWORD_FILE
+              value: "/etc/cryptoscope/secrets/KAFKA_SASL_PASSWORD"
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: "http://otel-collector:4317"
             - name: OTEL_SERVICE_NAMESPACE

@@ -167,3 +167,90 @@ patches:
                     value: "30"
                   - name: INGEST_SYMBOLS
                     value: "BTCUSDT,ETHUSDT"
+
+  # Label every service as staging (not production: the file-backed-secret,
+  # SASL_SSL and CORS production validation stays off, like the gateway).
+  - target:
+      kind: Deployment
+      name: ingest-service
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: ingest-service
+      spec:
+        template:
+          spec:
+            containers:
+              - name: ingest-service
+                env:
+                  - name: CRYPTOSCOPE_ENV
+                    value: "staging"
+
+  - target:
+      kind: Deployment
+      name: stream-processor
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: stream-processor
+      spec:
+        template:
+          spec:
+            containers:
+              - name: stream-processor
+                env:
+                  - name: CRYPTOSCOPE_ENV
+                    value: "staging"
+
+  - target:
+      kind: Deployment
+      name: query-service
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: query-service
+      spec:
+        template:
+          spec:
+            containers:
+              - name: query-service
+                env:
+                  - name: CRYPTOSCOPE_ENV
+                    value: "staging"
+
+  - target:
+      kind: Deployment
+      name: command-service
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: command-service
+      spec:
+        template:
+          spec:
+            containers:
+              - name: command-service
+                env:
+                  - name: CRYPTOSCOPE_ENV
+                    value: "staging"
+
+  - target:
+      kind: Deployment
+      name: alert-service
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: alert-service
+      spec:
+        template:
+          spec:
+            containers:
+              - name: alert-service
+                env:
+                  - name: CRYPTOSCOPE_ENV
+                    value: "staging"

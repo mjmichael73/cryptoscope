@@ -16,9 +16,19 @@ spec:
       labels:
         app: query-service
     spec:
+      imagePullSecrets:
+        - name: cryptoscope-registry
+      volumes:
+        - name: cryptoscope-secrets
+          secret:
+            secretName: cryptoscope-secrets
       containers:
         - name: query-service
           image: cryptoscope/query-service:latest
+          volumeMounts:
+            - name: cryptoscope-secrets
+              mountPath: /etc/cryptoscope/secrets
+              readOnly: true
           ports:
             - containerPort: 8001
               name: http
@@ -33,22 +43,20 @@ spec:
               value: "8123"
             - name: CLICKHOUSE_DB
               value: "cryptoscope"
-            - name: CLICKHOUSE_USER
-              value: "cryptoscope"
-            - name: CLICKHOUSE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: cryptoscope-secrets
-                  key: CLICKHOUSE_PASSWORD
+            - name: CLICKHOUSE_USER_FILE
+              value: "/etc/cryptoscope/secrets/CLICKHOUSE_USER"
+            - name: CLICKHOUSE_PASSWORD_FILE
+              value: "/etc/cryptoscope/secrets/CLICKHOUSE_PASSWORD"
             - name: QUERY_SERVICE_HTTP_PORT
               value: "8001"
             - name: QUERY_SERVICE_GRPC_PORT
               value: "9001"
-            - name: INTERNAL_AUTH_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: cryptoscope-secrets
-                  key: INTERNAL_AUTH_TOKEN
+            - name: INTERNAL_AUTH_TOKEN_FILE
+              value: "/etc/cryptoscope/secrets/INTERNAL_AUTH_TOKEN"
+            - name: KAFKA_SASL_USERNAME_FILE
+              value: "/etc/cryptoscope/secrets/KAFKA_SASL_USERNAME"
+            - name: KAFKA_SASL_PASSWORD_FILE
+              value: "/etc/cryptoscope/secrets/KAFKA_SASL_PASSWORD"
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: "http://otel-collector:4317"
             - name: OTEL_SERVICE_NAMESPACE

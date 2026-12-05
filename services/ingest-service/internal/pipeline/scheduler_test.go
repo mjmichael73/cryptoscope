@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/coverage"
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/domain"
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/source"
 )
@@ -30,7 +31,7 @@ func (f *fakeSource) Fetch(ctx context.Context, symbols []string) (source.FetchR
 type fetchRecord struct {
 	source    string
 	requested int
-	fetched   int
+	fetched   []string
 	missing   []string
 	err       error
 }
@@ -39,7 +40,7 @@ type fakeMetrics struct {
 	records []fetchRecord
 }
 
-func (f *fakeMetrics) RecordFetch(sourceName string, requested, fetched int, missing []string, err error) {
+func (f *fakeMetrics) RecordFetch(sourceName string, requested int, fetched, missing []string, err error) {
 	f.records = append(f.records, fetchRecord{
 		source:    sourceName,
 		requested: requested,
@@ -179,7 +180,7 @@ func TestSchedulerRecordsFetchCoverage(t *testing.T) {
 		t.Fatalf("expected one fetch record, got %+v", metrics.records)
 	}
 	got := metrics.records[0]
-	if got.source != "binance" || got.requested != 2 || got.fetched != 1 {
+	if got.source != "binance" || got.requested != 2 || len(got.fetched) != 1 || got.fetched[0] != "BTCUSDT" {
 		t.Fatalf("unexpected fetch record: %+v", got)
 	}
 	if len(got.missing) != 1 || got.missing[0] != "ETHUSDT" {
@@ -211,7 +212,65 @@ func TestSchedulerRecordsFetchError(t *testing.T) {
 	if got.err == nil {
 		t.Fatal("expected the fetch error to be recorded")
 	}
-	if got.fetched != 0 || got.requested != 1 {
+	if len(got.fetched) != 0 || got.requested != 1 {
 		t.Fatalf("unexpected counts: %+v", got)
+	}
+	if len(got.missing) != 1 || got.missing[0] != "BTCUSDT" {
+		t.Fatalf("expected every requested symbol recorded as missing on error, got %+v", got.missing)
+	}
+}
+
+func TestSchedulerPersistsCoverageSnapshots(t *testing.T) {
+	store := coverage.NewMemoryStore()
+	src := &fakeSource{
+		name: "binance",
+		fetchFn: func(ctx context.Context, symbols []string) (source.FetchResult, error) {
+			return source.FetchResult{
+				Ticks: []domain.Tick{{Symbol: "BTCUSDT", Price: 50000, Source: "binance", TsMillis: 1000}},
+				Misses: []source.SymbolMiss{
+					{Symbol: "ETHUSDT", Reason: source.ReasonNotListed},
+				},
+			}, nil
+		},
+	}
+	p := New(&fakeDeduper{seen: map[string]bool{}}, &fakePublisher{}, testLogger())
+	s := NewScheduler([]source.Source{src}, []string{"BTCUSDT", "ETHUSDT"}, time.Second, p, nil, testLogger())
+	s.now = func() time.Time { return time.Unix(1_700_000_000, 0) }
+	s.SetCoverageStore(store)
+
+	s.pollOnce(context.Background())
+
+	covered, ok, err := store.Load(context.Background(), "binance", "BTCUSDT")
+	if err != nil || !ok || covered.Status != coverage.StatusOK {
+		t.Fatalf("expected BTCUSDT covered snapshot, got %+v ok=%v err=%v", covered, ok, err)
+	}
+	missing, ok, err := store.Load(context.Background(), "binance", "ETHUSDT")
+	if err != nil || !ok || missing.Status != coverage.StatusMissing || missing.Reason != source.ReasonNotListed {
+		t.Fatalf("expected ETHUSDT missing snapshot with reason, got %+v ok=%v err=%v", missing, ok, err)
+	}
+	if missing.UpdatedAt.Unix() != 1_700_000_000 {
+		t.Fatalf("expected snapshot time 1700000000, got %v", missing.UpdatedAt)
+	}
+}
+
+func TestSchedulerPersistsCoverageOnSourceError(t *testing.T) {
+	store := coverage.NewMemoryStore()
+	src := &fakeSource{
+		name: "coinbase",
+		fetchFn: func(ctx context.Context, symbols []string) (source.FetchResult, error) {
+			return source.FetchResult{}, errors.New("provider unavailable")
+		},
+	}
+	p := New(&fakeDeduper{seen: map[string]bool{}}, &fakePublisher{}, testLogger())
+	s := NewScheduler([]source.Source{src}, []string{"BTCUSDT", "ETHUSDT"}, time.Second, p, nil, testLogger())
+	s.SetCoverageStore(store)
+
+	s.pollOnce(context.Background())
+
+	for _, symbol := range []string{"BTCUSDT", "ETHUSDT"} {
+		snapshot, ok, err := store.Load(context.Background(), "coinbase", symbol)
+		if err != nil || !ok || snapshot.Status != coverage.StatusMissing || snapshot.Reason != source.ReasonRequestFailed {
+			t.Fatalf("expected %s missing/request_failed snapshot, got %+v ok=%v err=%v", symbol, snapshot, ok, err)
+		}
 	}
 }

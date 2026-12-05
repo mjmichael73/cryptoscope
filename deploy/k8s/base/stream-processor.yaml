@@ -16,9 +16,19 @@ spec:
       labels:
         app: stream-processor
     spec:
+      imagePullSecrets:
+        - name: cryptoscope-registry
+      volumes:
+        - name: cryptoscope-secrets
+          secret:
+            secretName: cryptoscope-secrets
       containers:
         - name: stream-processor
           image: cryptoscope/stream-processor:latest
+          volumeMounts:
+            - name: cryptoscope-secrets
+              mountPath: /etc/cryptoscope/secrets
+              readOnly: true
           ports:
             - containerPort: 9100
               name: metrics
@@ -35,24 +45,18 @@ spec:
               value: "domain.events"
             - name: KAFKA_CONSUMER_GROUP
               value: "cryptoscope"
-            - name: MONGO_URI
-              valueFrom:
-                secretKeyRef:
-                  name: cryptoscope-secrets
-                  key: MONGO_URI
+            - name: MONGO_URI_FILE
+              value: "/etc/cryptoscope/secrets/MONGO_URI"
             - name: MONGO_DB
               value: "cryptoscope"
             - name: CLICKHOUSE_ADDR
               value: "clickhouse:9000"
             - name: CLICKHOUSE_DB
               value: "cryptoscope"
-            - name: CLICKHOUSE_USER
-              value: "cryptoscope"
-            - name: CLICKHOUSE_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: cryptoscope-secrets
-                  key: CLICKHOUSE_PASSWORD
+            - name: CLICKHOUSE_USER_FILE
+              value: "/etc/cryptoscope/secrets/CLICKHOUSE_USER"
+            - name: CLICKHOUSE_PASSWORD_FILE
+              value: "/etc/cryptoscope/secrets/CLICKHOUSE_PASSWORD"
             - name: TENANT_ID
               valueFrom:
                 secretKeyRef:
@@ -60,6 +64,10 @@ spec:
                   key: TENANT_ID
             - name: PROCESSOR_INTERVALS
               value: "1m,5m,1h,1d"
+            - name: KAFKA_SASL_USERNAME_FILE
+              value: "/etc/cryptoscope/secrets/KAFKA_SASL_USERNAME"
+            - name: KAFKA_SASL_PASSWORD_FILE
+              value: "/etc/cryptoscope/secrets/KAFKA_SASL_PASSWORD"
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: "http://otel-collector:4317"
             - name: OTEL_SERVICE_NAMESPACE

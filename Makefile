@@ -26,13 +26,14 @@ help: ## Show this help
 
 .PHONY: up
 up: ## Apply database migrations, then start all services via Docker
-	$(COMPOSE) --profile dev run --build --rm --no-deps command-service alembic upgrade head
+	$(COMPOSE) --profile dev up -d postgres
+	$(COMPOSE) --profile dev run --build --rm --no-deps command-service python -m app.migrate
 	$(COMPOSE) --profile dev up -d --build
 	./scripts/bootstrap.sh
 
 .PHONY: up-all
 up-all: ## Start backend services + frontend dev server with hot-reload
-	$(COMPOSE) up -d --build clickhouse mongo redis zookeeper kafka \
+	$(COMPOSE) up -d --build postgres clickhouse mongo redis zookeeper kafka \
 		otel-collector prometheus grafana \
 		ingest-service stream-processor command-service query-service api-gateway alert-service
 	@echo ""
@@ -90,8 +91,8 @@ shell-python: ## Open a Python dev shell
 # ── Database ───────────────────────────────────────────────────────────
 
 .PHONY: migrate
-migrate: ## Run alembic migrations for the command service
-	$(COMPOSE) exec command-service alembic upgrade head
+migrate: ## Run alembic migrations for the command service (advisory-locked)
+	$(COMPOSE) exec command-service python -m app.migrate
 
 .PHONY: migrate-new
 migrate-new: ## Create a new migration (usage: make migrate-new msg="add table")

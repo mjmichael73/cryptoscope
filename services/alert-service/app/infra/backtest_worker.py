@@ -80,6 +80,7 @@ class BacktestWorker:
     async def _execute(self, run: BacktestRunModel, client: httpx.AsyncClient) -> None:
         try:
             series = None
+            closes_b = None
             if run.expression is not None:
                 # A composite run needs every series its tree reads. Each fetch
                 # stays tenant-scoped through query-service.
@@ -105,6 +106,18 @@ class BacktestWorker:
                     from_ms=run.from_ms,
                     to_ms=run.to_ms,
                 )
+                if run.symbol_b:
+                    # A flat spread rule replays against both legs over the
+                    # same range; alignment happens in the replay itself.
+                    closes_b = await fetch_closes(
+                        client,
+                        self._settings,
+                        tenant_id=run.tenant_id,
+                        symbol=run.symbol_b,
+                        interval=run.interval,
+                        from_ms=run.from_ms,
+                        to_ms=run.to_ms,
+                    )
             result = run_backtest(
                 comparator=run.comparator,
                 threshold=run.threshold,
@@ -115,6 +128,9 @@ class BacktestWorker:
                 history_maxlen=self._settings.price_history_maxlen,
                 expression=run.expression,
                 series=series,
+                closes_b=closes_b,
+                baseline_maxlen=self._settings.price_history_retention_maxlen,
+                symbol_b=run.symbol_b,
             )
             await mark_succeeded(
                 self._session_factory,

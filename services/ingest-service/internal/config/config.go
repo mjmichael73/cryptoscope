@@ -65,7 +65,7 @@ func Load() Config {
 		BinanceBaseURL:  shared.Getenv("BINANCE_BASE_URL", "https://api.binance.com"),
 		CoinbaseBaseURL: shared.Getenv("COINBASE_BASE_URL", "https://api.exchange.coinbase.com"),
 
-		WebSocketEnabled:  strings.EqualFold(strings.TrimSpace(shared.Getenv("INGEST_WEBSOCKET_ENABLED", "false")), "true"),
+		WebSocketEnabled:  !strings.EqualFold(strings.TrimSpace(shared.Getenv("INGEST_WEBSOCKET_ENABLED", "true")), "false"),
 		BinanceStreamURL:  shared.Getenv("BINANCE_STREAM_URL", "wss://stream.binance.com:9443/stream"),
 		CoinbaseStreamURL: shared.Getenv("COINBASE_STREAM_URL", "wss://ws-feed.exchange.coinbase.com"),
 		StreamFlush:       streamFlush(shared.GetenvDuration("INGEST_STREAM_FLUSH_SECONDS", 1)),

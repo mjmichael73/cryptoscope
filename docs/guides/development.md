@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-Docker Engine and Docker Compose v2. `make up-all` and the host frontend targets also require Node.js and npm. `.env.example` lists the environment values Compose needs, but the external `shared-services-network` and shared PostgreSQL service remain prerequisites. See [deployment](../DEPLOYMENT.md) before the first run.
+Docker Engine and Docker Compose v2. `make up-all` and the host frontend targets also require Node.js and npm. `.env.example` lists the environment values Compose needs; the stack is self-contained (bundled PostgreSQL, Compose-managed network), so `cp .env.example .env` is the only first-run step. See [deployment](../DEPLOYMENT.md) before the first run.
 
 ## Start the application
 

@@ -11,6 +11,12 @@ import (
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/source"
 )
 
+// TickMetrics records ticks published from trade streams. It is satisfied by
+// *telemetry.Recorder and may be nil when metrics are not wired.
+type TickMetrics interface {
+	RecordStreamTick(source, symbol string)
+}
+
 // TradeStream is a long-lived provider trade stream. It is satisfied by the
 // WebSocket sources and kept as an interface so the runner can be tested
 // without a network.
@@ -34,6 +40,8 @@ type StreamRunner struct {
 	// largePrintNotional is passed to the batcher so trades at or above it are
 	// forwarded as chart markers. Zero disables collection.
 	largePrintNotional float64
+	// metrics records published stream ticks for coverage freshness. Optional.
+	metrics TickMetrics
 }
 
 // NewStreamRunner builds a runner. A flush interval below one second is raised
@@ -62,6 +70,11 @@ func NewStreamRunner(
 // streamed trade is forwarded as a large-print marker.
 func (r *StreamRunner) SetLargePrintNotional(notional float64) {
 	r.largePrintNotional = notional
+}
+
+// SetTickMetrics enables per-tick coverage recording for published batches.
+func (r *StreamRunner) SetTickMetrics(metrics TickMetrics) {
+	r.metrics = metrics
 }
 
 // Run starts every stream and publishes completed one-second buckets until the
@@ -124,4 +137,11 @@ func (r *StreamRunner) publish(ctx context.Context, ticks []domain.Tick) {
 		slog.Int("skipped", result.Skipped),
 		slog.Int("invalid", result.Invalid),
 	)
+	if r.metrics != nil {
+		// Record freshness per series name the tick was priced under, so a
+		// silent series is distinguishable from a quiet market in metrics.
+		for _, tick := range ticks {
+			r.metrics.RecordStreamTick(tick.Source, tick.Symbol)
+		}
+	}
 }

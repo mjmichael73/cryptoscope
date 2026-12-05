@@ -1,5 +1,6 @@
-// Command ingest runs the market data ingestion service. It polls the public
-// market data sources on a schedule, drops duplicates, and publishes normalized
+// Command ingest runs the market data ingestion service. It consumes the
+// public market data trade streams (or polls the REST trade endpoints when
+// INGEST_WEBSOCKET_ENABLED=false), drops duplicates, and publishes normalized
 // ticks to Kafka.
 package main
 
@@ -13,12 +14,14 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/mojimich2015/cryptoscope/libs/go/healthcheck"
 	"github.com/mojimich2015/cryptoscope/libs/go/idempotency"
 	"github.com/mojimich2015/cryptoscope/libs/go/kafka"
 	"github.com/mojimich2015/cryptoscope/libs/go/logging"
 	"github.com/mojimich2015/cryptoscope/libs/go/metrics"
 	"github.com/mojimich2015/cryptoscope/libs/go/tracing"
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/config"
+	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/coverage"
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/cursor"
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/pipeline"
 	"github.com/mojimich2015/cryptoscope/services/ingest-service/internal/source"
@@ -27,6 +30,7 @@ import (
 
 func main() {
 	cfg := config.Load()
+	healthcheck.MaybeRun(os.Args, "http://127.0.0.1"+cfg.MetricsAddr+"/metrics")
 	logger := logging.New("ingest-service", cfg.LogLevel)
 	environment := os.Getenv("CRYPTOSCOPE_ENV")
 	if err := cfg.Validate(environment); err != nil {
@@ -97,6 +101,10 @@ func main() {
 	// everything that traded while the process was down.
 	cursors := cursor.NewRedisStore(redisClient, "ingest:cursors", cursor.DefaultTTL)
 
+	// Coverage snapshots persist the last outcome per (source, symbol) so the
+	// current dark/covered state is still answerable after a restart.
+	coverageStore := coverage.NewRedisStore(redisClient, "ingest:coverage", coverage.DefaultTTL)
+
 	if cfg.WebSocketEnabled {
 		// Streams deliver every trade, so they replace REST polling rather than
 		// running beside it: two sources for one series would double-count
@@ -115,6 +123,7 @@ func main() {
 		}
 		runner := pipeline.NewStreamRunner(streams, cfg.Symbols, cfg.StreamFlush, proc, logger)
 		runner.SetLargePrintNotional(cfg.LargePrintNotional)
+		runner.SetTickMetrics(recorder)
 
 		logger.Info("ingest service starting with WebSocket trade streams",
 			"symbols", cfg.Symbols,
@@ -132,6 +141,7 @@ func main() {
 		coinbase.SetLargePrintNotional(cfg.LargePrintNotional)
 		sources := []source.Source{binance, coinbase}
 		scheduler := pipeline.NewScheduler(sources, cfg.Symbols, cfg.PollInterval, proc, recorder, logger)
+		scheduler.SetCoverageStore(coverageStore)
 
 		logger.Info("ingest service starting with REST polling",
 			"symbols", cfg.Symbols,

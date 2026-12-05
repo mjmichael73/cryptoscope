@@ -54,6 +54,14 @@ func TestValidateRequiresSecureStreamURLsInProduction(t *testing.T) {
 	}
 }
 
+func TestLoadReadsRESTPollingWhenStreamsAreDisabled(t *testing.T) {
+	t.Setenv("INGEST_WEBSOCKET_ENABLED", "false")
+
+	if cfg := Load(); cfg.WebSocketEnabled {
+		t.Fatal("expected REST polling when streams are explicitly disabled")
+	}
+}
+
 func TestLoadReadsWebSocketSettings(t *testing.T) {
 	t.Setenv("INGEST_WEBSOCKET_ENABLED", "true")
 	t.Setenv("BINANCE_STREAM_URL", "ws://localhost:9000/stream")
@@ -75,13 +83,13 @@ func TestLoadReadsWebSocketSettings(t *testing.T) {
 	}
 }
 
-func TestLoadDefaultsToRESTPollingAndOneSecondFlush(t *testing.T) {
+func TestLoadDefaultsToWebSocketStreamsAndOneSecondFlush(t *testing.T) {
 	t.Setenv("INGEST_WEBSOCKET_ENABLED", "")
 	t.Setenv("INGEST_STREAM_FLUSH_SECONDS", "0")
 
 	cfg := Load()
-	if cfg.WebSocketEnabled {
-		t.Fatal("expected streams to be disabled by default")
+	if !cfg.WebSocketEnabled {
+		t.Fatal("expected WebSocket streams to be enabled by default")
 	}
 	// The pipeline dedupe key is per second, so a sub-second cadence is raised
 	// rather than publishing ticks the batcher cannot separate.

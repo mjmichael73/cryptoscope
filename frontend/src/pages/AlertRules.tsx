@@ -714,10 +714,22 @@ export default function AlertRules() {
         ) : (
           <div className="space-y-4 px-4 py-4">
             <p className="text-sm text-gray-300">
-              <span className="font-mono text-gray-100">{backtest.symbol}</span>{" "}
+              <span className="font-mono text-gray-100">{backtest.symbol}</span>
+              {backtest.symbol_b && (
+                <>
+                  {" "}/ <span className="font-mono text-gray-100">{backtest.symbol_b}</span>
+                </>
+              )}{" "}
               {comparatorLabel(backtest.comparator)} {backtest.threshold} ·{" "}
               {backtest.interval} · {Math.round((backtest.to_ms - backtest.from_ms) / 86_400_000)} days
             </p>
+            {backtest.result?.symbol_b && (
+              <p className="text-xs text-gray-500">
+                Cross-venue replay: only the {backtest.result.aligned_bars} bars where both
+                legs have a candle were evaluated, and forward returns are
+                measured on the {backtest.symbol} leg.
+              </p>
+            )}
             {backtest.status === "pending" || backtest.status === "running" ? (
               <p className="text-sm text-sky-300">Replaying candles…</p>
             ) : backtest.status === "cancelled" ? (

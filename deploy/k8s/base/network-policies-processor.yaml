@@ -53,6 +53,17 @@ spec:
       ports:
         - protocol: TCP
           port: 27017
+    # Managed datastore endpoints live outside this namespace (the
+    # rules above only match in-namespace pods). Replace the private
+    # range with your provider's endpoint CIDRs before relying on it.
+    - to:
+        - ipBlock:
+            cidr: 10.0.0.0/8
+      ports:
+        - protocol: TCP
+          port: 9000
+        - protocol: TCP
+          port: 27017
     # OTel Collector
     - to:
         - podSelector:

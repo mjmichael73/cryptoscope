@@ -48,6 +48,34 @@ def test_maxlen_evicts_oldest_closes() -> None:
     ]
 
 
+def test_closes_returns_the_evaluation_slice_by_default_and_full_on_request() -> None:
+    # Retention holds five closes; the evaluation slice is the newest three.
+    history = PriceHistory(maxlen=5, eval_maxlen=3)
+    for i in range(1, 6):
+        history.append(TENANT, "BTCUSDT", "1m", i * 1_000, float(i))
+
+    assert history.closes(TENANT, "BTCUSDT", "1m") == [
+        (3_000, 3.0),
+        (4_000, 4.0),
+        (5_000, 5.0),
+    ]
+    assert history.closes(TENANT, "BTCUSDT", "1m", full=True) == [
+        (1_000, 1.0),
+        (2_000, 2.0),
+        (3_000, 3.0),
+        (4_000, 4.0),
+        (5_000, 5.0),
+    ]
+    assert history.maxlen == 5
+    assert history.retention_maxlen == 5
+    assert history.eval_maxlen == 3
+
+
+def test_eval_maxlen_defaults_to_maxlen() -> None:
+    history = PriceHistory(maxlen=3)
+    assert history.eval_maxlen == 3
+
+
 def test_repeated_candle_replaces_instead_of_duplicating() -> None:
     history = PriceHistory()
     history.append(TENANT, "BTCUSDT", "1m", 1_000, 100.0)

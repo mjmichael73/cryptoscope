@@ -204,6 +204,10 @@ def test_required_bars_matches_each_comparator() -> None:
     assert required_bars("crosses_above", None, "1m") == 2
     assert required_bars("pct_change_below", 3600, "5m") == 14
     assert required_bars("pct_change_below", 3600, "1d") == 2
+    assert required_bars("spread_above", None, "1m") == 2
+    assert required_bars("spread_zscore_above", None, "1m") == 3
+    assert required_bars("spread_percentile_above", None, "1m") == 5
+    assert required_bars("spread_percentile_below", None, "1m") == 5
 
 
 def test_bar_count_matches_the_interval() -> None:
@@ -227,6 +231,74 @@ def test_trigger_recording_is_capped_but_the_count_is_not() -> None:
     assert result["triggers"][-1]["open_time_ms"] == 299 * MINUTE
 
 
+def test_spread_replay_triggers_on_aligned_crossings() -> None:
+    # The quote leg is flat at 100; the primary crosses +50 bps at bar 3 and
+    # stays there inside a 25-minute cooldown.
+    result = _backtest(
+        comparator="spread_above",
+        threshold=50.0,
+        window_seconds=None,
+        cooldown_seconds=1500,
+        closes=_series([100.0, 100.0, 100.0, 101.0, 101.0]),
+        closes_b=_series([100.0] * 5),
+        symbol_b="BTCUSD",
+    )
+
+    assert result["trigger_count"] == 1
+    assert result["triggers"][0]["value"] == pytest.approx(100.0)
+    assert result["symbol_b"] == "BTCUSD"
+    assert result["aligned_bars"] == 5
+    assert result["warmup_bars"] == 2
+
+
+def test_spread_replay_never_evaluates_a_bar_without_its_quote_leg() -> None:
+    # The quote leg is missing the bar where the primary prints 101, so the
+    # wide spread on that bar must not fire; the next aligned bar is flat.
+    quote = [(0, 100.0), (MINUTE, 100.0), (3 * MINUTE, 100.0)]
+
+    result = _backtest(
+        comparator="spread_above",
+        threshold=50.0,
+        window_seconds=None,
+        cooldown_seconds=0,
+        closes=_series([100.0, 100.0, 101.0, 100.0]),
+        closes_b=quote,
+    )
+
+    assert result["trigger_count"] == 0
+    assert result["aligned_bars"] == 3
+
+
+def test_spread_percentile_replay_needs_the_minimum_baseline() -> None:
+    result = _backtest(
+        comparator="spread_percentile_above",
+        threshold=95.0,
+        window_seconds=None,
+        cooldown_seconds=0,
+        closes=_series([100.0, 100.0, 100.0, 101.0]),
+        closes_b=_series([100.0] * 4),
+    )
+
+    assert result["trigger_count"] == 0
+    assert result["warmup_bars"] == 5
+
+
+def test_spread_replay_baseline_is_capped_by_retention() -> None:
+    # With a baseline cap of 3 pairs, the flat early pairs leave the window
+    # and the final wide pair is compared against two flat pairs only.
+    result = _backtest(
+        comparator="spread_zscore_above",
+        threshold=1.0,
+        window_seconds=None,
+        cooldown_seconds=0,
+        closes=_series([100.0, 100.0, 100.0, 100.0, 101.0]),
+        closes_b=_series([100.0] * 5),
+        baseline_maxlen=3,
+    )
+
+    assert result["trigger_count"] == 1
+
+
 # ---------------------------------------------------------------------------
 # Worker
 # ---------------------------------------------------------------------------
@@ -247,6 +319,7 @@ def _run(**overrides: Any) -> SimpleNamespace:
         "to_ms": 4 * MINUTE,
         "status": "running",
         "expression": None,
+        "symbol_b": None,
     }
     defaults.update(overrides)
     return SimpleNamespace(**defaults)
@@ -258,6 +331,7 @@ def _worker() -> BacktestWorker:
         settings=SimpleNamespace(  # type: ignore[arg-type]
             backtest_poll_interval_seconds=0.01,
             price_history_maxlen=480,
+            price_history_retention_maxlen=10080,
             query_service_url="http://query-service:8001",
             internal_auth_token="secret",
         ),
@@ -293,6 +367,32 @@ async def test_worker_replays_and_records_the_result(
     assert calls["succeeded"]["bars"] == 4
     assert calls["succeeded"]["trigger_count"] == 1
     assert calls["succeeded"]["result"]["evaluation"] == "close_based"
+
+
+async def test_worker_fetches_both_legs_for_a_spread_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fetched: list[str] = []
+    calls: dict[str, Any] = {}
+
+    async def fake_fetch(*args: Any, **kwargs: Any) -> list[tuple[int, float]]:
+        fetched.append(kwargs["symbol"])
+        if kwargs["symbol"] == "BTCUSD":
+            return _series([100.0] * 5)
+        return _series([100.0, 100.0, 100.0, 101.0, 101.0])
+
+    async def fake_succeeded(session_factory: Any, **kwargs: Any) -> None:
+        calls["succeeded"] = kwargs
+
+    monkeypatch.setattr("app.infra.backtest_worker.fetch_closes", fake_fetch)
+    monkeypatch.setattr("app.infra.backtest_worker.mark_succeeded", fake_succeeded)
+
+    run = _run(comparator="spread_above", threshold=50.0, symbol_b="BTCUSD")
+    await _worker()._execute(run, client=None)  # type: ignore[arg-type]
+
+    assert fetched == ["BTCUSDT", "BTCUSD"]
+    assert calls["succeeded"]["trigger_count"] == 1
+    assert calls["succeeded"]["result"]["symbol_b"] == "BTCUSD"
 
 
 async def test_worker_marks_the_run_failed_when_the_query_fails(
@@ -424,6 +524,7 @@ def _run_model(**overrides: Any) -> SimpleNamespace:
         "tenant_id": TENANT_A,
         "rule_id": RULE_ID,
         "symbol": "BTCUSDT",
+        "symbol_b": None,
         "interval": "1m",
         "comparator": "above",
         "threshold": 105.0,
@@ -472,13 +573,16 @@ async def test_create_backtest_requires_tenant() -> None:
     assert resp.status_code == 401
 
 
-async def test_create_backtest_rejects_a_spread_rule(
+async def test_create_backtest_queues_a_spread_rule_with_both_legs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def unexpected(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError("a cross-venue rule must not be queued")
+    calls: dict[str, Any] = {}
 
-    monkeypatch.setattr("app.api.routes.create_run", unexpected)
+    async def fake_create(session_factory: Any, **kwargs: Any) -> SimpleNamespace:
+        calls.update(kwargs)
+        return _run_model(**kwargs)
+
+    monkeypatch.setattr("app.api.routes.create_run", fake_create)
 
     resp = await _request(
         _app([_rule(comparator="spread_above", symbol_b="BTCUSD")]),
@@ -487,8 +591,10 @@ async def test_create_backtest_rejects_a_spread_rule(
         json={"days": 1},
     )
 
-    assert resp.status_code == 422
-    assert "spread" in resp.json()["detail"]
+    assert resp.status_code == 202
+    assert calls["symbol"] == "BTCUSDT"
+    assert calls["symbol_b"] == "BTCUSD"
+    assert resp.json()["symbol_b"] == "BTCUSD"
 
 
 async def test_create_backtest_snapshots_the_rule_and_window(

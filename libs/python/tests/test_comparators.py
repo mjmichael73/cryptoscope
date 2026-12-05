@@ -27,6 +27,8 @@ def test_comparator_covers_every_kind() -> None:
         "spread_above",
         "spread_below",
         "spread_zscore_above",
+        "spread_percentile_above",
+        "spread_percentile_below",
     }
 
 
@@ -38,7 +40,25 @@ def test_spread_pair_required_only_for_spread_comparators() -> None:
         "spread_above",
         "spread_below",
         "spread_zscore_above",
+        "spread_percentile_above",
+        "spread_percentile_below",
     }
+
+
+def test_percentile_threshold_must_be_a_rank() -> None:
+    validate_rule_params("spread_percentile_above", None, 95.0)
+    validate_rule_params("spread_percentile_below", None, 0.0)
+    with pytest.raises(ValueError, match="between 0 and 100"):
+        validate_rule_params("spread_percentile_above", None, 101.0)
+    with pytest.raises(ValueError, match="between 0 and 100"):
+        validate_rule_params("spread_percentile_below", None, -1.0)
+
+
+def test_percentile_comparator_needs_a_pair_and_no_window() -> None:
+    assert spread_pair_required("spread_percentile_above") is True
+    assert window_required("spread_percentile_below") is False
+    with pytest.raises(ValueError):
+        validate_rule_params("spread_percentile_above", 3600, 95.0)
 
 
 def test_spread_comparator_takes_no_window() -> None:

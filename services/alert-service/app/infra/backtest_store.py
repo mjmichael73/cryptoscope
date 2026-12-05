@@ -42,12 +42,14 @@ async def create_run(
     from_ms: int,
     to_ms: int,
     expression: dict[str, Any] | None = None,
+    symbol_b: str | None = None,
 ) -> BacktestRunModel:
     run = BacktestRunModel(
         id=str(uuid.uuid4()),
         tenant_id=tenant_id,
         rule_id=rule_id,
         symbol=symbol,
+        symbol_b=symbol_b,
         interval=interval,
         comparator=comparator,
         threshold=threshold,

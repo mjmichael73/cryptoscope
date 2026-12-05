@@ -101,7 +101,10 @@ several bar intervals before quoting event throughput or SSE lag.
   up as additional connections, not errors.
 - Rates from a laptop-class Compose stack are not production capacity. Use them
   to detect regressions between commits, and re-run in the target environment
-  before quoting capacity numbers.
+  before quoting capacity numbers. The SLO targets in
+  [operations](operations.md) (p95 ≤ 150 ms for `candles`, `indicators/batch`,
+  and `screener` at concurrency 8) are derived from the baseline table above
+  with about 3× headroom and must be re-confirmed where production runs.
 
 ## Known limitations
 

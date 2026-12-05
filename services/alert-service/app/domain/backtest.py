@@ -19,7 +19,14 @@ from typing import Any
 
 from cryptoscope_shared.expressions import expression_symbols
 
-from app.domain.evaluation import RSI_PERIOD, Close, evaluate, evaluate_expression
+from app.domain.evaluation import (
+    MIN_SPREAD_BASELINE_POINTS,
+    RSI_PERIOD,
+    Close,
+    evaluate,
+    evaluate_expression,
+    evaluate_spread,
+)
 
 INTERVAL_MS = {
     "1m": 60_000,
@@ -77,15 +84,25 @@ def _required_bars(
     if comparator in ("pct_change_above", "pct_change_below"):
         window_ms = max(window_seconds or 0, 0) * 1000
         return max(2, window_ms // INTERVAL_MS[interval] + 2)
+    if comparator.startswith("spread_"):
+        # Aligned pairs a spread comparator needs before it can produce a
+        # value, matching the live engine's readiness checks.
+        return _spread_required_bars(comparator)
+    return 2
+
+
+def _spread_required_bars(comparator: str) -> int:
+    if comparator == "spread_zscore_above":
+        return 3
+    if comparator in ("spread_percentile_above", "spread_percentile_below"):
+        return MIN_SPREAD_BASELINE_POINTS
     return 2
 
 
 def _required_bars_for_node(node: dict[str, Any], interval: str) -> int:
     if node["type"] == "condition":
         if node["comparator"].startswith("spread_"):
-            # Spread z-scores need at least three aligned pairs; a z-score rule
-            # is reported as needing that minimum so warm-up is honest.
-            return 3 if node["comparator"] == "spread_zscore_above" else 2
+            return _spread_required_bars(node["comparator"])
         return _required_bars(node["comparator"], node.get("window_seconds"), interval)
     return max(_required_bars_for_node(child, interval) for child in node["children"])
 
@@ -101,6 +118,9 @@ def run_backtest(
     history_maxlen: int = 480,
     expression: dict[str, Any] | None = None,
     series: dict[str, list[Close]] | None = None,
+    closes_b: list[Close] | None = None,
+    baseline_maxlen: int | None = None,
+    symbol_b: str | None = None,
 ) -> dict[str, Any]:
     """Replay one rule over ``closes`` (oldest first) and return its metrics.
 
@@ -112,6 +132,12 @@ def run_backtest(
     whose window needs more closes than the engine keeps can never fire in
     production, so replaying with a longer window would flatter it. The result
     reports that mismatch through ``window_fits_history``.
+
+    A flat cross-venue rule passes ``closes_b`` (the quote leg's closes over
+    the same range). Replay then mirrors the live engine: a bar whose primary
+    leg has no same-timestamp quote close is never evaluated, and the spread
+    baseline is the aligned pairs up to that bar, capped at
+    ``baseline_maxlen`` (the retained-history bound) when given.
     """
     interval_ms = INTERVAL_MS[interval]
     warmup = (
@@ -131,6 +157,13 @@ def run_backtest(
             values = (series or {}).get(symbol) or []
             prepared[symbol] = ([open_time_ms for open_time_ms, _ in values], values)
 
+    # Flat spread replay aligns the legs by candle open time, like the live
+    # engine. Pairs accumulate only where both legs have the same timestamp.
+    b_by_time = {open_time_ms: close_b for open_time_ms, close_b in (closes_b or [])}
+    baseline = baseline_maxlen if baseline_maxlen is not None else history_maxlen
+    aligned_a: list[Close] = []
+    aligned_b: list[Close] = []
+
     trigger_indices: list[int] = []
     triggers: list[dict[str, Any]] = []
     last_trigger_ms: int | None = None
@@ -147,6 +180,22 @@ def run_backtest(
                 result.value,
                 result.symbol,
             )
+        elif closes_b is not None:
+            close_b = b_by_time.get(open_time_ms)
+            if close_b is None:
+                # The quote leg has no candle at this open time; comparing a
+                # stale quote would invent a spread, so skip the bar.
+                triggered, value = False, 0.0
+            else:
+                aligned_a.append((open_time_ms, close))
+                aligned_b.append((open_time_ms, close_b))
+                triggered, value = evaluate_spread(
+                    comparator,
+                    threshold,
+                    aligned_a[-baseline:],
+                    aligned_b[-baseline:],
+                )
+            matched_symbol = None
         else:
             start = max(0, index - history_maxlen + 1)
             triggered, value = evaluate(
@@ -168,13 +217,14 @@ def run_backtest(
             trigger["matched_symbol"] = matched_symbol
         triggers.append(trigger)
 
-    return {
+    effective_cap = baseline if closes_b is not None else history_maxlen
+    metrics: dict[str, Any] = {
         "bars": len(closes),
         "trigger_count": len(trigger_indices),
         "triggers": triggers[-MAX_RECORDED_TRIGGERS:],
         "triggers_truncated": len(triggers) > MAX_RECORDED_TRIGGERS,
         "warmup_bars": warmup,
-        "window_fits_history": warmup <= history_maxlen,
+        "window_fits_history": warmup <= effective_cap,
         "forward_returns": {
             label: _forward_returns(closes, trigger_indices, horizon_ms // interval_ms)
             for label, horizon_ms in HORIZONS
@@ -186,6 +236,13 @@ def run_backtest(
         "evaluation": EVALUATION,
         "note": CLOSE_ONLY_NOTE,
     }
+    if closes_b is not None:
+        # Forward returns above are measured on the primary leg's closes; say
+        # which quote leg produced the spread so the result cannot be mistaken
+        # for a single-series replay.
+        metrics["symbol_b"] = symbol_b
+        metrics["aligned_bars"] = len(aligned_a)
+    return metrics
 
 
 def _forward_returns(

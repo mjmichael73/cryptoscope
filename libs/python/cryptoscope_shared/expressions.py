@@ -163,7 +163,7 @@ def _validate_condition(node: dict[str, Any], state: "_Budget", *, path: str) ->
     ):
         raise ExpressionError(f"{path}.window_seconds must be an integer or null")
     try:
-        validate_rule_params(comparator, window_seconds)
+        validate_rule_params(comparator, window_seconds, float(threshold))
     except ValueError as exc:
         raise ExpressionError(f"{path}: {exc}") from exc
 

@@ -122,6 +122,8 @@ class BacktestRunModel(Base):
     tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False, index=True)
     rule_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False, index=True)
     symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Quote leg of a cross-venue spread rule; NULL for single-series rules.
+    symbol_b: Mapped[str | None] = mapped_column(String(32), nullable=True)
     interval: Mapped[str] = mapped_column(String(8), nullable=False)
     comparator: Mapped[str] = mapped_column(String(32), nullable=False)
     threshold: Mapped[float] = mapped_column(Float, nullable=False)

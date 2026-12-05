@@ -60,7 +60,11 @@ patches:
                     cpu: "2"
                     memory: 1Gi
 
-  # Ensure DEV_MODE is false in production
+  # Production posture for every service: CRYPTOSCOPE_ENV=production turns on
+  # the fail-closed validation in each binary (file-backed secrets, SASL_SSL
+  # Kafka, TLS Redis, HTTPS CORS). KAFKA_BROKERS values from the base point at
+  # in-namespace `kafka:9092`; a real deployment must additionally patch them
+  # to the SASL_SSL endpoints of the managed broker it uses.
   - target:
       kind: Deployment
       name: api-gateway
@@ -79,3 +83,122 @@ patches:
                     value: "false"
                   - name: LOG_LEVEL
                     value: "info"
+                  - name: CRYPTOSCOPE_ENV
+                    value: "production"
+                  # Placeholder origin: replace with the real frontend origin.
+                  - name: CORS_ALLOWED_ORIGINS
+                    value: "https://app.cryptoscope.example.com"
+                  - name: REDIS_TLS_ENABLED
+                    value: "true"
+                  - name: REDIS_PASSWORD_FILE
+                    value: "/etc/cryptoscope/secrets/REDIS_PASSWORD"
+
+  - target:
+      kind: Deployment
+      name: ingest-service
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: ingest-service
+      spec:
+        template:
+          spec:
+            containers:
+              - name: ingest-service
+                env:
+                  - name: CRYPTOSCOPE_ENV
+                    value: "production"
+                  - name: KAFKA_SECURITY_PROTOCOL
+                    value: "SASL_SSL"
+                  - name: KAFKA_SASL_MECHANISM
+                    value: "SCRAM-SHA-512"
+                  - name: REDIS_TLS_ENABLED
+                    value: "true"
+
+  - target:
+      kind: Deployment
+      name: stream-processor
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: stream-processor
+      spec:
+        template:
+          spec:
+            containers:
+              - name: stream-processor
+                env:
+                  - name: CRYPTOSCOPE_ENV
+                    value: "production"
+                  - name: KAFKA_SECURITY_PROTOCOL
+                    value: "SASL_SSL"
+                  - name: KAFKA_SASL_MECHANISM
+                    value: "SCRAM-SHA-512"
+
+  - target:
+      kind: Deployment
+      name: query-service
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: query-service
+      spec:
+        template:
+          spec:
+            containers:
+              - name: query-service
+                env:
+                  - name: CRYPTOSCOPE_ENV
+                    value: "production"
+                  # The shared Python settings require SASL_SSL + mounted
+                  # credentials for every service in production, even though
+                  # query-service itself does not connect to Kafka.
+                  - name: KAFKA_SECURITY_PROTOCOL
+                    value: "SASL_SSL"
+                  - name: KAFKA_SASL_MECHANISM
+                    value: "SCRAM-SHA-512"
+
+  - target:
+      kind: Deployment
+      name: command-service
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: command-service
+      spec:
+        template:
+          spec:
+            containers:
+              - name: command-service
+                env:
+                  - name: CRYPTOSCOPE_ENV
+                    value: "production"
+                  - name: KAFKA_SECURITY_PROTOCOL
+                    value: "SASL_SSL"
+                  - name: KAFKA_SASL_MECHANISM
+                    value: "SCRAM-SHA-512"
+
+  - target:
+      kind: Deployment
+      name: alert-service
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: alert-service
+      spec:
+        template:
+          spec:
+            containers:
+              - name: alert-service
+                env:
+                  - name: CRYPTOSCOPE_ENV
+                    value: "production"
+                  - name: KAFKA_SECURITY_PROTOCOL
+                    value: "SASL_SSL"
+                  - name: KAFKA_SASL_MECHANISM
+                    value: "SCRAM-SHA-512"

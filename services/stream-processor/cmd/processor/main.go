@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mojimich2015/cryptoscope/libs/go/healthcheck"
 	"github.com/mojimich2015/cryptoscope/libs/go/kafka"
 	"github.com/mojimich2015/cryptoscope/libs/go/logging"
 	"github.com/mojimich2015/cryptoscope/libs/go/metrics"
@@ -25,6 +26,7 @@ import (
 
 func main() {
 	cfg := config.Load()
+	healthcheck.MaybeRun(os.Args, "http://127.0.0.1"+cfg.MetricsAddr+"/metrics")
 	logger := logging.New("stream-processor", cfg.LogLevel)
 	if err := cfg.Validate(); err != nil {
 		logger.Error("invalid configuration", "error", err)

@@ -36,10 +36,10 @@ func TestClassify(t *testing.T) {
 func TestRecordFetchCountsOutcomeAndCoverage(t *testing.T) {
 	rec := New(prometheus.NewRegistry())
 
-	rec.RecordFetch("binance", 2, 2, nil, nil)
-	rec.RecordFetch("binance", 2, 1, []string{"ETHUSDT"}, nil)
-	rec.RecordFetch("binance", 2, 0, []string{"BTCUSDT", "ETHUSDT"}, nil)
-	rec.RecordFetch("coinbase", 1, 0, nil, errors.New("provider down"))
+	rec.RecordFetch("binance", 2, []string{"BTCUSDT", "ETHUSDT"}, nil, nil)
+	rec.RecordFetch("binance", 2, []string{"BTCUSDT"}, []string{"ETHUSDT"}, nil)
+	rec.RecordFetch("binance", 2, nil, []string{"BTCUSDT", "ETHUSDT"}, nil)
+	rec.RecordFetch("coinbase", 1, nil, []string{"BTCUSDT"}, errors.New("provider down"))
 
 	assertCounter(t, rec.fetchTotal.WithLabelValues("binance", OutcomeSuccess), 1)
 	assertCounter(t, rec.fetchTotal.WithLabelValues("binance", OutcomePartial), 1)
@@ -61,22 +61,48 @@ func TestRecordFetchLastSuccessOnlyAdvancesOnTicks(t *testing.T) {
 	rec := New(prometheus.NewRegistry())
 	rec.now = func() time.Time { return time.Unix(1_700_000_000, 0) }
 
-	rec.RecordFetch("binance", 1, 1, nil, nil)
+	rec.RecordFetch("binance", 1, []string{"BTCUSDT"}, nil, nil)
 	if got := testutil.ToFloat64(rec.lastSuccess.WithLabelValues("binance")); got != 1_700_000_000 {
 		t.Fatalf("expected last success 1700000000, got %v", got)
+	}
+	if got := testutil.ToFloat64(rec.symbolCovered.WithLabelValues("binance", "BTCUSDT")); got != 1 {
+		t.Fatalf("expected BTCUSDT covered, got %v", got)
 	}
 
 	// A later empty poll must not look like a successful fetch, otherwise a
 	// stalled provider would keep the freshness gauge current.
 	rec.now = func() time.Time { return time.Unix(1_700_000_060, 0) }
-	rec.RecordFetch("binance", 1, 0, []string{"BTCUSDT"}, nil)
+	rec.RecordFetch("binance", 1, nil, []string{"BTCUSDT"}, nil)
 	if got := testutil.ToFloat64(rec.lastSuccess.WithLabelValues("binance")); got != 1_700_000_000 {
 		t.Fatalf("expected last success to stay at 1700000000, got %v", got)
 	}
+	if got := testutil.ToFloat64(rec.symbolCovered.WithLabelValues("binance", "BTCUSDT")); got != 0 {
+		t.Fatalf("expected BTCUSDT uncovered after an empty poll, got %v", got)
+	}
+	if got := testutil.ToFloat64(rec.symbolLastPoll.WithLabelValues("binance", "BTCUSDT")); got != 1_700_000_060 {
+		t.Fatalf("expected last poll 1700000060, got %v", got)
+	}
 
-	rec.RecordFetch("binance", 1, 0, nil, errors.New("down"))
+	rec.RecordFetch("binance", 1, nil, []string{"BTCUSDT"}, errors.New("down"))
 	if got := testutil.ToFloat64(rec.lastSuccess.WithLabelValues("binance")); got != 1_700_000_000 {
 		t.Fatalf("expected last success to stay at 1700000000 after an error, got %v", got)
+	}
+}
+
+func TestRecordStreamTickMarksSymbolCoveredAndFresh(t *testing.T) {
+	rec := New(prometheus.NewRegistry())
+	rec.now = func() time.Time { return time.Unix(1_700_000_120, 0) }
+
+	rec.RecordStreamTick("binance", "BTCUSDT")
+
+	if got := testutil.ToFloat64(rec.symbolCovered.WithLabelValues("binance", "BTCUSDT")); got != 1 {
+		t.Fatalf("expected BTCUSDT covered, got %v", got)
+	}
+	if got := testutil.ToFloat64(rec.symbolLastPoll.WithLabelValues("binance", "BTCUSDT")); got != 1_700_000_120 {
+		t.Fatalf("expected last poll 1700000120, got %v", got)
+	}
+	if got := testutil.ToFloat64(rec.lastSuccess.WithLabelValues("binance")); got != 1_700_000_120 {
+		t.Fatalf("expected last success 1700000120, got %v", got)
 	}
 }
 

@@ -1,6 +1,6 @@
 # Ingest service
 
-Go market-data ingestion service. By default it polls recent trades from the Binance and Coinbase public REST endpoints; with `INGEST_WEBSOCKET_ENABLED=true` it consumes their WebSocket trade streams instead. Either way it validates and deduplicates ticks through Redis and publishes normalized records to Kafka (`market.ticks.raw` by default).
+Go market-data ingestion service. By default it consumes the Binance and Coinbase WebSocket trade streams; with `INGEST_WEBSOCKET_ENABLED=false` it polls recent trades from the public REST endpoints instead. Either way it validates and deduplicates ticks through Redis and publishes normalized records to Kafka (`market.ticks.raw` by default). REST polls also persist a per-(source, symbol) coverage snapshot in Redis (`ingest:coverage:...`) so the last covered/missing state per series survives a restart; both modes export the same state as Prometheus gauges.
 
 Symbols are configured with `INGEST_SYMBOLS`; REST endpoints with `BINANCE_BASE_URL` and `COINBASE_BASE_URL`, and streams with `BINANCE_STREAM_URL` and `COINBASE_STREAM_URL`. The Coinbase adapter resolves `BTCUSDT` to the `BTC-USD` product but publishes the tick as `BTCUSD`, so USD and USDT quotes aggregate into separate candle series instead of blending.
 
@@ -18,12 +18,12 @@ A tick is published at most once per symbol per second, because the Redis dedupe
 
 ## Transports
 
-### REST polling (default)
+### REST polling (`INGEST_WEBSOCKET_ENABLED=false`)
 
 - **Binance** reads `/api/v3/aggTrades`, following the last aggregate-trade id with `fromId` and reading up to five 1,000-trade pages per poll. A page that would exceed that cap is not lost: the cursor stops at the last trade read, so the next poll continues from there. A buyer-is-maker (`m`) trade is taker sell; the rest are taker buy.
 - **Coinbase** reads `/products/{id}/trades` (whose `side` is the maker side), keeping the highest `trade_id` seen per product. The page is newest first and capped at 1,000 trades, so a burst larger than that is under-counted; the scheduler logs `trade burst exceeded one page` with the missed count instead of hiding it. Coinbase's ticker `volume` is a rolling 24-hour figure and is deliberately not used.
 
-### WebSocket streams (`INGEST_WEBSOCKET_ENABLED=true`)
+### WebSocket streams (default; `INGEST_WEBSOCKET_ENABLED=false` disables)
 
 Streams replace REST polling rather than running beside it; running both would publish two ticks for the same second and the dedupe key would keep only one of them.
 

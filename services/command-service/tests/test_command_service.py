@@ -158,6 +158,24 @@ async def test_single_series_rule_rejects_a_quote_symbol(repo, publisher):
     assert publisher.published == []
 
 
+async def test_percentile_spread_rule_rejects_a_threshold_outside_the_rank_range(
+    repo, publisher
+):
+    service = CommandService(repo, publisher)
+
+    with pytest.raises(ValidationError):
+        await service.create_alert_rule(
+            _rule_cmd(
+                "k-percentile-range",
+                "spread_percentile_above",
+                threshold=101.0,
+                symbol_b="BTCUSD",
+            )
+        )
+
+    assert publisher.published == []
+
+
 async def test_spread_rule_persists_both_legs_and_emits_them(repo, publisher):
     service = CommandService(repo, publisher)
 

@@ -16,9 +16,19 @@ spec:
       labels:
         app: api-gateway
     spec:
+      imagePullSecrets:
+        - name: cryptoscope-registry
+      volumes:
+        - name: cryptoscope-secrets
+          secret:
+            secretName: cryptoscope-secrets
       containers:
         - name: api-gateway
           image: cryptoscope/api-gateway:latest
+          volumeMounts:
+            - name: cryptoscope-secrets
+              mountPath: /etc/cryptoscope/secrets
+              readOnly: true
           ports:
             - containerPort: 8080
               name: http
@@ -131,6 +141,14 @@ metadata:
     nginx.ingress.kubernetes.io/rewrite-target: /$2
 spec:
   ingressClassName: nginx
+  # Terminate TLS with a real certificate Secret created out-of-band
+  # (cert-manager or manually), e.g.:
+  #   kubectl -n cryptoscope create secret tls cryptoscope-tls \
+  #     --cert=tls.crt --key=tls.key
+  tls:
+    - hosts:
+        - api.cryptoscope.example.com
+      secretName: cryptoscope-tls
   rules:
     - host: api.cryptoscope.example.com
       http:

@@ -10,6 +10,8 @@ from app.domain.evaluation import (
     evaluate_spread,
     rsi,
     spread_bps,
+    spread_percentile_rank,
+    spread_symbols,
 )
 
 MINUTE_MS = 60_000
@@ -207,6 +209,75 @@ def test_spread_zscore_needs_a_varying_baseline() -> None:
         False,
         0.0,
     )
+
+
+def test_spread_percentile_rank_is_the_share_at_or_below_current() -> None:
+    assert spread_percentile_rank([0.0, 10.0, 20.0, 30.0]) == pytest.approx(100.0)
+    assert spread_percentile_rank([30.0, 10.0, 20.0, 0.0]) == pytest.approx(25.0)
+    assert spread_percentile_rank([]) == 0.0
+
+
+def test_spread_percentile_above_triggers_at_the_top_of_the_baseline() -> None:
+    # Nine flat pairs and one 100 bps print: the newest spread is the maximum
+    # of ten, so its rank is 100.
+    base = closes(*([100.0] * 9 + [101.0]))
+    quote = closes(*([100.0] * 10))
+
+    triggered, value = evaluate_spread("spread_percentile_above", 95.0, base, quote)
+
+    assert triggered is True
+    assert value == pytest.approx(100.0)
+
+
+def test_spread_percentile_below_triggers_at_the_bottom_of_the_baseline() -> None:
+    base = closes(*([100.0] * 9 + [99.0]))
+    quote = closes(*([100.0] * 10))
+
+    triggered, value = evaluate_spread("spread_percentile_below", 10.0, base, quote)
+
+    assert triggered is True
+    assert value == pytest.approx(10.0)
+
+
+def test_spread_percentile_needs_a_minimum_baseline() -> None:
+    # Four aligned pairs: the newest is the maximum, but five points are the
+    # floor before a rank means anything.
+    base = closes(100.0, 100.0, 100.0, 101.0)
+    quote = closes(100.0, 100.0, 100.0, 100.0)
+
+    triggered, _ = evaluate_spread("spread_percentile_above", 50.0, base, quote)
+
+    assert triggered is False
+
+
+def test_composite_percentile_waits_for_the_minimum_baseline() -> None:
+    tree = {
+        "type": "and",
+        "children": [
+            condition(comparator="spread_percentile_above", threshold=95.0, symbol_b="BTCUSD"),
+        ],
+    }
+    series = {
+        "BTCUSDT": closes(100.0, 100.0, 101.0),
+        "BTCUSD": closes(100.0, 100.0, 100.0),
+    }
+
+    result = evaluate_expression(tree, series)
+
+    assert result.triggered is False
+    assert result.ready is False
+
+
+def test_spread_symbols_collects_only_spread_legs() -> None:
+    tree = {
+        "type": "and",
+        "children": [
+            condition(comparator="spread_percentile_above", threshold=95.0, symbol_b="BTCUSD"),
+            condition(symbol="ETHUSDT", comparator="above", threshold=100.0),
+        ],
+    }
+
+    assert spread_symbols(tree) == {"BTCUSDT", "BTCUSD"}
 
 
 def test_unknown_comparator_never_triggers() -> None:
