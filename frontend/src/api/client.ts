@@ -7,6 +7,7 @@ import type {
   BackfillJob,
   BacktestRun,
   Candle,
+  ChartAnalysis,
   DeliveryAttempt,
   IndicatorPoint,
   IndicatorSeries,
@@ -65,7 +66,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     const body = await response.json().catch(() => ({ error: response.statusText }));
-    throw new Error(body.error || `HTTP ${response.status}`);
+    throw new Error(body.error || body.detail || `HTTP ${response.status}`);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
@@ -141,6 +142,21 @@ export const client = {
     const p = new URLSearchParams({ symbol });
     if (minNotional) p.set('min_notional', String(minNotional));
     return api(`/v1/large-prints?${p}`);
+  },
+
+  createChartAnalysis(input: {
+    chart_id: string;
+    symbol: string;
+    interval: string;
+    candles: Candle[];
+    indicators: Record<string, IndicatorPoint[]>;
+  }): Promise<ChartAnalysis> {
+    return api('/v1/chart-analyses', { method: 'POST', body: JSON.stringify(input) });
+  },
+
+  listChartAnalyses(chartId: string, symbol: string, interval: string): Promise<ChartAnalysis[]> {
+    const p = new URLSearchParams({ chart_id: chartId, symbol, interval });
+    return api(`/v1/chart-analyses?${p}`);
   },
 
   getScreener(

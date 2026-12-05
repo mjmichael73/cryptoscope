@@ -162,6 +162,24 @@ class AlertRule(Base):
     )
 
 
+class ChartAnalysis(Base):
+    """Tenant-owned LLM analysis tied to one chart series and interval."""
+
+    __tablename__ = "chart_analyses"
+
+    id: Mapped[str] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(UUIDType(), nullable=False)
+    chart_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    interval: Mapped[str] = mapped_column(String(8), nullable=False)
+    response: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    __table_args__ = (
+        Index("ix_chart_analyses_scope_created", "tenant_id", "chart_id", "symbol", "interval", "created_at"),
+    )
+
+
 class ProcessedCommand(Base):
     """Idempotency ledger.
 

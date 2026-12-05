@@ -25,6 +25,15 @@ class Settings(BaseServiceSettings):
     events_topic: str = Field(default="domain.events", alias="KAFKA_TOPIC_EVENTS")
 
     http_port: int = Field(default=8002, alias="COMMAND_SERVICE_HTTP_PORT")
+    llm_api_key: str = Field(default="", alias="LLM_API_KEY")
+    llm_base_url: str = Field(default="https://api.openai.com/v1", alias="LLM_BASE_URL")
+    llm_model: str = Field(default="gpt-4o-mini", alias="LLM_MODEL")
+    llm_api_format: str = Field(default="openai", alias="LLM_API_FORMAT")
+    llm_auth_header: str = Field(default="", alias="LLM_AUTH_HEADER")
+    llm_auth_scheme: str = Field(default="", alias="LLM_AUTH_SCHEME")
+    llm_auth_required: bool = Field(default=True, alias="LLM_AUTH_REQUIRED")
+    llm_extra_headers: str = Field(default="{}", alias="LLM_EXTRA_HEADERS")
+    llm_max_tokens: int = Field(default=1200, alias="LLM_MAX_TOKENS")
 
     @property
     def sqlalchemy_dsn(self) -> str:

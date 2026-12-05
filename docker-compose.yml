@@ -267,6 +267,15 @@ services:
       KAFKA_BROKERS: kafka:9092
       KAFKA_TOPIC_EVENTS: domain.events
       COMMAND_SERVICE_HTTP_PORT: "8002"
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_API_FORMAT: ${LLM_API_FORMAT:-openai}
+      LLM_AUTH_HEADER: ${LLM_AUTH_HEADER:-}
+      LLM_AUTH_SCHEME: ${LLM_AUTH_SCHEME:-}
+      LLM_AUTH_REQUIRED: ${LLM_AUTH_REQUIRED:-true}
+      LLM_EXTRA_HEADERS: ${LLM_EXTRA_HEADERS:-}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-1200}
       # Shared with the gateway; the gateway presents it on every proxied
       # request so the service can reject callers that bypass the gateway.
       INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:?Set INTERNAL_AUTH_TOKEN in .env}

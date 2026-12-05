@@ -12,6 +12,7 @@ import type {
   Candle,
   IndicatorPoint,
   IndicatorSeries,
+  ChartAnalysis,
   LargePrint,
 } from "../types";
 
@@ -116,6 +117,12 @@ export default function MarketData() {
   const [showPrints, setShowPrints] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeDescription, setActiveDescription] = useState<{ title: string; text: string } | null>(null);
+  const [analysisOpen, setAnalysisOpen] = useState(false);
+  const [analysisMode, setAnalysisMode] = useState<"answer" | "history">("answer");
+  const [analysisLoading, setAnalysisLoading] = useState(false);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [analysis, setAnalysis] = useState<ChartAnalysis | null>(null);
+  const [analysisHistory, setAnalysisHistory] = useState<ChartAnalysis[]>([]);
 
   useEffect(() => {
     client.listSymbols().then((r) => {
@@ -230,6 +237,42 @@ export default function MarketData() {
       else next.add(value);
       return next;
     });
+  };
+
+  const askAi = async () => {
+    setAnalysisOpen(true);
+    setAnalysisMode("answer");
+    setAnalysisLoading(true);
+    setAnalysisError(null);
+    setAnalysis(null);
+    try {
+      const relevantIndicators = Object.fromEntries(
+        [...visibleSeries].filter((key) => indicatorSeries[key]?.length)
+          .map((key) => [key, indicatorSeries[key]]),
+      );
+      setAnalysis(await client.createChartAnalysis({
+        chart_id: "candles", symbol, interval: interval_,
+        candles: candles.slice(-500), indicators: relevantIndicators,
+      }));
+    } catch (e) {
+      setAnalysisError(e instanceof Error ? e.message : "Could not analyze this chart");
+    } finally {
+      setAnalysisLoading(false);
+    }
+  };
+
+  const showAnalysisHistory = async () => {
+    setAnalysisOpen(true);
+    setAnalysisMode("history");
+    setAnalysisLoading(true);
+    setAnalysisError(null);
+    try {
+      setAnalysisHistory(await client.listChartAnalyses("candles", symbol, interval_));
+    } catch (e) {
+      setAnalysisError(e instanceof Error ? e.message : "Could not load analysis history");
+    } finally {
+      setAnalysisLoading(false);
+    }
   };
 
   const selectedSeries = (pane: Pane): IndicatorChartSeries[] =>
@@ -367,13 +410,11 @@ export default function MarketData() {
           <h3 className="text-sm font-medium text-gray-300">
             Candles — {symbol} ({interval_})
           </h3>
-          <button
-            type="button"
-            className={descriptionButtonClass}
-            onClick={() => setActiveDescription({ title: "Candlestick chart", text: CHART_DESCRIPTIONS.candles })}
-          >
-            Description
-          </button>
+          <div className="flex items-center gap-2">
+            <button type="button" className={descriptionButtonClass} onClick={() => setActiveDescription({ title: "Candlestick chart", text: CHART_DESCRIPTIONS.candles })}>Description</button>
+            <button type="button" className={descriptionButtonClass} onClick={() => void askAi()} disabled={analysisLoading || candles.length < 5}>Ask AI</button>
+            <button type="button" className={descriptionButtonClass} onClick={() => void showAnalysisHistory()}>History</button>
+          </div>
           <label className="flex items-center gap-2 text-xs text-gray-400">
             <input
               type="checkbox"
@@ -540,6 +581,23 @@ export default function MarketData() {
           description={activeDescription.text}
           onClose={() => setActiveDescription(null)}
         />
+      )}
+      {analysisOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setAnalysisOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="chart-analysis-title" className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-gray-700 bg-gray-900 p-5 shadow-2xl">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h2 id="chart-analysis-title" className="text-base font-semibold text-gray-100">{analysisMode === "history" ? "Analysis history" : "AI chart analysis"}</h2>
+                <p className="mt-1 text-xs text-gray-400">{symbol} · {interval_} · Candlestick chart</p>
+              </div>
+              <button type="button" aria-label="Close analysis" onClick={() => setAnalysisOpen(false)} className="rounded px-2 py-1 text-lg leading-none text-gray-400 hover:bg-gray-800 hover:text-white">×</button>
+            </div>
+            {analysisLoading ? <p className="py-8 text-sm text-gray-400">{analysisMode === "history" ? "Loading history…" : "Analyzing chart data…"}</p> : null}
+            {analysisError && <p role="alert" className="mt-4 rounded border border-red-800 bg-red-950/40 p-3 text-sm text-red-300">{analysisError}</p>}
+            {!analysisLoading && !analysisError && analysisMode === "answer" && analysis && <article className="mt-4 whitespace-pre-wrap text-sm leading-6 text-gray-200">{analysis.response}</article>}
+            {!analysisLoading && !analysisError && analysisMode === "history" && (analysisHistory.length ? <ul className="mt-4 space-y-3">{analysisHistory.map((item) => <li key={item.id} className="rounded-lg border border-gray-800 p-3"><time className="text-xs text-gray-500">{new Date(item.created_at).toLocaleString()}</time><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-gray-200">{item.response}</p></li>)}</ul> : <p className="py-8 text-sm text-gray-400">No saved analyses for {symbol} ({interval_}) yet.</p>)}
+          </section>
+        </div>
       )}
     </div>
   );

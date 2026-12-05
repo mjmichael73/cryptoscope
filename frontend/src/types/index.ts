@@ -9,6 +9,15 @@ export interface Candle {
   buy_volume?: number;
 }
 
+export interface ChartAnalysis {
+  id: string;
+  chart_id: string;
+  symbol: string;
+  interval: string;
+  response: string;
+  created_at: string;
+}
+
 /** One basis-point spread point for a pair of venues. */
 export interface SpreadPoint {
   time_ms: number;

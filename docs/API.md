@@ -51,6 +51,8 @@ Large prints are individual trades whose notional (`price * size` in the quote c
 
 The Market Data spread chart is computed in the browser from two `GET /v1/candles` reads — the page's symbol and a chosen quote symbol — and pairs only identical `open_time_ms` values, reporting `(symbol - quote) / quote * 10000` in basis points. Its p10–p90 band and percentile rank summarize the candles loaded for that view, not a stored baseline; there is no spread endpoint, and unaligned candles are skipped rather than interpolated.
 
+The Market Data candlestick chart can request an LLM analysis with `POST /v1/chart-analyses`, sending `chart_id`, `symbol`, `interval`, up to 500 recent candles, and the enabled indicator series. The command service supports OpenAI Chat Completions (`openai`), OpenAI Responses (`openai_responses`), Anthropic Messages (`anthropic`), and Gemini `generateContent` (`google`). The API key remains server-side. `GET /v1/chart-analyses?chart_id=candles&symbol=BTCUSDT&interval=1m` returns up to 50 newest responses for that tenant and exact chart series. Provider endpoints, auth options, and environment examples are in the [LLM chart analysis guide](guides/llm-chart-analysis.md).
+
 The gateway export route reads through gRPC and serializes CSV or JSON itself rather than proxying to the query-service HTTP route; both implementations use the same CSV column order and JSON field names. CSV is the default when `format` is omitted, and any value other than `csv` or `json` is rejected with `400`.
 
 ## Watchlists and alert rules

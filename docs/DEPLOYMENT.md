@@ -4,6 +4,11 @@
 
 Docker Compose v2 is required. The Compose stack is self-contained: it defines its own PostgreSQL service on the Compose-managed `cryptoscope-network`, so a clean checkout needs no external network or database. Copy `.env.example` to `.env`; it carries the local data-store credentials, so adjust only values that differ for your machine. Inspect `docker-compose.yml` before exposing ports or sharing the environment.
 
+Market Data chart analysis is optional. Configure the server-side LLM provider
+in `.env` using the [LLM chart analysis guide](guides/llm-chart-analysis.md).
+Keep real provider keys out of source control and use mounted secrets in
+production deployments.
+
 ```sh
 make up       # apply PostgreSQL migrations, then build and start the complete stack
 make ps

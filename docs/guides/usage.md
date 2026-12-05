@@ -26,6 +26,12 @@ and the spread between two symbols. Choose a symbol and interval at the top of
 the page. Use the **Indicators** checkboxes to show or hide series; hover over an
 indicator name, or focus it with the keyboard, to see a plain-language hint.
 Each chart has a **Description** button that explains what it shows in a popup.
+The candlestick chart also has **Ask AI** and **History** controls. Ask AI sends
+the latest loaded candles and enabled indicators for the selected symbol and
+interval to the configured LLM. Answers are saved per tenant, chart, symbol,
+and interval; History shows the saved answers for the current selection.
+Configure supported providers as described in the
+[LLM chart analysis guide](llm-chart-analysis.md).
 The spread chart appears after choosing a second symbol.
 
 ```sh
