@@ -29,6 +29,13 @@ type Aggregator struct {
 	open      map[key]*domain.Candle
 }
 
+// Checkpoint is a copy of the aggregator's open candles. It can be restored
+// when the durable writes for a tick fail, allowing Kafka redelivery to be
+// applied to the same pre-tick state.
+type Checkpoint struct {
+	open map[key]*domain.Candle
+}
+
 // New builds an Aggregator for the given intervals. Unknown intervals are
 // ignored so a typo cannot silently produce wrong buckets.
 func New(intervals []string) *Aggregator {
@@ -39,6 +46,25 @@ func New(intervals []string) *Aggregator {
 		}
 	}
 	return &Aggregator{intervals: valid, open: map[key]*domain.Candle{}}
+}
+
+// Checkpoint copies the current open-candle state.
+func (a *Aggregator) Checkpoint() Checkpoint {
+	open := make(map[key]*domain.Candle, len(a.open))
+	for k, candle := range a.open {
+		copy := *candle
+		open[k] = &copy
+	}
+	return Checkpoint{open: open}
+}
+
+// Restore replaces the current open-candle state with a checkpoint.
+func (a *Aggregator) Restore(checkpoint Checkpoint) {
+	a.open = make(map[key]*domain.Candle, len(checkpoint.open))
+	for k, candle := range checkpoint.open {
+		copy := *candle
+		a.open[k] = &copy
+	}
 }
 
 // Add folds a tick into the open candles and returns any candles that the tick

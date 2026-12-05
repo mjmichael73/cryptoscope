@@ -275,6 +275,26 @@ func TestHandleReturnsErrorWhenCandleStoreFails(t *testing.T) {
 	if len(archive.saved) != 2 {
 		t.Fatalf("expected 2 archived ticks, got %d", len(archive.saved))
 	}
+
+	// Once ClickHouse recovers, redelivery must close the original candle and
+	// leave the rollover tick in the next bar exactly once.
+	candles.err = nil
+	rollover := payload(t, domain.Tick{Symbol: "BTCUSDT", Price: 200, Volume: 1, TsMillis: 65_000})
+	if err := proc.Handle(context.Background(), rollover); err != nil {
+		t.Fatalf("retry after ClickHouse recovery: %v", err)
+	}
+	if len(candles.saved) != 1 || candles.saved[0].OpenTimeMs != 0 || candles.saved[0].Volume != 1 {
+		t.Fatalf("retry did not persist the original closed candle once: %+v", candles.saved)
+	}
+	if err := proc.Handle(context.Background(), payload(t, domain.Tick{Symbol: "BTCUSDT", Price: 210, Volume: 2, TsMillis: 70_000})); err != nil {
+		t.Fatalf("handle tick after recovery: %v", err)
+	}
+	if err := proc.Flush(context.Background()); err != nil {
+		t.Fatalf("flush after recovery: %v", err)
+	}
+	if len(candles.saved) != 2 || candles.saved[1].OpenTimeMs != 60_000 || candles.saved[1].Volume != 3 {
+		t.Fatalf("rollover tick was lost or counted more than once: %+v", candles.saved)
+	}
 }
 
 func TestHandleReturnsErrorWhenPublisherFails(t *testing.T) {
@@ -292,6 +312,28 @@ func TestHandleReturnsErrorWhenPublisherFails(t *testing.T) {
 	// Candles should still be persisted even though publishing failed.
 	if len(candles.saved) != 1 {
 		t.Fatalf("expected 1 saved candle despite publisher error, got %d", len(candles.saved))
+	}
+
+	// The candle upsert succeeded, but the event publish did not. Kafka
+	// redelivery must retry that same rollover without moving its volume into
+	// the next open bar.
+	publisher.err = nil
+	rollover := payload(t, domain.Tick{Symbol: "BTCUSDT", Price: 200, Volume: 1, TsMillis: 65_000})
+	if err := proc.Handle(context.Background(), rollover); err != nil {
+		t.Fatalf("retry after broker recovery: %v", err)
+	}
+	if len(publisher.published) != 1 {
+		t.Fatalf("expected the candle event to publish on retry, got %d", len(publisher.published))
+	}
+	if err := proc.Handle(context.Background(), payload(t, domain.Tick{Symbol: "BTCUSDT", Price: 210, Volume: 2, TsMillis: 70_000})); err != nil {
+		t.Fatalf("handle tick after recovery: %v", err)
+	}
+	if err := proc.Flush(context.Background()); err != nil {
+		t.Fatalf("flush after recovery: %v", err)
+	}
+	last := candles.saved[len(candles.saved)-1]
+	if last.OpenTimeMs != 60_000 || last.Volume != 3 {
+		t.Fatalf("rollover tick was lost or counted more than once: %+v", last)
 	}
 }
 

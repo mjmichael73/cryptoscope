@@ -45,7 +45,10 @@ outage, so check `price_history` freshness after recovery and backfill if needed
 
 **Expected:** reads return errors (not empty success), the processor retries, and
 the backlog drains. If candles are missing, the offset was committed before the
-write was durable — file a bug.
+write was durable — file a bug. A failed candle write must also leave the
+aggregator at its pre-tick state, so Kafka redelivery cannot move the rollover
+tick into the following candle. `TestHandleReturnsErrorWhenCandleStoreFails`
+covers this retry path.
 
 ## Drill 3 — Kafka broker down
 
@@ -112,4 +115,4 @@ Update the table below and fix any gap in code, the runbooks, or the alerts.
 
 | Date | Drill | Result | Gaps found |
 | --- | --- | --- | --- |
-| — | — | not run | — |
+| 2026-12-06 | PostgreSQL, ClickHouse, and Kafka restart recovery on isolated Compose scratch project | Passed at the datastore/broker layer: PostgreSQL and ClickHouse marker rows survived restart; Kafka recovered and replayed a produced marker message after broker restart. Scratch volumes and containers were removed. | Full application-level checks (gateway errors, processor retry/lag, and consumer-group replay) could not run: Python service image build failed because pip reported a dependency hash mismatch (`89c611…` expected, `4d502c…` received). No application images or live consumer were available. |

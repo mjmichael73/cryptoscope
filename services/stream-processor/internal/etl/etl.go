@@ -76,16 +76,31 @@ func (p *Processor) Handle(ctx context.Context, msg domain.Message) error {
 		}
 	}
 
+	checkpoint := p.aggregator.Checkpoint()
 	closed := p.aggregator.Add(tick)
 	if len(closed) == 0 {
 		return nil
 	}
 
+	// Add advances the in-memory window before the closed bar is durable. Keep
+	// the pre-tick state until both the candle write and event publish succeed,
+	// so a Kafka retry cannot fold the same rollover tick into the next bar.
+	durable := false
+	defer func() {
+		if !durable {
+			p.aggregator.Restore(checkpoint)
+		}
+	}()
+
 	if err := p.candles.SaveCandles(ctx, p.tenantID, closed); err != nil {
 		return err
 	}
 
-	return p.publishEvents(ctx, closed)
+	if err := p.publishEvents(ctx, closed); err != nil {
+		return err
+	}
+	durable = true
+	return nil
 }
 
 // deadLetter publishes a copy of msg with the parse error and its source
