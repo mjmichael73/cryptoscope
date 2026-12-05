@@ -21,6 +21,13 @@ The gateway `/healthz` reports gateway process health. Proxied health endpoints 
 
 ## Query market data
 
+Open **Market Data** in the frontend to explore live candles, technical indicators,
+and the spread between two symbols. Choose a symbol and interval at the top of
+the page. Use the **Indicators** checkboxes to show or hide series; hover over an
+indicator name, or focus it with the keyboard, to see a plain-language hint.
+Each chart has a **Description** button that explains what it shows in a popup.
+The spread chart appears after choosing a second symbol.
+
 ```sh
 curl "$API/v1/symbols"
 curl "$API/v1/symbols/search?q=BTC&limit=20"

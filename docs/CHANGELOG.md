@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — 2026-12-06
+- Market Data charts now have plain-language Description popups, and each indicator option has a hover/focus hint; the usage guide describes these controls
+
 ### Added — 2026-12-05
 - Spread percentile comparators (`spread_percentile_above`/`spread_percentile_below`, threshold validated to 0–100, minimum five aligned pairs) and a retained-baseline window longer than the evaluation slice (`PRICE_HISTORY_RETENTION_MAXLEN`, default 10,080) for spread z-score/percentile rules, live and in replay
 - Cross-venue spread backtesting: flat spread rules queue with a snapshotted `symbol_b` (migration `0012_backtest_run_spread`), replay both legs on aligned bars only, and report `symbol_b`/`aligned_bars`

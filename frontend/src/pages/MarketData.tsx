@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { client } from "../api/client";
 import CandleChart from "../components/CandleChart";
+import ChartDescription from "../components/ChartDescription";
 import IndicatorChart, {
   type IndicatorChartSeries,
 } from "../components/IndicatorChart";
@@ -33,27 +34,28 @@ const INDICATOR_TYPES: {
   label: string;
   color: string;
   pane: Pane;
+  description: string;
 }[] = [
-  { value: "sma", label: "SMA", color: "#a78bfa", pane: "price" },
-  { value: "ema", label: "EMA", color: "#f472b6", pane: "price" },
-  { value: "bb_upper", label: "BB Upper", color: "#f87171", pane: "price" },
-  { value: "bb_middle", label: "BB Middle", color: "#94a3b8", pane: "price" },
-  { value: "bb_lower", label: "BB Lower", color: "#fb923c", pane: "price" },
-  { value: "vwap", label: "VWAP", color: "#f97316", pane: "price" },
-  { value: "rsi", label: "RSI", color: "#e879f9", pane: "momentum" },
-  { value: "stoch_k", label: "Stoch %K", color: "#4ade80", pane: "momentum" },
-  { value: "stoch_d", label: "Stoch %D", color: "#facc15", pane: "momentum" },
-  { value: "williams_r", label: "Williams %R", color: "#fb7185", pane: "momentum" },
-  { value: "cci", label: "CCI", color: "#c084fc", pane: "momentum" },
-  { value: "roc", label: "ROC", color: "#818cf8", pane: "momentum" },
-  { value: "macd", label: "MACD", color: "#34d399", pane: "macd" },
-  { value: "macd_signal", label: "MACD Signal", color: "#22d3ee", pane: "macd" },
-  { value: "macd_histogram", label: "MACD Hist", color: "#60a5fa", pane: "macd" },
-  { value: "atr", label: "ATR", color: "#38bdf8", pane: "volatility" },
-  { value: "volatility", label: "Volatility", color: "#fbbf24", pane: "volatility" },
-  { value: "obv", label: "OBV", color: "#2dd4bf", pane: "volume" },
-  { value: "cvd", label: "CVD", color: "#22d3ee", pane: "cvd" },
-  { value: "taker_buy_ratio", label: "Taker buy %", color: "#4ade80", pane: "flow" },
+  { value: "sma", label: "SMA", color: "#a78bfa", pane: "price", description: "Smooths recent prices into an average to make the overall trend easier to see." },
+  { value: "ema", label: "EMA", color: "#f472b6", pane: "price", description: "A moving average that gives more weight to recent prices, so it reacts faster to changes." },
+  { value: "bb_upper", label: "BB Upper", color: "#f87171", pane: "price", description: "The upper Bollinger Band marks the high side of a price range that expands and contracts with volatility." },
+  { value: "bb_middle", label: "BB Middle", color: "#94a3b8", pane: "price", description: "The middle Bollinger Band is a moving average used as the center of the price range." },
+  { value: "bb_lower", label: "BB Lower", color: "#fb923c", pane: "price", description: "The lower Bollinger Band marks the low side of a price range that expands and contracts with volatility." },
+  { value: "vwap", label: "VWAP", color: "#f97316", pane: "price", description: "Shows the average traded price, giving more influence to periods with more trading volume." },
+  { value: "rsi", label: "RSI", color: "#e879f9", pane: "momentum", description: "Measures how quickly prices have risen or fallen to help spot strong moves or possible turning points." },
+  { value: "stoch_k", label: "Stoch %K", color: "#4ade80", pane: "momentum", description: "Shows where the latest price sits within its recent high-to-low range." },
+  { value: "stoch_d", label: "Stoch %D", color: "#facc15", pane: "momentum", description: "A smoothed version of Stochastic %K that makes its direction easier to follow." },
+  { value: "williams_r", label: "Williams %R", color: "#fb7185", pane: "momentum", description: "Shows whether price is near the top or bottom of its recent range." },
+  { value: "cci", label: "CCI", color: "#c084fc", pane: "momentum", description: "Shows how far price has moved from its recent average, which can highlight unusually strong moves." },
+  { value: "roc", label: "ROC", color: "#818cf8", pane: "momentum", description: "Measures the percentage change in price over a set number of candles." },
+  { value: "macd", label: "MACD", color: "#34d399", pane: "macd", description: "Compares two moving averages to show changes in trend direction and momentum." },
+  { value: "macd_signal", label: "MACD Signal", color: "#22d3ee", pane: "macd", description: "A smoothed MACD line that helps show when momentum may be changing direction." },
+  { value: "macd_histogram", label: "MACD Hist", color: "#60a5fa", pane: "macd", description: "Shows the gap between MACD and its signal line; a growing gap means momentum is building." },
+  { value: "atr", label: "ATR", color: "#38bdf8", pane: "volatility", description: "Estimates how much price typically moves per candle, without indicating whether it moves up or down." },
+  { value: "volatility", label: "Volatility", color: "#fbbf24", pane: "volatility", description: "Shows how much recent prices have varied; higher values mean larger price swings." },
+  { value: "obv", label: "OBV", color: "#2dd4bf", pane: "volume", description: "Adds volume on rising candles and subtracts it on falling candles to show buying or selling pressure over time." },
+  { value: "cvd", label: "CVD", color: "#22d3ee", pane: "cvd", description: "Tracks the running difference between aggressive buy volume and aggressive sell volume." },
+  { value: "taker_buy_ratio", label: "Taker buy %", color: "#4ade80", pane: "flow", description: "Shows the share of trading volume from buyers who matched existing sell orders." },
 ];
 
 const PANES: { id: Exclude<Pane, "price">; label: string }[] = [
@@ -79,6 +81,22 @@ const DEFAULT_VISIBLE = new Set([
   "taker_buy_ratio",
 ]);
 
+const PANE_DESCRIPTIONS: Record<Exclude<Pane, "price">, string> = {
+  momentum: "These lines compare recent price movement with its own range or average. They can help show whether a move is gaining strength or may be stretched.",
+  macd: "MACD compares faster and slower moving averages. The lines and histogram help show changes in trend direction and momentum.",
+  volatility: "These lines show how much prices are moving. Higher readings mean larger swings; they do not predict whether price will rise or fall.",
+  volume: "On-balance volume adds trading volume on rising candles and subtracts it on falling candles to show buying or selling pressure over time.",
+  cvd: "Cumulative volume delta tracks the running difference between aggressive buying and selling volume.",
+  flow: "This chart shows the share of volume from buyers who matched existing sell orders, giving a view of short-term trade flow.",
+};
+
+const CHART_DESCRIPTIONS = {
+  candles: "Each candle summarizes the opening, highest, lowest, and closing price for one time interval. The line follows closing prices; volume bars show how much traded. Enabled indicators and large trades can also appear on the chart.",
+  spread: "Compares the closing prices of the selected symbols at times when both have a candle. The line is their price difference in basis points; the shaded band, when available, shows the middle 80% of differences in the loaded data.",
+};
+
+const descriptionButtonClass = "rounded border border-gray-700 px-2.5 py-1 text-xs text-gray-300 transition-colors hover:border-violet-500 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400";
+
 export default function MarketData() {
   const [symbols, setSymbols] = useState<string[]>([]);
   const [symbol, setSymbol] = useState("BTCUSDT");
@@ -97,6 +115,7 @@ export default function MarketData() {
   const [prints, setPrints] = useState<LargePrint[]>([]);
   const [showPrints, setShowPrints] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [activeDescription, setActiveDescription] = useState<{ title: string; text: string } | null>(null);
 
   useEffect(() => {
     client.listSymbols().then((r) => {
@@ -312,10 +331,11 @@ export default function MarketData() {
           {INDICATOR_TYPES.map((indicator) => (
             <label
               key={indicator.value}
-              className="flex items-center gap-2 text-xs text-gray-300"
+              className="group relative flex items-center gap-2 text-xs text-gray-300"
             >
               <input
                 type="checkbox"
+                aria-describedby={`indicator-hint-${indicator.value}`}
                 checked={visibleSeries.has(indicator.value)}
                 onChange={() => toggleSeries(indicator.value)}
                 className="accent-violet-500"
@@ -326,6 +346,13 @@ export default function MarketData() {
                 style={{ backgroundColor: indicator.color }}
               />
               {indicator.label}
+              <span
+                id={`indicator-hint-${indicator.value}`}
+                role="tooltip"
+                className="pointer-events-none absolute left-0 top-full z-20 mt-2 hidden w-56 rounded-md border border-gray-700 bg-gray-950 px-3 py-2 text-left text-xs font-normal leading-5 text-gray-200 shadow-xl group-hover:block group-focus-within:block"
+              >
+                {indicator.description}
+              </span>
             </label>
           ))}
         </div>
@@ -340,6 +367,13 @@ export default function MarketData() {
           <h3 className="text-sm font-medium text-gray-300">
             Candles — {symbol} ({interval_})
           </h3>
+          <button
+            type="button"
+            className={descriptionButtonClass}
+            onClick={() => setActiveDescription({ title: "Candlestick chart", text: CHART_DESCRIPTIONS.candles })}
+          >
+            Description
+          </button>
           <label className="flex items-center gap-2 text-xs text-gray-400">
             <input
               type="checkbox"
@@ -383,6 +417,13 @@ export default function MarketData() {
             {quoteSymbol ? ` / ${quoteSymbol}` : ""} ({interval_})
           </h3>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className={descriptionButtonClass}
+              onClick={() => setActiveDescription({ title: "Spread chart", text: CHART_DESCRIPTIONS.spread })}
+            >
+              Description
+            </button>
             <label className="text-xs text-gray-500" htmlFor="quote-symbol">
               Quote venue
             </label>
@@ -472,9 +513,18 @@ export default function MarketData() {
           key={pane.id}
           className="rounded-lg border border-gray-800 bg-gray-900 p-4"
         >
-          <h3 className="text-sm font-medium text-gray-300 mb-3">
-            {pane.label} — {symbol} ({interval_})
-          </h3>
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h3 className="text-sm font-medium text-gray-300">
+              {pane.label} — {symbol} ({interval_})
+            </h3>
+            <button
+              type="button"
+              className={descriptionButtonClass}
+              onClick={() => setActiveDescription({ title: `${pane.label} chart`, text: PANE_DESCRIPTIONS[pane.id] })}
+            >
+              Description
+            </button>
+          </div>
           {loadingIndicators ? (
             <div className="flex h-44 items-center justify-center text-gray-500">
               Loading...
@@ -484,6 +534,13 @@ export default function MarketData() {
           )}
         </div>
       ))}
+      {activeDescription && (
+        <ChartDescription
+          title={activeDescription.title}
+          description={activeDescription.text}
+          onClose={() => setActiveDescription(null)}
+        />
+      )}
     </div>
   );
 }
