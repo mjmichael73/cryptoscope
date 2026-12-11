@@ -31,9 +31,7 @@ const coinbaseTradePageSize = 1000
 type Coinbase struct {
 	baseURL string
 	client  *http.Client
-	cursors map[string]int64
-	seeded  map[string]bool
-	store   cursor.Store
+	cursors *cursorTracker
 	// largePrintNotional is the minimum trade notional in the quote currency
 	// that is forwarded as a chart marker. Zero disables collection.
 	largePrintNotional float64
@@ -52,9 +50,7 @@ func NewCoinbaseWithCursors(baseURL string, store cursor.Store) *Coinbase {
 	return &Coinbase{
 		baseURL: baseURL,
 		client:  &http.Client{Timeout: 10 * time.Second},
-		cursors: map[string]int64{},
-		seeded:  map[string]bool{},
-		store:   store,
+		cursors: newCursorTracker("coinbase", store),
 	}
 }
 
@@ -132,9 +128,10 @@ func (c *Coinbase) fetchProduct(
 		}
 	}
 
-	current, seeded := c.cursors[product]
+	current := c.cursors.current(product)
+	seeded := c.cursors.isSeeded(product)
 	if !seeded {
-		if value, ok := c.resumeCursor(ctx, product, result); ok {
+		if value, ok := c.cursors.resume(ctx, product, result); ok {
 			current = value
 			seeded = true
 		}
@@ -148,9 +145,8 @@ func (c *Coinbase) fetchProduct(
 		}
 		// Seed from the newest trade so trades already counted by a previous
 		// process are not counted twice.
-		c.cursors[product] = newest
-		c.seeded[product] = true
-		c.saveCursor(ctx, product, newest, result)
+		c.cursors.markSeeded(product, newest)
+		c.cursors.advance(ctx, product, newest, result)
 		return domain.Tick{}, nil, 0, false, nil
 	}
 
@@ -210,10 +206,7 @@ func (c *Coinbase) fetchProduct(
 	// Keep the cursor monotonic. A lagging response whose newest id is below
 	// the cursor must not move it backwards, or the next poll would re-count
 	// trades that were already folded into an earlier tick.
-	if newest > c.cursors[product] {
-		c.cursors[product] = newest
-		c.saveCursor(ctx, product, newest, result)
-	}
+	c.cursors.advanceIfNewer(ctx, product, newest, result)
 
 	if newTrades == 0 {
 		return domain.Tick{}, nil, gap, false, nil
@@ -277,37 +270,6 @@ func (c *Coinbase) fetchTrades(ctx context.Context, product string) ([]coinbaseT
 	return trades, nil
 }
 
-// resumeCursor restores a persisted cursor for one product. It reports whether
-// a usable cursor was found; a store failure is a warning and falls back to
-// seeding from the newest trade.
-func (c *Coinbase) resumeCursor(ctx context.Context, product string, result *FetchResult) (int64, bool) {
-	if c.store == nil {
-		return 0, false
-	}
-	value, ok, err := c.store.Load(ctx, c.Name(), product)
-	if err != nil {
-		result.Warnings = append(result.Warnings, err.Error())
-		return 0, false
-	}
-	if !ok {
-		return 0, false
-	}
-	c.cursors[product] = value
-	c.seeded[product] = true
-	return value, true
-}
-
-// saveCursor persists a counted cursor. A failure is recorded as a warning and
-// never fails the poll: the ticks read in this pass are still published.
-func (c *Coinbase) saveCursor(ctx context.Context, product string, value int64, result *FetchResult) {
-	if c.store == nil || value <= 0 {
-		return
-	}
-	if err := c.store.Save(ctx, c.Name(), product, value); err != nil {
-		result.Warnings = append(result.Warnings, err.Error())
-	}
-}
-
 // productSymbol converts a Coinbase product id into the internal symbol for the
 // quote it was priced in: BTC-USD becomes BTCUSD. It deliberately does not
 // return the requested USDT symbol.
@@ -318,14 +280,11 @@ func productSymbol(product string) string {
 // toProduct converts an internal symbol like BTCUSDT into a Coinbase product id
 // like BTC-USD. Coinbase quotes in USD rather than USDT, so we map the quote.
 func toProduct(symbol string) string {
-	switch {
-	case strings.HasSuffix(symbol, "USDT"):
-		base := strings.TrimSuffix(symbol, "USDT")
-		return base + "-USD"
-	case strings.HasSuffix(symbol, "USD"):
-		base := strings.TrimSuffix(symbol, "USD")
-		return base + "-USD"
-	default:
-		return ""
+	base := strings.TrimSuffix(symbol, "USDT")
+	if base == symbol {
+		if base = strings.TrimSuffix(symbol, "USD"); base == symbol {
+			return ""
+		}
 	}
+	return base + "-USD"
 }

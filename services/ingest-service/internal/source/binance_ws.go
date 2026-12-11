@@ -90,33 +90,16 @@ func (s *BinanceTradeStream) Run(ctx context.Context, symbols []string, sink Tra
 func (s *BinanceTradeStream) runChunk(
 	ctx context.Context, symbols []string, book *cursorBook, sink TradeSink,
 ) error {
-	attempt := 0
-	for {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		err := s.consume(ctx, symbols, book, sink)
-		// Persist the last counted trades before waiting, so a restart while
-		// disconnected resumes from them.
-		book.save(ctx)
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-
-		attempt++
-		delay := reconnectDelay(attempt, s.cfg.BackoffBase, s.cfg.BackoffMax)
-		s.cfg.Logger.Warn("binance trade stream disconnected, reconnecting",
-			slog.Int("symbols", len(symbols)),
-			slog.Int("attempt", attempt),
-			slog.Duration("delay", delay),
-			slog.String("error", err.Error()),
-		)
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(delay):
-		}
-	}
+	return runReconnectLoop(
+		ctx,
+		s.cfg.Logger,
+		"binance trade stream disconnected, reconnecting",
+		[]any{slog.Int("symbols", len(symbols))},
+		s.cfg.BackoffBase,
+		s.cfg.BackoffMax,
+		func(ctx context.Context) error { return s.consume(ctx, symbols, book, sink) },
+		book.save,
+	)
 }
 
 // consume handles one connection: dial, then read and parse trades until the

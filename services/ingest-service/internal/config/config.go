@@ -103,23 +103,24 @@ func streamFlush(value time.Duration) time.Duration {
 }
 
 // Validate rejects unsecured Redis settings in production deployments.
-func (c Config) Validate(environment string) error {
-	if strings.EqualFold(strings.TrimSpace(environment), "production") {
-		if !c.RedisPasswordFile || strings.TrimSpace(c.RedisPassword) == "" {
-			return fmt.Errorf("REDIS_PASSWORD_FILE is required in production")
+func (c Config) Validate() error {
+	if !shared.IsProduction() {
+		return nil
+	}
+	if !c.RedisPasswordFile || strings.TrimSpace(c.RedisPassword) == "" {
+		return fmt.Errorf("REDIS_PASSWORD_FILE is required in production")
+	}
+	if !c.RedisTLS {
+		return fmt.Errorf("REDIS_TLS_ENABLED must be true in production")
+	}
+	if c.WebSocketEnabled {
+		// Providers publish trade streams over TLS; an insecure stream URL
+		// in production would put unauthenticated market data on the wire.
+		if !strings.HasPrefix(strings.ToLower(c.BinanceStreamURL), "wss://") {
+			return fmt.Errorf("BINANCE_STREAM_URL must use wss:// in production")
 		}
-		if !c.RedisTLS {
-			return fmt.Errorf("REDIS_TLS_ENABLED must be true in production")
-		}
-		if c.WebSocketEnabled {
-			// Providers publish trade streams over TLS; an insecure stream URL
-			// in production would put unauthenticated market data on the wire.
-			if !strings.HasPrefix(strings.ToLower(c.BinanceStreamURL), "wss://") {
-				return fmt.Errorf("BINANCE_STREAM_URL must use wss:// in production")
-			}
-			if !strings.HasPrefix(strings.ToLower(c.CoinbaseStreamURL), "wss://") {
-				return fmt.Errorf("COINBASE_STREAM_URL must use wss:// in production")
-			}
+		if !strings.HasPrefix(strings.ToLower(c.CoinbaseStreamURL), "wss://") {
+			return fmt.Errorf("COINBASE_STREAM_URL must use wss:// in production")
 		}
 	}
 	return nil

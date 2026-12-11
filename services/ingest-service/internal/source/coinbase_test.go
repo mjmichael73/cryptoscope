@@ -397,7 +397,11 @@ func TestToProduct(t *testing.T) {
 		{"SOLUSDT", "SOL-USD"},
 		{"XRPUSDT", "XRP-USD"},
 		{"DOGEUSDT", "DOGE-USD"},
+		{"BTCUSD", "BTC-USD"},
 		{"UNKNOWN", ""},
+		// Degenerate inputs keep today's behavior; the mapping is not a validator.
+		{"USDT", "-USD"},
+		{"USD", "-USD"},
 	}
 	for _, tc := range cases {
 		got := toProduct(tc.input)

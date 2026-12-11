@@ -327,3 +327,18 @@ Append a `## Coverage after B2 (recorded <date>)` table with the per-package num
 git add services/ingest-service docker-compose.tests.yml docs/superpowers/plans/2026-12-11-ingest-service.md
 git commit -m "refactor(ingest): dedupe cursor and reconnect plumbing, extract symbol registry"
 ```
+
+## Coverage after B2 (recorded 2026-12-12)
+
+| Package | Coverage |
+| --- | --- |
+| cmd/ingest | 0.0% (main only; its logic moved to registry) |
+| internal/config | 95.0% |
+| internal/coverage | 97.1% |
+| internal/cursor | 73.3% |
+| internal/domain | 75.0% |
+| internal/pipeline | 90.9% |
+| internal/registry | 83.3% |
+| internal/source | 85.8% |
+| internal/telemetry | 100% |
+| **service total** | **80.5%** (baseline 73.7%) |

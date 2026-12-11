@@ -59,31 +59,16 @@ func (s *CoinbaseTradeStream) Run(ctx context.Context, symbols []string, sink Tr
 	// Cursor keys are product ids, because Coinbase trade ids are per product.
 	book.restore(ctx, products)
 
-	attempt := 0
-	for {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		err := s.consume(ctx, products, book, sink)
-		book.save(ctx)
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-
-		attempt++
-		delay := reconnectDelay(attempt, s.cfg.BackoffBase, s.cfg.BackoffMax)
-		s.cfg.Logger.Warn("coinbase trade stream disconnected, reconnecting",
-			slog.Int("products", len(products)),
-			slog.Int("attempt", attempt),
-			slog.Duration("delay", delay),
-			slog.String("error", err.Error()),
-		)
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(delay):
-		}
-	}
+	return runReconnectLoop(
+		ctx,
+		s.cfg.Logger,
+		"coinbase trade stream disconnected, reconnecting",
+		[]any{slog.Int("products", len(products))},
+		s.cfg.BackoffBase,
+		s.cfg.BackoffMax,
+		func(ctx context.Context) error { return s.consume(ctx, products, book, sink) },
+		book.save,
+	)
 }
 
 // consume handles one connection: dial, subscribe, then read matches until the

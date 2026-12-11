@@ -6,25 +6,28 @@ import (
 )
 
 func TestValidateRedisProductionRequirements(t *testing.T) {
+	t.Setenv("CRYPTOSCOPE_ENV", "production")
 	cfg := Config{RedisPassword: "secret", RedisPasswordFile: true}
-	if err := cfg.Validate("production"); err == nil {
+	if err := cfg.Validate(); err == nil {
 		t.Fatal("expected production Redis TLS to be required")
 	}
 	cfg.RedisTLS = true
 	cfg.RedisPasswordFile = false
-	if err := cfg.Validate("production"); err == nil {
+	if err := cfg.Validate(); err == nil {
 		t.Fatal("expected production Redis password to come from a secret file")
 	}
 	cfg.RedisPasswordFile = true
-	if err := cfg.Validate("production"); err != nil {
+	if err := cfg.Validate(); err != nil {
 		t.Fatalf("expected secure Redis config to validate, got %v", err)
 	}
-	if err := (Config{}).Validate("local"); err != nil {
+	t.Setenv("CRYPTOSCOPE_ENV", "local")
+	if err := (Config{}).Validate(); err != nil {
 		t.Fatalf("expected local development config to validate, got %v", err)
 	}
 }
 
 func TestValidateRequiresSecureStreamURLsInProduction(t *testing.T) {
+	t.Setenv("CRYPTOSCOPE_ENV", "production")
 	cfg := Config{
 		RedisPassword:     "secret",
 		RedisPasswordFile: true,
@@ -33,23 +36,23 @@ func TestValidateRequiresSecureStreamURLsInProduction(t *testing.T) {
 		BinanceStreamURL:  "ws://stream.binance.com/stream",
 		CoinbaseStreamURL: "wss://ws-feed.exchange.coinbase.com",
 	}
-	if err := cfg.Validate("production"); err == nil {
+	if err := cfg.Validate(); err == nil {
 		t.Fatal("expected a plaintext Binance stream URL to be rejected")
 	}
 
 	cfg.BinanceStreamURL = "wss://stream.binance.com/stream"
-	if err := cfg.Validate("production"); err != nil {
+	if err := cfg.Validate(); err != nil {
 		t.Fatalf("expected secure stream URLs to validate, got %v", err)
 	}
 
 	cfg.CoinbaseStreamURL = "ws://ws-feed.exchange.coinbase.com"
-	if err := cfg.Validate("production"); err == nil {
+	if err := cfg.Validate(); err == nil {
 		t.Fatal("expected a plaintext Coinbase stream URL to be rejected")
 	}
 
 	// The check only applies when streams are enabled.
 	cfg.WebSocketEnabled = false
-	if err := cfg.Validate("production"); err != nil {
+	if err := cfg.Validate(); err != nil {
 		t.Fatalf("expected insecure stream URLs to be ignored when streams are off, got %v", err)
 	}
 }

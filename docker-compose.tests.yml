@@ -35,7 +35,14 @@ services:
       - sh
       - -c
       - |
-        go test ./... -count=1 -coverprofile=/tmp/coverage.out && go tool cover -func=/tmp/coverage.out | tail -n 1
+        go test ./... -count=1 -coverprofile=/tmp/coverage.out || exit 1
+        go tool cover -func=/tmp/coverage.out > /tmp/cover.txt || exit 1
+        tail -n 1 /tmp/cover.txt
+    environment:
+      REDIS_ADDR: redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
     volumes: *base
 
   test-processor:

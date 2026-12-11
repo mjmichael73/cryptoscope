@@ -176,6 +176,48 @@ func (b *cursorBook) save(ctx context.Context) {
 	}
 }
 
+// runReconnectLoop keeps one stream connection alive until ctx ends. consume
+// handles a single connection; the cursors are flushed after every attempt so a
+// restart while disconnected resumes from the last counted trades; and a
+// reconnect waits an exponential, jittered backoff. attrs are attached to the
+// reconnect warning (the caller's per-stream fields).
+func runReconnectLoop(
+	ctx context.Context,
+	logger *slog.Logger,
+	message string,
+	attrs []any,
+	backoffBase, backoffMax time.Duration,
+	consume func(context.Context) error,
+	flush func(context.Context),
+) error {
+	attempt := 0
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		err := consume(ctx)
+		flush(ctx)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
+		attempt++
+		delay := reconnectDelay(attempt, backoffBase, backoffMax)
+		fields := append([]any{}, attrs...)
+		fields = append(fields,
+			slog.Int("attempt", attempt),
+			slog.Duration("delay", delay),
+			slog.String("error", err.Error()),
+		)
+		logger.Warn(message, fields...)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+}
+
 // splitSymbols groups symbols into chunks of at most size, preserving order.
 func splitSymbols(symbols []string, size int) [][]string {
 	if size <= 0 || len(symbols) <= size {
