@@ -52,7 +52,21 @@ services:
       - sh
       - -c
       - |
-        go test ./... -count=1 -coverprofile=/tmp/coverage.out && go tool cover -func=/tmp/coverage.out | tail -n 1
+        go test ./... -count=1 -coverprofile=/tmp/coverage.out || exit 1
+        go tool cover -func=/tmp/coverage.out > /tmp/cover.txt || exit 1
+        tail -n 1 /tmp/cover.txt
+    environment:
+      CLICKHOUSE_ADDR: clickhouse-test:9000
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: cryptoscope
+      CLICKHOUSE_PASSWORD: cryptoscope
+      MONGO_URI: mongodb://mongo:27017
+      MONGO_DB: cryptoscope_processor_test
+    depends_on:
+      clickhouse-test:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
     volumes: *base
 
   test-gateway:
@@ -91,14 +105,24 @@ services:
         condition: service_healthy
     volumes: *base
 
-  # Shared Redis for the libs/go tests (idempotency, ratelimit). Tests read
-  # REDIS_ADDR and skip when it is unset, so plain `go test` still works.
+  # Shared Redis for the libs/go tests (idempotency, ratelimit) and the
+  # ingest coverage store. Tests read REDIS_ADDR and skip when it is unset,
+  # so plain `go test` still works.
   redis:
     image: redis:7-alpine
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 2s
       timeout: 2s
+      retries: 20
+
+  # Raw-tick archive backing the stream-processor store tests.
+  mongo:
+    image: mongo:7
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
       retries: 20
 
 

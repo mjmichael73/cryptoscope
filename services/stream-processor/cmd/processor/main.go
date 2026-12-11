@@ -90,7 +90,17 @@ func main() {
 
 	// The candle store also owns the large_prints table, so one ClickHouse
 	// connection serves both writes.
-	proc := etl.New(aggregator, archive, candles, candles, producer, deadLetters, cfg.EventsTopic, cfg.TenantID, logger)
+	proc := etl.New(etl.Options{
+		Aggregator:  aggregator,
+		Archive:     archive,
+		Candles:     candles,
+		Prints:      candles,
+		Publisher:   producer,
+		DeadLetters: deadLetters,
+		EventsTopic: cfg.EventsTopic,
+		TenantID:    cfg.TenantID,
+		Logger:      logger,
+	})
 
 	consumer := kafka.NewConsumerWithTransport(cfg.KafkaBrokers, cfg.TicksTopic, cfg.ConsumerGroup, kafkaTransport)
 	defer consumer.Close()
@@ -115,7 +125,18 @@ func main() {
 	logger.Info("stream processor stopped cleanly")
 }
 
-func run(ctx context.Context, consumer *kafka.Consumer, proc *etl.Processor, logger *slog.Logger) error {
+// messageConsumer is the Kafka surface the processing loop needs.
+type messageConsumer interface {
+	Fetch(ctx context.Context) (kafka.Message, error)
+	Commit(ctx context.Context, msg kafka.Message) error
+}
+
+// messageHandler processes one decoded message.
+type messageHandler interface {
+	Handle(ctx context.Context, msg domain.Message) error
+}
+
+func run(ctx context.Context, consumer messageConsumer, proc messageHandler, logger *slog.Logger) error {
 	for {
 		msg, err := consumer.Fetch(ctx)
 		if err != nil {

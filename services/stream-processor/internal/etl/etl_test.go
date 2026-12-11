@@ -109,12 +109,32 @@ func newProcessorWithDeadLetters(archive *fakeArchive, candles *fakeCandles, pub
 
 func newProcessorWithPrints(archive *fakeArchive, candles *fakeCandles, publisher *fakePublisher, deadLetters *fakeDeadLetters, prints *fakePrints) *Processor {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return New(aggregate.New([]string{"1m"}), archive, candles, prints, publisher, deadLetters, "domain.events", "tenant-1", logger)
+	return New(Options{
+		Aggregator:  aggregate.New([]string{"1m"}),
+		Archive:     archive,
+		Candles:     candles,
+		Prints:      prints,
+		Publisher:   publisher,
+		DeadLetters: deadLetters,
+		EventsTopic: "domain.events",
+		TenantID:    "tenant-1",
+		Logger:      logger,
+	})
 }
 
 func newProcessorIntervals(archive *fakeArchive, candles *fakeCandles, publisher *fakePublisher, intervals []string) *Processor {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return New(aggregate.New(intervals), archive, candles, &fakePrints{}, publisher, &fakeDeadLetters{}, "domain.events", "tenant-1", logger)
+	return New(Options{
+		Aggregator:  aggregate.New(intervals),
+		Archive:     archive,
+		Candles:     candles,
+		Prints:      &fakePrints{},
+		Publisher:   publisher,
+		DeadLetters: &fakeDeadLetters{},
+		EventsTopic: "domain.events",
+		TenantID:    "tenant-1",
+		Logger:      logger,
+	})
 }
 
 func payload(t *testing.T, tick domain.Tick) domain.Message {

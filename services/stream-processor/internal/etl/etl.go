@@ -36,20 +36,34 @@ type Processor struct {
 	logger      *slog.Logger
 }
 
+// Options is everything a Processor needs. Fields are named at the call site,
+// which keeps the two stores that share one ClickHouse connection readable.
+type Options struct {
+	Aggregator  *aggregate.Aggregator
+	Archive     store.RawArchive
+	Candles     store.CandleStore
+	Prints      store.LargePrintStore
+	Publisher   store.EventPublisher
+	DeadLetters store.DeadLetterPublisher
+	EventsTopic string
+	TenantID    string
+	Logger      *slog.Logger
+}
+
 // New builds a Processor. The tenant id is passed in because, in this
 // single-tenant ingestion path, every tick belongs to the platform tenant;
 // per-tenant routing lives at the gateway.
-func New(agg *aggregate.Aggregator, archive store.RawArchive, candles store.CandleStore, prints store.LargePrintStore, publisher store.EventPublisher, deadLetters store.DeadLetterPublisher, eventsTopic string, tenantID string, logger *slog.Logger) *Processor {
+func New(opts Options) *Processor {
 	return &Processor{
-		aggregator:  agg,
-		archive:     archive,
-		candles:     candles,
-		prints:      prints,
-		publisher:   publisher,
-		deadLetters: deadLetters,
-		eventsTopic: eventsTopic,
-		tenantID:    tenantID,
-		logger:      logger,
+		aggregator:  opts.Aggregator,
+		archive:     opts.Archive,
+		candles:     opts.Candles,
+		prints:      opts.Prints,
+		publisher:   opts.Publisher,
+		deadLetters: opts.DeadLetters,
+		eventsTopic: opts.EventsTopic,
+		tenantID:    opts.TenantID,
+		logger:      opts.Logger,
 	}
 }
 

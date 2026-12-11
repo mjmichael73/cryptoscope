@@ -94,7 +94,17 @@ func newPipeline(intervals []string) *pipeline {
 	deadLetters := &memDeadLetterPublisher{}
 	agg := aggregate.New(intervals)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	proc := etl.New(agg, archive, candles, prints, publisher, deadLetters, "domain.events", "tenant-1", logger)
+	proc := etl.New(etl.Options{
+		Aggregator:  agg,
+		Archive:     archive,
+		Candles:     candles,
+		Prints:      prints,
+		Publisher:   publisher,
+		DeadLetters: deadLetters,
+		EventsTopic: "domain.events",
+		TenantID:    "tenant-1",
+		Logger:      logger,
+	})
 	return &pipeline{
 		archive:     archive,
 		candles:     candles,

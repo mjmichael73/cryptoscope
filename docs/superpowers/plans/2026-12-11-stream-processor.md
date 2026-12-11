@@ -208,3 +208,16 @@ Append a `## Coverage after B3 (recorded <date>)` table with the per-package num
 git add services/stream-processor docker-compose.tests.yml docs/superpowers/plans/2026-12-11-stream-processor.md
 git commit -m "refactor(processor): make the consumer loop injectable and test the store adapters"
 ```
+
+## Coverage after B3 (recorded 2026-12-12)
+
+| Package | Coverage |
+| --- | --- |
+| cmd/processor | 15.9% (run loop covered; main wiring not) |
+| internal/aggregate | 83.0% |
+| internal/config | 100% |
+| internal/etl | 100% |
+| internal/store | 75.0% (was 0%; ClickHouse + Mongo round trips) |
+| **service total** | **65.1%** (baseline 44.5%) |
+
+Note: the store tests need the ClickHouse and MongoDB services from the test stack; they skip outside it.
