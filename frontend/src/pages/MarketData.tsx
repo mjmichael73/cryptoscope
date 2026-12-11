@@ -378,6 +378,7 @@ export default function MarketData() {
             >
               <input
                 type="checkbox"
+                aria-label={indicator.label}
                 aria-describedby={`indicator-hint-${indicator.value}`}
                 checked={visibleSeries.has(indicator.value)}
                 onChange={() => toggleSeries(indicator.value)}

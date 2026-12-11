@@ -5,17 +5,39 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackfillJob } from '../types';
 import Admin from './Admin';
 
-const { createBackfillJob, listBackfillJobs, listSymbols, cancelBackfillJob, retryBackfillJob, auth } =
+const {
+  createBackfillJob,
+  listBackfillJobs,
+  listSymbols,
+  cancelBackfillJob,
+  retryBackfillJob,
+  listAdminMarketSymbols,
+  searchAdminMarketPairs,
+  addAdminMarketSymbol,
+  auth,
+} =
   vi.hoisted(() => ({
     createBackfillJob: vi.fn(),
     listBackfillJobs: vi.fn(),
     listSymbols: vi.fn(),
     cancelBackfillJob: vi.fn(),
     retryBackfillJob: vi.fn(),
+    listAdminMarketSymbols: vi.fn(),
+    searchAdminMarketPairs: vi.fn(),
+    addAdminMarketSymbol: vi.fn(),
     auth: { isAdmin: true },
   }));
 vi.mock('../api/client', () => ({
-  client: { createBackfillJob, listBackfillJobs, listSymbols, cancelBackfillJob, retryBackfillJob },
+  client: {
+    createBackfillJob,
+    listBackfillJobs,
+    listSymbols,
+    cancelBackfillJob,
+    retryBackfillJob,
+    listAdminMarketSymbols,
+    searchAdminMarketPairs,
+    addAdminMarketSymbol,
+  },
 }));
 vi.mock('../auth/AuthContext', () => ({ useAuth: () => auth }));
 
@@ -45,6 +67,9 @@ beforeEach(() => {
   listSymbols.mockReset().mockResolvedValue({ symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'] });
   cancelBackfillJob.mockReset();
   retryBackfillJob.mockReset();
+  listAdminMarketSymbols.mockReset().mockResolvedValue({ symbols: [] });
+  searchAdminMarketPairs.mockReset().mockResolvedValue({ coins: [] });
+  addAdminMarketSymbol.mockReset();
   vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
 });
 

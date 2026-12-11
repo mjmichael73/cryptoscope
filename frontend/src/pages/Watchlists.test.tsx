@@ -1,16 +1,17 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Watchlists from './Watchlists';
 
-const { listWatchlists, listSymbols, createWatchlist, updateWatchlist, deleteWatchlist } = vi.hoisted(() => ({
+const { listWatchlists, listSymbols, createWatchlist, updateWatchlist, deleteWatchlist, searchAssets } = vi.hoisted(() => ({
   listWatchlists: vi.fn(),
   listSymbols: vi.fn(),
   createWatchlist: vi.fn(),
   updateWatchlist: vi.fn(),
   deleteWatchlist: vi.fn(),
+  searchAssets: vi.fn(),
 }));
-vi.mock('../api/client', () => ({ client: { listWatchlists, listSymbols, createWatchlist, updateWatchlist, deleteWatchlist } }));
+vi.mock('../api/client', () => ({ client: { listWatchlists, listSymbols, createWatchlist, updateWatchlist, deleteWatchlist, searchAssets } }));
 
 const watchlist = { id: 'wl-1', tenant_id: 'tenant-1', name: 'Core assets', symbols: ['BTCUSDT', 'ETHUSDT'], created_at: '2026-11-14T12:00:00Z' };
 
@@ -20,6 +21,17 @@ beforeEach(() => {
   createWatchlist.mockReset().mockResolvedValue({ id: 'wl-2' });
   updateWatchlist.mockReset().mockResolvedValue(watchlist);
   deleteWatchlist.mockReset().mockResolvedValue(undefined);
+  searchAssets.mockReset().mockResolvedValue({
+    coins: [
+      {
+        id: 'bitcoin',
+        name: 'Bitcoin',
+        symbol: 'BTC',
+        market_cap_rank: 1,
+        pairs: ['BTCUSDT', 'SOLUSDT'],
+      },
+    ],
+  });
   vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
 });
 
@@ -37,9 +49,14 @@ describe('Watchlists page', () => {
     render(<Watchlists />);
     await screen.findByRole('heading', { name: 'Core assets' });
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Long term');
-    await user.type(screen.getByRole('textbox', { name: 'Symbols (comma-separated)' }), ' solusdt, btcusdt ');
+    await user.type(
+      screen.getByRole('textbox', { name: 'Find cryptocurrency or token search' }),
+      'bit',
+    );
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'BTCUSDT' }));
     await user.click(screen.getByRole('button', { name: 'Create Watchlist' }));
-    await waitFor(() => expect(createWatchlist).toHaveBeenCalledWith('Long term', ['SOLUSDT', 'BTCUSDT']));
+    await waitFor(() => expect(createWatchlist).toHaveBeenCalledWith('Long term', ['BTCUSDT']));
     await waitFor(() => expect(listWatchlists).toHaveBeenCalledTimes(2));
   });
 
@@ -48,12 +65,20 @@ describe('Watchlists page', () => {
     render(<Watchlists />);
     await screen.findByRole('heading', { name: 'Core assets' });
     await user.click(screen.getByRole('button', { name: 'Edit Core assets' }));
+    const editForm = screen.getByRole('button', { name: 'Save changes' }).closest('article') as HTMLElement;
     await user.clear(screen.getByRole('textbox', { name: 'Edit name for Core assets' }));
     await user.type(screen.getByRole('textbox', { name: 'Edit name for Core assets' }), 'Core + DeFi');
-    await user.clear(screen.getByRole('textbox', { name: 'Edit symbols for Core assets' }));
-    await user.type(screen.getByRole('textbox', { name: 'Edit symbols for Core assets' }), 'ETHUSDT, SOLUSDT');
+    await user.click(screen.getByRole('button', { name: 'Remove ETHUSDT' }));
+    await user.type(
+      within(editForm).getByRole('textbox', { name: 'Find cryptocurrency or token search' }),
+      'sol',
+    );
+    await user.click(within(editForm).getByRole('button', { name: 'Search' }));
+    await user.click(await within(editForm).findByRole('checkbox', { name: 'SOLUSDT' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => expect(updateWatchlist).toHaveBeenCalledWith('wl-1', 'Core + DeFi', ['ETHUSDT', 'SOLUSDT']));
+    await waitFor(() =>
+      expect(updateWatchlist).toHaveBeenCalledWith('wl-1', 'Core + DeFi', ['BTCUSDT', 'SOLUSDT']),
+    );
   });
 
   it('deletes a watchlist after confirmation', async () => {
