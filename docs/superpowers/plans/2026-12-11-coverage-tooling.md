@@ -212,3 +212,17 @@ Append the table to this document:
 git add docker-compose.tests.yml Dockerfile.test.python frontend/package.json frontend/package-lock.json frontend/vitest.config.ts services/alert-service/pyproject.toml services/command-service/pyproject.toml services/query-service/pyproject.toml docs/superpowers/plans/2026-12-11-coverage-tooling.md
 git commit -m "test(coverage): add coverage reporting and record baseline"
 ```
+
+## Baseline coverage (recorded 2026-12-11)
+
+| Area | Coverage |
+| --- | --- |
+| libs/go | config 87.5% · idempotency 4.0% · kafka 63.0% · logging 100% · metrics 55.6% · ratelimit 16.7% · tenant 100% · tracing 85.7% |
+| ingest-service | 73.5% |
+| stream-processor | 44.5% |
+| api-gateway | 71.5% |
+| libs/python | 92% |
+| command-service | 76% |
+| query-service | 79% |
+| alert-service | 82% |
+| frontend | 67.33% statements (70.04% lines) |

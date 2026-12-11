@@ -21,4 +21,4 @@ COPY services/$SERVICE/pyproject.toml .
 COPY services/$SERVICE/app ./app
 RUN pip install -q ".[dev]"
 
-CMD ["python", "-m", "pytest", "-v"]
+CMD ["python", "-m", "pytest", "-v", "--cov=app", "--cov-report=term-missing"]
