@@ -65,11 +65,17 @@ services:
       - sh
       - -c
       - |
-        for mod in config healthcheck idempotency kafka logging metrics ratelimit tenant tracing; do
+        for dir in /app/libs/go/*/; do
+          mod=$$(basename "$$dir")
           echo "==> testing libs/go/$$mod"
-          cd /app/libs/go/$$mod || exit 1
+          cd "$$dir" || exit 1
           go test ./... -count=1 -coverprofile=/tmp/coverage.out || exit 1
-          go tool cover -func=/tmp/coverage.out > /tmp/cover.txt && tail -n 1 /tmp/cover.txt || exit 1
+          go tool cover -func=/tmp/coverage.out > /tmp/cover.txt || exit 1
+          if grep -Eq '\(statements\)[[:space:]]+0\.0%' /tmp/cover.txt; then
+            echo "no tests exercised $$mod"
+            exit 1
+          fi
+          tail -n 1 /tmp/cover.txt
         done
     environment:
       REDIS_ADDR: redis:6379
