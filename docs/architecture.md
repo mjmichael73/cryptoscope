@@ -27,9 +27,9 @@ The gateway is the client edge. In non-development mode it validates Keycloak RS
 
 | Service | Inputs | Work and outputs |
 | --- | --- | --- |
-| `ingest-service` | Binance and Coinbase WebSocket trade streams by default, or REST trade polling when `INGEST_WEBSOCKET_ENABLED=false` | Folds new trades into one tick per symbol per second with volume, taker-buy split, trade count, and any prints above the notional threshold; persists trade cursors and per-symbol coverage snapshots in Redis, dedupes in Redis, and publishes to Kafka |
+| `ingest-service` | Binance and Coinbase WebSocket trade streams by default, or REST trade polling when `INGEST_WEBSOCKET_ENABLED=false` | Folds new trades into one tick per symbol per second with volume, taker-buy split, trade count, and any prints above the notional threshold; refreshes its tracked symbol set from Redis, persists trade cursors and per-symbol coverage snapshots there, dedupes in Redis, and publishes to Kafka |
 | `stream-processor` | Raw tick topic | Archives ticks in MongoDB, aggregates configured intervals, writes candles to ClickHouse, emits `candle_updated` events, copies unparseable payloads to the dead-letter topic |
-| `query-service` | REST and gRPC requests | Tenant-scoped candle, indicator, large-print, symbol-search, and export reads from ClickHouse |
+| `query-service` | REST and gRPC requests | Tenant-scoped candle, indicator, large-print, symbol-search, and export reads from ClickHouse; resolves watchlist asset names through CoinGecko and matches them to tenant-available pairs |
 | `command-service` | Gateway HTTP proxy | Tenant-scoped watchlist and alert-rule writes in PostgreSQL; publishes domain events |
 | `alert-service` | Domain-event topic, PostgreSQL, and query-service HTTP | Evaluates alert rules against persisted rolling closes, stores trigger history, runs asynchronous backfill jobs and rule backtests, publishes alert events, dispatches configured notification channels |
 | `api-gateway` | Browser HTTP/SSE | JWT checks, tenant propagation, Redis rate limiting, REST proxying, gRPC translation, SSE fanout |

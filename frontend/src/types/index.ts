@@ -239,6 +239,29 @@ export interface SymbolSummary {
   intervals: string[];
 }
 
+export interface AssetSearchCoin {
+  id: string;
+  name: string;
+  symbol: string;
+  market_cap_rank: number | null;
+  pairs: string[];
+}
+
+export interface MarketPairOption {
+  symbol: string;
+  base_symbol: string;
+  quote_symbol: string;
+  exchanges: string[];
+}
+
+export interface MarketPairCoin {
+  id: string;
+  name: string;
+  symbol: string;
+  market_cap_rank: number | null;
+  pairs: MarketPairOption[];
+}
+
 export type NotificationChannelKind = "email" | "slack" | "telegram" | "webhook";
 
 export interface NotificationChannel {

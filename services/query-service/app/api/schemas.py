@@ -76,6 +76,37 @@ class SymbolsOut(BaseModel):
     symbols: list[str]
 
 
+class AssetSearchCoinOut(BaseModel):
+    id: str
+    name: str
+    symbol: str
+    market_cap_rank: int | None = None
+    pairs: list[str]
+
+
+class AssetSearchOut(BaseModel):
+    coins: list[AssetSearchCoinOut]
+
+
+class MarketPairOut(BaseModel):
+    symbol: str
+    base_symbol: str
+    quote_symbol: str
+    exchanges: list[str]
+
+
+class MarketPairCoinOut(BaseModel):
+    id: str
+    name: str
+    symbol: str
+    market_cap_rank: int | None = None
+    pairs: list[MarketPairOut]
+
+
+class MarketPairSearchOut(BaseModel):
+    coins: list[MarketPairCoinOut]
+
+
 class SymbolSummaryOut(BaseModel):
     symbol: str
     first_open_time_ms: int

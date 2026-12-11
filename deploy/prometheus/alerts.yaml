@@ -9,11 +9,11 @@
 #     alert on one isolated failure.
 #
 # Only metrics the services actually export are referenced here: ingest
-# coverage metrics plus the standard `up` scrape signal. Gateway and
-# query-service HTTP latency are instrumented with OpenTelemetry traces, not
-# Prometheus histograms, so the latency SLO in docs/operations.md has no alert
-# rule until those metrics exist. That gap is recorded there rather than hidden
-# behind an invented metric name.
+# coverage metrics, gateway HTTP request metrics, and the standard `up` scrape
+# signal. The gateway exports latency histograms too, but the p95 target is
+# defined at concurrency 8, so there is no latency alert for arbitrary
+# production traffic. Gaps are recorded in docs/operations.md rather than
+# hidden behind an invented metric name.
 groups:
   - name: cryptoscope-availability
     rules:
@@ -31,6 +31,24 @@ groups:
           description: >-
             Prometheus has failed to scrape {{ $labels.instance }} for two
             minutes. Check the pod/container and its metrics port.
+
+      - record: cryptoscope:gateway_error_ratio:rate5m
+        expr: >-
+          sum(rate(cryptoscope_gateway_http_requests_total{route=~"/v1/.*",status=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(cryptoscope_gateway_http_requests_total{route=~"/v1/.*"}[5m])), 0.001)
+
+      - alert: CryptoscopeGatewayErrorRate
+        expr: cryptoscope:gateway_error_ratio:rate5m > 0.01
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API gateway is returning 5xx responses"
+          description: >-
+            More than 1% of /v1 requests through the gateway failed with a 5xx
+            over five minutes, sustained for ten minutes. Check the downstream
+            service health endpoints and the gateway logs.
 
   - name: cryptoscope-ingestion
     rules:

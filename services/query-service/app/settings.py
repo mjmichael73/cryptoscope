@@ -23,3 +23,4 @@ class Settings(BaseServiceSettings):
     grpc_port: int = Field(default=9001, alias="QUERY_SERVICE_GRPC_PORT")
 
     cache_ttl_seconds: int = Field(default=15, alias="QUERY_CACHE_TTL_SECONDS")
+    coingecko_api_key: str = Field(default="", alias="COINGECKO_API_KEY")

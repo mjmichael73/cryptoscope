@@ -2,7 +2,7 @@ import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { client } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import type { BackfillJob } from '../types';
+import type { BackfillJob, MarketPairCoin } from '../types';
 
 const INTERVALS = ['1m', '5m', '1h', '1d'];
 // Whole-day request limits whose worker windows cover at most 481 candles.
@@ -45,6 +45,12 @@ export default function Admin() {
   const [jobs, setJobs] = useState<BackfillJob[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [marketQuery, setMarketQuery] = useState('');
+  const [marketResults, setMarketResults] = useState<MarketPairCoin[]>([]);
+  const [registeredMarketSymbols, setRegisteredMarketSymbols] = useState<string[]>([]);
+  const [selectedMarketSymbols, setSelectedMarketSymbols] = useState<string[]>([]);
+  const [searchingMarkets, setSearchingMarkets] = useState(false);
+  const [addingMarkets, setAddingMarkets] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -65,6 +71,11 @@ export default function Admin() {
       setSymbol((current) => current || result.symbols[0] || '');
     }).catch((reason) => {
       setError(reason instanceof Error ? reason.message : 'Could not load symbols');
+    });
+    void client.listAdminMarketSymbols().then((result) => {
+      setRegisteredMarketSymbols(result.symbols);
+    }).catch((reason) => {
+      setError(reason instanceof Error ? reason.message : 'Could not load registered market pairs');
     });
   }, [isAdmin]);
 
@@ -158,14 +169,128 @@ export default function Admin() {
     }
   };
 
+  const handleMarketSearch = async (event: FormEvent) => {
+    event.preventDefault();
+    if (marketQuery.trim().length < 2) {
+      setError('Enter at least two characters to search market pairs');
+      return;
+    }
+    setError(null);
+    setSuccess(null);
+    setSearchingMarkets(true);
+    try {
+      const response = await client.searchAdminMarketPairs(marketQuery.trim());
+      setMarketResults(response.coins);
+      setSelectedMarketSymbols([]);
+      if (!response.coins.some((coin) => coin.pairs.length > 0)) {
+        setSuccess('No active Binance or Coinbase pairs matched that asset.');
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Market pair search failed');
+      setMarketResults([]);
+    } finally {
+      setSearchingMarkets(false);
+    }
+  };
+
+  const toggleMarketSymbol = (symbolValue: string) => {
+    setSelectedMarketSymbols((current) => current.includes(symbolValue)
+      ? current.filter((item) => item !== symbolValue)
+      : [...current, symbolValue]);
+  };
+
+  const addSelectedMarketSymbols = async () => {
+    setAddingMarkets(true);
+    setError(null);
+    setSuccess(null);
+    let added = 0;
+    let alreadyRegistered = 0;
+    try {
+      for (const pair of selectedMarketSymbols) {
+        const result = await client.addAdminMarketSymbol(pair);
+        if (result.added) added += 1;
+        else alreadyRegistered += 1;
+      }
+      const current = await client.listAdminMarketSymbols();
+      setRegisteredMarketSymbols(current.symbols);
+      setSelectedMarketSymbols([]);
+      setSuccess(`${added} market pair${added === 1 ? '' : 's'} added to ingestion${alreadyRegistered ? `; ${alreadyRegistered} already registered` : ''}. New candle data will appear as trades arrive.`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Selected pairs could not be registered');
+      const current = await client.listAdminMarketSymbols().catch(() => null);
+      if (current) setRegisteredMarketSymbols(current.symbols);
+    } finally {
+      setAddingMarkets(false);
+    }
+  };
+
   return (
     <div className="max-w-5xl space-y-6">
       <div>
         <h2 className="text-xl font-bold">Admin</h2>
         <p className="mt-1 text-sm text-gray-500">
-          Administrative operations for the alert engine
+          Manage tracked markets and administrative operations
         </p>
       </div>
+
+      <section className="space-y-4 rounded-xl border border-gray-800 bg-gray-900 p-4">
+        <div>
+          <h3 className="text-sm font-medium text-gray-200">Manage market pairs</h3>
+          <p className="mt-1 text-xs text-gray-400">Search crypto assets and add active Binance or Coinbase pairs to ingestion. Added pairs become available to watchlists after candle data arrives.</p>
+        </div>
+        <form onSubmit={(event) => void handleMarketSearch(event)} className="flex gap-2">
+          <input
+            aria-label="Search market pairs"
+            className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-700 bg-gray-800 px-3 text-sm text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400"
+            value={marketQuery}
+            onChange={(event) => setMarketQuery(event.target.value)}
+            placeholder="Search Bitcoin, Shiba Inu, SHIB…"
+          />
+          <button type="submit" disabled={searchingMarkets || marketQuery.trim().length < 2} className="min-h-11 rounded-lg border border-gray-700 px-4 text-sm font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50">
+            {searchingMarkets ? 'Searching…' : 'Search'}
+          </button>
+        </form>
+        {marketResults.length > 0 && (
+          <div className="max-h-72 space-y-2 overflow-y-auto rounded-lg border border-gray-800 p-2" aria-label="Market pair results">
+            {marketResults.map((coin) => (
+              <article key={coin.id} className="rounded-md bg-gray-800/70 p-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h4 className="text-sm font-medium text-gray-100">{coin.name} <span className="font-mono text-xs text-gray-400">{coin.symbol}</span></h4>
+                  {coin.market_cap_rank && <span className="text-xs text-gray-500">Rank #{coin.market_cap_rank}</span>}
+                </div>
+                {coin.pairs.length === 0 ? (
+                  <p className="mt-2 text-xs text-gray-500">No active pairs found on supported exchanges.</p>
+                ) : (
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {coin.pairs.map((pair) => {
+                      const registered = registeredMarketSymbols.includes(pair.symbol);
+                      return (
+                        <label key={`${coin.id}-${pair.symbol}`} className={`flex min-h-11 items-center gap-2 rounded-md border px-3 text-xs ${registered ? 'border-emerald-900 text-emerald-300' : 'border-gray-700 text-gray-300 hover:bg-gray-700'}`}>
+                          <input type="checkbox" checked={registered || selectedMarketSymbols.includes(pair.symbol)} disabled={registered || addingMarkets} onChange={() => toggleMarketSymbol(pair.symbol)} className="accent-violet-500" />
+                          <span className="font-mono">{pair.symbol}</span>
+                          <span className="ml-auto text-gray-500">{registered ? 'Added' : pair.exchanges.join(', ')}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+        {selectedMarketSymbols.length > 0 && (
+          <button type="button" disabled={addingMarkets} onClick={() => void addSelectedMarketSymbols()} className="min-h-11 rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50">
+            {addingMarkets ? 'Adding pairs…' : `Add ${selectedMarketSymbols.length} selected pair${selectedMarketSymbols.length === 1 ? '' : 's'}`}
+          </button>
+        )}
+        <div className="border-t border-gray-800 pt-3">
+          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Registered for ingestion ({registeredMarketSymbols.length})</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {registeredMarketSymbols.map((item) => <span key={item} className="rounded-full bg-gray-800 px-3 py-1 font-mono text-xs text-gray-300">{item}</span>)}
+            {registeredMarketSymbols.length === 0 && <span className="text-xs text-gray-500">Loading registered pairs…</span>}
+          </div>
+        </div>
+      </section>
 
       <form
         onSubmit={handleSubmit}

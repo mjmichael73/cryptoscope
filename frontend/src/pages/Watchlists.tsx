@@ -1,21 +1,113 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { client } from '../api/client';
-import type { Watchlist } from '../types';
+import type { AssetSearchCoin, Watchlist } from '../types';
 
-function parseSymbols(value: string): string[] {
-  return value.split(',').map((symbol) => symbol.trim().toUpperCase()).filter(Boolean);
+interface PairPickerProps {
+  label: string;
+  selected: string[];
+  onChange: (symbols: string[]) => void;
+}
+
+function PairPicker({ label, selected, onChange }: PairPickerProps) {
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<AssetSearchCoin[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+
+  const search = async () => {
+    if (query.trim().length < 2) {
+      setSearchError('Enter at least two characters to search.');
+      setResults([]);
+      return;
+    }
+    setSearching(true);
+    setSearchError(null);
+    try {
+      const response = await client.searchAssets(query.trim());
+      setResults(response.coins);
+      if (response.coins.length === 0) {
+        setSearchError('No matching assets with available market pairs were found.');
+      }
+    } catch (reason) {
+      setSearchError(reason instanceof Error ? reason.message : 'Asset search failed');
+      setResults([]);
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const togglePair = (pair: string) => {
+    onChange(selected.includes(pair) ? selected.filter((item) => item !== pair) : [...selected, pair]);
+  };
+
+  return (
+    <div className="space-y-3">
+      <label className="block text-sm text-gray-300">{label}</label>
+      <div className="flex gap-2">
+        <input
+          aria-label={`${label} search`}
+          className="min-h-11 min-w-0 flex-1 rounded-lg border border-gray-700 bg-gray-800 px-3 text-sm text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              void search();
+            }
+          }}
+          placeholder="Search Bitcoin, BTC, Ethereum…"
+        />
+        <button type="button" onClick={() => void search()} disabled={searching} className="min-h-11 rounded-lg border border-gray-700 px-4 text-sm font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50">
+          {searching ? 'Searching…' : 'Search'}
+        </button>
+      </div>
+      <p className="text-xs text-gray-500">Search by asset name or ticker, then select the market pairs you want.</p>
+      {searchError && <p role="status" className="text-sm text-amber-300">{searchError}</p>}
+      {results.length > 0 && (
+        <div className="max-h-64 space-y-2 overflow-y-auto rounded-lg border border-gray-800 p-2" aria-label="Asset search results">
+          {results.map((coin) => (
+            <div key={coin.id} className="rounded-md bg-gray-800/70 p-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="text-sm font-medium text-gray-100">{coin.name} <span className="font-mono text-xs text-gray-400">{coin.symbol}</span></p>
+                {coin.market_cap_rank && <span className="text-xs text-gray-500">Rank #{coin.market_cap_rank}</span>}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {coin.pairs.map((pair) => (
+                  <label key={pair} className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-xs font-mono transition-colors ${selected.includes(pair) ? 'border-violet-500 bg-violet-950/60 text-violet-200' : 'border-gray-700 text-gray-300 hover:bg-gray-700'}`}>
+                    <input type="checkbox" checked={selected.includes(pair)} onChange={() => togglePair(pair)} className="accent-violet-500" />
+                    {pair}
+                  </label>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <div>
+        <p className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">Selected pairs ({selected.length})</p>
+        {selected.length ? (
+          <div className="flex flex-wrap gap-2">
+            {selected.map((pair) => (
+              <button key={pair} type="button" onClick={() => togglePair(pair)} aria-label={`Remove ${pair}`} className="rounded-full border border-violet-800 bg-violet-950/50 px-3 py-1.5 font-mono text-xs text-violet-200 hover:bg-violet-900/60">
+                {pair} <span aria-hidden="true">×</span>
+              </button>
+            ))}
+          </div>
+        ) : <p className="text-sm text-gray-500">No pairs selected yet.</p>}
+      </div>
+    </div>
+  );
 }
 
 export default function Watchlists() {
   const [watchlists, setWatchlists] = useState<Watchlist[]>([]);
   const [name, setName] = useState('');
-  const [symbolsInput, setSymbolsInput] = useState('');
-  const [symbolList, setSymbolList] = useState<string[]>([]);
+  const [symbols, setSymbols] = useState<string[]>([]);
   const [creating, setCreating] = useState(false);
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
-  const [editSymbols, setEditSymbols] = useState('');
+  const [editSymbols, setEditSymbols] = useState<string[]>([]);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -32,10 +124,7 @@ export default function Watchlists() {
     }
   }, []);
 
-  useEffect(() => {
-    void load();
-    void client.listSymbols().then((result) => setSymbolList(result.symbols)).catch(() => setSymbolList([]));
-  }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
   const handleCreate = async (event: FormEvent) => {
     event.preventDefault();
@@ -45,10 +134,10 @@ export default function Watchlists() {
     setSuccess(null);
     try {
       const submittedName = name.trim();
-      await client.createWatchlist(submittedName, parseSymbols(symbolsInput));
+      await client.createWatchlist(submittedName, symbols);
       setSuccess(`Watchlist "${submittedName}" created`);
       setName('');
-      setSymbolsInput('');
+      setSymbols([]);
       await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Watchlist could not be created');
@@ -60,7 +149,7 @@ export default function Watchlists() {
   const beginEdit = (watchlist: Watchlist) => {
     setEditingId(watchlist.id);
     setEditName(watchlist.name);
-    setEditSymbols(watchlist.symbols.join(', '));
+    setEditSymbols(watchlist.symbols);
     setError(null);
     setSuccess(null);
   };
@@ -70,7 +159,7 @@ export default function Watchlists() {
     setError(null);
     setSuccess(null);
     try {
-      await client.updateWatchlist(watchlist.id, editName.trim(), parseSymbols(editSymbols));
+      await client.updateWatchlist(watchlist.id, editName.trim(), editSymbols);
       setSuccess(`Watchlist "${editName.trim()}" updated`);
       setEditingId(null);
       await load();
@@ -103,18 +192,12 @@ export default function Watchlists() {
 
       <form onSubmit={handleCreate} className="space-y-4 rounded-xl border border-gray-800 bg-gray-900 p-5">
         <h3 className="text-sm font-semibold text-gray-200">New Watchlist</h3>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label htmlFor="watchlist-name" className="mb-1.5 block text-sm text-gray-300">Name</label>
-            <input id="watchlist-name" className="min-h-11 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 text-sm text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400" value={name} onChange={(event) => setName(event.target.value)} placeholder="My Watchlist" required />
-          </div>
-          <div>
-            <label htmlFor="watchlist-symbols" className="mb-1.5 block text-sm text-gray-300">Symbols (comma-separated)</label>
-            <input id="watchlist-symbols" className="min-h-11 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 text-sm text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400" value={symbolsInput} onChange={(event) => setSymbolsInput(event.target.value)} placeholder="BTCUSDT, ETHUSDT" />
-          </div>
+        <div>
+          <label htmlFor="watchlist-name" className="mb-1.5 block text-sm text-gray-300">Name</label>
+          <input id="watchlist-name" className="min-h-11 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 text-sm text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400" value={name} onChange={(event) => setName(event.target.value)} placeholder="My Watchlist" required />
         </div>
-        {symbolList.length > 0 && <p className="text-xs text-gray-400">Available symbols: {symbolList.join(', ')}</p>}
-        <button type="submit" disabled={creating} className="min-h-11 rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300">
+        <PairPicker label="Find cryptocurrency or token" selected={symbols} onChange={setSymbols} />
+        <button type="submit" disabled={creating || !symbols.length} className="min-h-11 rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300">
           {creating ? 'Creating…' : 'Create Watchlist'}
         </button>
       </form>
@@ -129,18 +212,13 @@ export default function Watchlists() {
           <article key={watchlist.id} className="rounded-xl border border-gray-800 bg-gray-900 p-5">
             {editingId === watchlist.id ? (
               <div className="space-y-4">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor={`edit-name-${watchlist.id}`} className="mb-1.5 block text-sm text-gray-300">Name</label>
-                    <input id={`edit-name-${watchlist.id}`} aria-label={`Edit name for ${watchlist.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} className="min-h-11 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400" />
-                  </div>
-                  <div>
-                    <label htmlFor={`edit-symbols-${watchlist.id}`} className="mb-1.5 block text-sm text-gray-300">Symbols (comma-separated)</label>
-                    <input id={`edit-symbols-${watchlist.id}`} aria-label={`Edit symbols for ${watchlist.name}`} value={editSymbols} onChange={(event) => setEditSymbols(event.target.value)} className="min-h-11 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400" />
-                  </div>
+                <div>
+                  <label htmlFor={`edit-name-${watchlist.id}`} className="mb-1.5 block text-sm text-gray-300">Name</label>
+                  <input id={`edit-name-${watchlist.id}`} aria-label={`Edit name for ${watchlist.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} className="min-h-11 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 text-sm text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400" />
                 </div>
+                <PairPicker label="Find cryptocurrency or token" selected={editSymbols} onChange={setEditSymbols} />
                 <div className="flex gap-2">
-                  <button type="button" disabled={savingId === watchlist.id} onClick={() => void saveEdit(watchlist)} className="min-h-11 rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50">{savingId === watchlist.id ? 'Saving…' : 'Save changes'}</button>
+                  <button type="button" disabled={savingId === watchlist.id || !editSymbols.length} onClick={() => void saveEdit(watchlist)} className="min-h-11 rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50">{savingId === watchlist.id ? 'Saving…' : 'Save changes'}</button>
                   <button type="button" onClick={() => setEditingId(null)} className="min-h-11 rounded-lg border border-gray-700 px-4 text-sm text-gray-300 hover:bg-gray-800">Cancel</button>
                 </div>
               </div>

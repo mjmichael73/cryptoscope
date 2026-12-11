@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — 2026-12-11
+- API gateway Prometheus metrics: `cryptoscope_gateway_http_requests_total{method,route,status}` and `cryptoscope_gateway_http_request_duration_seconds{method,route}` are served on the gateway metrics port, labeled by chi route pattern (`unmatched` for unregistered paths) so client traffic cannot grow the series set. The gateway-availability SLI and the latency SLOs in `docs/operations.md` now have Prometheus signals, `deploy/prometheus/alerts.yaml` gained a gateway 5xx-ratio alert, and the gateway Grafana dashboard queries the real metric names
+
 ### Changed — 2026-12-06
 - Market Data charts now have plain-language Description popups, and each indicator option has a hover/focus hint; the usage guide describes these controls
 

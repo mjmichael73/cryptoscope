@@ -14,14 +14,17 @@ from typing import Annotated
 
 from cryptoscope_shared.tenant import TenantIdentity
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+import httpx
 
 from app.api.deps import require_tenant
 from app.api.schemas import (
     CandleOut,
+    AssetSearchOut,
     IndicatorBatchOut,
     IndicatorPointOut,
     LargePrintListOut,
     LargePrintOut,
+    MarketPairSearchOut,
     ScreenerOut,
     ScreenerRowOut,
     SymbolSearchOut,
@@ -31,6 +34,7 @@ from app.api.schemas import (
 from app.domain import screening
 from app.domain.errors import ValidationError
 from app.domain.service import QueryService
+from app.infra.asset_search import search_assets, search_market_pairs
 
 router = APIRouter(prefix="/v1")
 
@@ -229,6 +233,46 @@ async def search_symbols(
             for s in summaries
         ]
     )
+
+
+@router.get("/assets/search", response_model=AssetSearchOut)
+async def search_assets_for_watchlist(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    q: str = Query(min_length=2, max_length=100),
+) -> AssetSearchOut:
+    try:
+        available_symbols = await _service(request).list_symbols(tenant.id)
+        coins = await search_assets(
+            q, available_symbols, request.app.state.settings.coingecko_api_key
+        )
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "Asset search provider is unavailable"
+        ) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "Asset search provider is unavailable"
+        ) from exc
+    return AssetSearchOut(coins=coins)
+
+
+@router.get("/admin/market-pairs/search", response_model=MarketPairSearchOut)
+async def search_market_pairs_for_admin(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    q: str = Query(min_length=2, max_length=100),
+) -> MarketPairSearchOut:
+    del tenant  # Gateway enforces the realm admin role before proxying this route.
+    try:
+        coins = await search_market_pairs(
+            q, request.app.state.settings.coingecko_api_key
+        )
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "Market search providers are unavailable"
+        ) from exc
+    return MarketPairSearchOut(coins=coins)
 
 
 @router.get("/candles/export")

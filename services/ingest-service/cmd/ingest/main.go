@@ -7,8 +7,11 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"log/slog"
 	"os"
 	"os/signal"
+	"sort"
+	"strings"
 	"syscall"
 	"time"
 
@@ -104,6 +107,11 @@ func main() {
 	// Coverage snapshots persist the last outcome per (source, symbol) so the
 	// current dark/covered state is still answerable after a restart.
 	coverageStore := coverage.NewRedisStore(redisClient, "ingest:coverage", coverage.DefaultTTL)
+	for _, symbol := range cfg.Symbols {
+		if err := redisClient.SAdd(ctx, registeredSymbolsKey, symbol).Err(); err != nil {
+			logger.Warn("could not seed registered market symbol", "symbol", symbol, "error", err)
+		}
+	}
 
 	if cfg.WebSocketEnabled {
 		// Streams deliver every trade, so they replace REST polling rather than
@@ -121,16 +129,18 @@ func main() {
 				Logger:      logger,
 			}),
 		}
-		runner := pipeline.NewStreamRunner(streams, cfg.Symbols, cfg.StreamFlush, proc, logger)
-		runner.SetLargePrintNotional(cfg.LargePrintNotional)
-		runner.SetTickMetrics(recorder)
-
-		logger.Info("ingest service starting with WebSocket trade streams",
-			"symbols", cfg.Symbols,
-			"flush", cfg.StreamFlush.String(),
-			"topic", cfg.TicksTopic,
-		)
-		if err := runner.Run(ctx); err != nil && err != context.Canceled {
+		err := runWithRegisteredSymbols(ctx, redisClient, cfg.Symbols, logger, func(runCtx context.Context, symbols []string) error {
+			runner := pipeline.NewStreamRunner(streams, symbols, cfg.StreamFlush, proc, logger)
+			runner.SetLargePrintNotional(cfg.LargePrintNotional)
+			runner.SetTickMetrics(recorder)
+			logger.Info("ingest service starting with WebSocket trade streams",
+				"symbols", symbols,
+				"flush", cfg.StreamFlush.String(),
+				"topic", cfg.TicksTopic,
+			)
+			return runner.Run(runCtx)
+		})
+		if err != nil && err != context.Canceled {
 			logger.Error("stream runner stopped with error", "error", err)
 			os.Exit(1)
 		}
@@ -140,18 +150,116 @@ func main() {
 		coinbase := source.NewCoinbaseWithCursors(cfg.CoinbaseBaseURL, cursors)
 		coinbase.SetLargePrintNotional(cfg.LargePrintNotional)
 		sources := []source.Source{binance, coinbase}
-		scheduler := pipeline.NewScheduler(sources, cfg.Symbols, cfg.PollInterval, proc, recorder, logger)
-		scheduler.SetCoverageStore(coverageStore)
-
-		logger.Info("ingest service starting with REST polling",
-			"symbols", cfg.Symbols,
-			"interval", cfg.PollInterval.String(),
-			"topic", cfg.TicksTopic,
-		)
-		if err := scheduler.Run(ctx); err != nil && err != context.Canceled {
+		err := runWithRegisteredSymbols(ctx, redisClient, cfg.Symbols, logger, func(runCtx context.Context, symbols []string) error {
+			scheduler := pipeline.NewScheduler(sources, symbols, cfg.PollInterval, proc, recorder, logger)
+			scheduler.SetCoverageStore(coverageStore)
+			logger.Info("ingest service starting with REST polling",
+				"symbols", symbols,
+				"interval", cfg.PollInterval.String(),
+				"topic", cfg.TicksTopic,
+			)
+			return scheduler.Run(runCtx)
+		})
+		if err != nil && err != context.Canceled {
 			logger.Error("scheduler stopped with error", "error", err)
 			os.Exit(1)
 		}
 	}
 	logger.Info("ingest service stopped cleanly")
+}
+
+const registeredSymbolsKey = "cryptoscope:ingest:registered_symbols"
+
+// runWithRegisteredSymbols reloads the shared market set periodically. Adding
+// a symbol cancels the current worker and starts it again with the new set;
+// WebSocket transports therefore reconnect with an updated subscription.
+func runWithRegisteredSymbols(
+	ctx context.Context,
+	redisClient *redis.Client,
+	defaults []string,
+	logger *slog.Logger,
+	run func(context.Context, []string) error,
+) error {
+	symbols := loadRegisteredSymbols(ctx, redisClient, defaults)
+	for {
+		runCtx, cancel := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func(current []string) { done <- run(runCtx, current) }(symbols)
+		ticker := time.NewTicker(5 * time.Second)
+		restart := false
+		for !restart {
+			select {
+			case <-ctx.Done():
+				ticker.Stop()
+				cancel()
+				<-done
+				return ctx.Err()
+			case err := <-done:
+				ticker.Stop()
+				cancel()
+				return err
+			case <-ticker.C:
+				next, err := readRegisteredSymbols(ctx, redisClient, defaults)
+				if err != nil {
+					logger.Warn("could not refresh registered market symbols", "error", err)
+					continue
+				}
+				if sameSymbols(symbols, next) {
+					continue
+				}
+				ticker.Stop()
+				cancel()
+				<-done
+				symbols = next
+				logger.Info("restarting ingestion with updated market symbols", "symbols", symbols)
+				restart = true
+			}
+		}
+	}
+}
+
+func loadRegisteredSymbols(ctx context.Context, redisClient *redis.Client, defaults []string) []string {
+	symbols, err := readRegisteredSymbols(ctx, redisClient, defaults)
+	if err != nil {
+		return normalizeSymbols(defaults)
+	}
+	return symbols
+}
+
+func readRegisteredSymbols(ctx context.Context, redisClient *redis.Client, defaults []string) ([]string, error) {
+	registered, err := redisClient.SMembers(ctx, registeredSymbolsKey).Result()
+	if err != nil {
+		return nil, err
+	}
+	return normalizeSymbols(append(append([]string(nil), defaults...), registered...)), nil
+}
+
+func normalizeSymbols(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		symbol := strings.ToUpper(strings.TrimSpace(value))
+		if symbol == "" {
+			continue
+		}
+		if _, ok := seen[symbol]; ok {
+			continue
+		}
+		seen[symbol] = struct{}{}
+		result = append(result, symbol)
+	}
+	sort.Strings(result)
+	return result
+}
+
+func sameSymbols(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
 }

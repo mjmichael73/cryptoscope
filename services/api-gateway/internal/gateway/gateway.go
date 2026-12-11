@@ -35,19 +35,21 @@ type Gateway struct {
 	alert        *httputil.ReverseProxy
 	logger       *slog.Logger
 	mux          *chi.Mux
+	metrics      *httpMetrics
 	streamHub    *StreamHub
 	sseLimiter   *SSEConnectionLimiter
 	streamTokens *StreamTokenIssuer
 	// internalAuth is presented to the downstream services so they can reject
 	// callers that did not come through the gateway.
-	internalAuth string
+	internalAuth  string
+	marketSymbols MarketSymbolStore
 	// alertBaseURL is the internal alert-service origin used for admin imports
 	// that need a transformed payload rather than a plain reverse proxy.
 	alertBaseURL string
 	httpClient   *http.Client
 }
 
-func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *ratelimit.Limiter, keystore *auth.CachingKeyStore) *Gateway {
+func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *ratelimit.Limiter, keystore *auth.CachingKeyStore, symbolStores ...MarketSymbolStore) *Gateway {
 	g := &Gateway{
 		query:        query,
 		logger:       logger,
@@ -55,6 +57,9 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 		internalAuth: cfg.InternalAuthToken,
 		alertBaseURL: strings.TrimRight(cfg.AlertHTTP, "/"),
 		httpClient:   &http.Client{Timeout: 30 * time.Second},
+	}
+	if len(symbolStores) > 0 {
+		g.marketSymbols = symbolStores[0]
 	}
 
 	target, err := url.Parse(cfg.CommandHTTP)
@@ -85,6 +90,8 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 
 	g.mux = chi.NewRouter()
 
+	g.metrics = newHTTPMetrics()
+	g.mux.Use(g.metrics.middleware)
 	g.mux.Use(RecoveryMiddleware(logger))
 	g.mux.Use(LoggingMiddleware(logger))
 	g.mux.Use(SecurityHeaders)
@@ -119,6 +126,7 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/large-prints", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/symbols", g.listSymbols)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/symbols/search", g.searchSymbols)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/assets/search", g.proxyToQuery)
 
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/watchlists", g.proxyToCommand)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/watchlists", g.proxyToCommand)
@@ -173,6 +181,12 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	}
 	g.mux.With(authMW, adminMW, RateLimitMiddleware(limiter, logger)).
 		Post("/v1/admin/price-history/backfill", g.backfillPriceHistory)
+	g.mux.With(authMW, adminMW, RateLimitMiddleware(limiter, logger)).
+		Get("/v1/admin/market-pairs/search", g.proxyToQuery)
+	g.mux.With(authMW, adminMW, RateLimitMiddleware(limiter, logger)).
+		Get("/v1/admin/market-symbols", g.listMarketSymbols)
+	g.mux.With(authMW, adminMW, RateLimitMiddleware(limiter, logger)).
+		Post("/v1/admin/market-symbols", g.addMarketSymbol)
 	g.mux.With(authMW, adminMW, RateLimitMiddleware(limiter, logger)).
 		Get("/v1/admin/price-history/backfill", g.proxyToAlert)
 	g.mux.With(authMW, adminMW, RateLimitMiddleware(limiter, logger)).

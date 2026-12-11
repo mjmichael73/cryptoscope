@@ -4,6 +4,7 @@ import type {
   AlertRule,
   AlertTemplate,
   AlertTrigger,
+  AssetSearchCoin,
   BackfillJob,
   BacktestRun,
   Candle,
@@ -12,6 +13,7 @@ import type {
   IndicatorPoint,
   IndicatorSeries,
   LargePrint,
+  MarketPairCoin,
   NotificationChannel,
   NotificationChannelKind,
   NotificationDelivery,
@@ -96,6 +98,27 @@ export const client = {
   searchSymbols(q = '', limit = 50): Promise<{ symbols: SymbolSummary[] }> {
     const p = new URLSearchParams({ q, limit: String(limit) });
     return api(`/v1/symbols/search?${p}`);
+  },
+
+  searchAssets(q: string): Promise<{ coins: AssetSearchCoin[] }> {
+    const p = new URLSearchParams({ q });
+    return api(`/v1/assets/search?${p}`);
+  },
+
+  searchAdminMarketPairs(q: string): Promise<{ coins: MarketPairCoin[] }> {
+    const p = new URLSearchParams({ q });
+    return api(`/v1/admin/market-pairs/search?${p}`);
+  },
+
+  listAdminMarketSymbols(): Promise<{ symbols: string[] }> {
+    return api('/v1/admin/market-symbols');
+  },
+
+  addAdminMarketSymbol(symbol: string): Promise<{ symbol: string; added: boolean }> {
+    return api('/v1/admin/market-symbols', {
+      method: 'POST',
+      body: JSON.stringify({ symbol }),
+    });
   },
 
   getCandles(

@@ -2,7 +2,7 @@
 
 Go market-data ingestion service. By default it consumes the Binance and Coinbase WebSocket trade streams; with `INGEST_WEBSOCKET_ENABLED=false` it polls recent trades from the public REST endpoints instead. Either way it validates and deduplicates ticks through Redis and publishes normalized records to Kafka (`market.ticks.raw` by default). REST polls also persist a per-(source, symbol) coverage snapshot in Redis (`ingest:coverage:...`) so the last covered/missing state per series survives a restart; both modes export the same state as Prometheus gauges.
 
-Symbols are configured with `INGEST_SYMBOLS`; REST endpoints with `BINANCE_BASE_URL` and `COINBASE_BASE_URL`, and streams with `BINANCE_STREAM_URL` and `COINBASE_STREAM_URL`. The Coinbase adapter resolves `BTCUSDT` to the `BTC-USD` product but publishes the tick as `BTCUSD`, so USD and USDT quotes aggregate into separate candle series instead of blending.
+Symbols are configured initially with `INGEST_SYMBOLS`. The service also reads `cryptoscope:ingest:registered_symbols` from Redis and refreshes the set every five seconds; an Admin addition restarts the polling worker or WebSocket subscriptions with the updated symbols. REST endpoints use `BINANCE_BASE_URL` and `COINBASE_BASE_URL`, and streams use `BINANCE_STREAM_URL` and `COINBASE_STREAM_URL`. The Coinbase adapter resolves `BTCUSDT` to the `BTC-USD` product but publishes the tick as `BTCUSD`, so USD and USDT quotes aggregate into separate candle series instead of blending.
 
 ## Volume and order flow
 

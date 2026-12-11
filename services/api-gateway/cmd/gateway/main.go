@@ -102,7 +102,15 @@ func main() {
 	}
 	defer queryClient.Close()
 
-	gw := gateway.New(queryClient, &cfg, logger, limiter, keystore)
+	gw := gateway.New(
+		queryClient,
+		&cfg,
+		logger,
+		limiter,
+		keystore,
+		gateway.NewRedisMarketSymbolStore(redisClient),
+	)
+	metricsServer.Registry.MustRegister(gw.Metrics()...)
 
 	httpServer := &http.Server{
 		Addr:         cfg.HTTPPort,

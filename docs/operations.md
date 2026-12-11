@@ -7,17 +7,20 @@ it, and where the operational procedures live. The SLO targets below were
 screener 38 ms at concurrency 8, zero rate-limited responses), with roughly
 3× headroom over the local numbers. That baseline is not production capacity:
 re-measure with `tools/loadtest` in the target environment and tighten or
-revise the targets there. The availability objective stays a proposal until
-the gateway exports a request histogram.
+revise the targets there. The gateway exports request counters and latency
+histograms (December 11, 2026), so the availability objective and the latency
+targets below have Prometheus signals; the 99.9% availability objective is
+adopted from the same baseline workflow and remains to be confirmed in the
+target environment.
 
 ## Service-level indicators
 
 | SLI | Definition | Signal today |
 | --- | --- | --- |
-| Gateway availability | Fraction of `/v1/*` requests that return a non-5xx response | Not exported as a Prometheus metric; derive from gateway logs and traces, or add a histogram before adopting an availability SLO |
-| Candle read latency | Server-side duration of `GET /v1/candles` | OpenTelemetry traces; no Prometheus histogram |
-| Batched indicator latency | Server-side duration of `GET /v1/indicators/batch` | OpenTelemetry traces; no Prometheus histogram |
-| Screener latency | Server-side duration of `GET /v1/screener` | OpenTelemetry traces; no Prometheus histogram |
+| Gateway availability | Fraction of `/v1/*` requests that return a non-5xx response | `cryptoscope_gateway_http_requests_total{method,route,status}` on the gateway `/metrics` endpoint |
+| Candle read latency | Server-side duration of `GET /v1/candles` | `cryptoscope_gateway_http_request_duration_seconds{route="/v1/candles"}` histogram |
+| Batched indicator latency | Server-side duration of `GET /v1/indicators/batch` | `cryptoscope_gateway_http_request_duration_seconds{route="/v1/indicators/batch"}` histogram |
+| Screener latency | Server-side duration of `GET /v1/screener` | `cryptoscope_gateway_http_request_duration_seconds{route="/v1/screener"}` histogram |
 | SSE delivery freshness | Time between a candle write and the matching `candle` SSE event | Client-observed by the load test and the Dashboard's `Live` badge; no server metric |
 | Ingestion freshness | Age of the last successful provider poll (REST) or published stream tick (WebSocket) | `cryptoscope_ingest_last_success_timestamp_seconds{source}` |
 | Ingestion error rate | Share of provider polls classified `error` | `cryptoscope_ingest_fetch_total{source,outcome}` |
@@ -38,10 +41,10 @@ adding the endpoints is a prerequisite for the availability SLO.
 
 | Objective | Target | Window | Measurement |
 | --- | --- | --- | --- |
-| Gateway availability (proposed) | 99.9% non-5xx | 30 days | HTTP access logs until a histogram exists |
-| Candle read p95 | ≤ 150 ms at concurrency 8 (baseline 47 ms) | 30 days | `tools/loadtest -scenario api` |
-| Batched indicator p95 | ≤ 150 ms at concurrency 8 (baseline 41 ms) | 30 days | `tools/loadtest -scenario api` |
-| Screener p95 | ≤ 150 ms at concurrency 8 (baseline 38 ms) | 30 days | `tools/loadtest -scenario api` |
+| Gateway availability | 99.9% non-5xx | 30 days | `cryptoscope_gateway_http_requests_total` (non-5xx ratio over `/v1/*`) |
+| Candle read p95 | ≤ 150 ms at concurrency 8 (baseline 47 ms) | 30 days | `tools/loadtest -scenario api`; `cryptoscope_gateway_http_request_duration_seconds` p95 in production |
+| Batched indicator p95 | ≤ 150 ms at concurrency 8 (baseline 41 ms) | 30 days | `tools/loadtest -scenario api`; `cryptoscope_gateway_http_request_duration_seconds` p95 in production |
+| Screener p95 | ≤ 150 ms at concurrency 8 (baseline 38 ms) | 30 days | `tools/loadtest -scenario api`; `cryptoscope_gateway_http_request_duration_seconds` p95 in production |
 | SSE event p95 end-to-end | ≤ 2 s from candle write to client receipt | 30 days | `tools/loadtest -scenario stream` plus server logs |
 | Ingestion freshness | Last success < 2× poll interval (REST) or last stream tick < 60 s (WebSocket) | 1 hour | `CryptoscopeIngestStale` alert (threshold tuned to the configured interval) |
 | Ingestion error rate | < 1% of polls over 1 hour | 1 hour | `cryptoscope:ingest_fetch_error_ratio:rate5m` |
@@ -51,9 +54,9 @@ adding the endpoints is a prerequisite for the availability SLO.
 The latency targets are adopted from the recorded local baseline with about
 3× headroom. That baseline was measured on one Compose host with the gateway
 rate limit raised and no production data volume, so the targets must be
-re-confirmed in the target environment (and alerted on once the gateway
-exports latency histograms); they do not claim production capacity or
-availability.
+re-confirmed in the target environment (the gateway now exports the matching
+histograms; see the alert thresholds below) and they do not claim production
+capacity or availability.
 
 ## Alert thresholds
 
@@ -66,10 +69,13 @@ Encoded in `deploy/prometheus/alerts.yaml` and loaded by
 | `CryptoscopeIngestStale` | No successful poll for 300s, sustained 5m | critical | 20 missed 15s polls; raise with `INGEST_POLL_INTERVAL_SECONDS` |
 | `CryptoscopeIngestFetchErrors` | Error ratio > 10% over 5m, sustained 10m | warning | Provider/transport failure, not one unlisted symbol |
 | `CryptoscopeIngestMissingSymbols` | Any missing-symbol increase over 15m | warning | Delisting, mapping change, or per-symbol outage |
+| `CryptoscopeGatewayErrorRate` | 5xx ratio over `/v1/*` > 1% for 10m | warning | Well above the 0.1% error budget; catches a sustained backend failure without alerting on one 502 |
 
-Not yet alertable, because the metric does not exist: gateway 5xx rate, API p95
-latency, SSE lag, alert evaluation lag, notification delivery failures. The
-runbooks describe the manual checks that stand in for them.
+Not yet alertable, because the metric does not exist: SSE lag, alert
+evaluation lag, notification delivery failures. Gateway p95 latency is now
+measurable but has no alert rule; the concurrency-8 load-test target is not a
+fair threshold for arbitrary production traffic. The runbooks describe the
+manual checks that stand in for the missing alerts.
 
 ## Dashboards
 

@@ -35,6 +35,10 @@ All routes below require gateway authentication outside development mode.
 | `GET /v1/large-prints` | `symbol` required; `from_ms`/`to_ms` Unix milliseconds; `min_notional` optional (default 0); `limit` optional (1–1000, default 500) | `{"prints":[{"ts_ms","price","size","buy","notional"}]}`, oldest first; a reversed window, negative threshold, or oversized limit returns `422` |
 | `GET /v1/symbols` | — | `{"symbols":[...]}` |
 | `GET /v1/symbols/search` | `q` optional (max 100 characters); `limit` optional (1–200, default 50) | `{"symbols":[{"symbol","first_open_time_ms","last_open_time_ms","candle_count","intervals"}]}` |
+| `GET /v1/assets/search` | `q` required (2–100 characters); searches CoinGecko by asset name or ticker | `{"coins":[{"id","name","symbol","market_cap_rank","pairs":[...]}]}`; pairs are limited to symbols with candle data for the authenticated tenant |
+| `GET /v1/admin/market-pairs/search` | Admin role required; `q` required (2–100 characters) | CoinGecko asset matches with active Binance and Coinbase market pairs |
+| `GET /v1/admin/market-symbols` | Admin role required | `{"symbols":[...]}`; all symbols registered for ingestion |
+| `POST /v1/admin/market-symbols` | Admin role required; body `{"symbol": string}` | Registers a market symbol in Redis and returns `{"symbol": string, "added": boolean}`; ingestion refreshes its subscriptions within about five seconds |
 | `GET /v1/candles/export` | `symbol` required; `interval`, `from_ms`, `to_ms` optional; `format` is `csv` (default) or `json` | A download: `text/csv; charset=utf-8` with header `open_time_ms,open_time,open,high,low,close,volume,buy_volume`, or `application/json` with an array of the same fields, plus `Content-Disposition: attachment; filename="<symbol>_<interval>_candles.<format>"`; an unknown format returns `400` |
 | `POST /v1/candles/stream-token` | `symbols` required (comma-separated, 1–20 symbols); `symbol` still accepted for a single series; `interval` optional (defaults to `1m`; `1m`, `5m`, `1h`, `1d`) | `{"token": string, "expires_at": unix_ms, "expires_in": seconds}` |
 | `GET /v1/candles/stream` | `token` from `/v1/candles/stream-token` (or `Authorization: Bearer` for non-browser clients); `symbols` (or `symbol`) optional and must be a subset of the token's set; `interval` must match the token | SSE with `connected` and `candle` events scoped to the authenticated tenant and the requested series |
@@ -57,7 +61,7 @@ The gateway export route reads through gRPC and serializes CSV or JSON itself ra
 
 ## Watchlists and alert rules
 
-Command-service routes are proxied by the gateway:
+Command-service routes are proxied by the gateway. The Admin page searches active Binance and Coinbase pairs, then adds selected symbols to the shared Redis ingestion registry. Ingest-service refreshes its polling or WebSocket subscriptions when the registry changes. Once candle data arrives, the watchlist editor can find those assets through `/v1/assets/search`. Set `COINGECKO_API_KEY` in `.env` to use a CoinGecko Demo API key and its higher request allowance; the key is optional.
 
 | Method and path | Purpose |
 | --- | --- |
