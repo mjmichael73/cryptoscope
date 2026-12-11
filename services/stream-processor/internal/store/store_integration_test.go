@@ -89,13 +89,30 @@ func TestClickHouseLargePrintsRoundTrip(t *testing.T) {
 	if err := ch.SaveLargePrints(ctx, tenant, "TESTUSDT", prints); err != nil {
 		t.Fatal(err)
 	}
+	// A redelivered tick writes the same prints again; the identity key in
+	// ORDER BY must converge them on merge.
+	if err := ch.SaveLargePrints(ctx, tenant, "TESTUSDT", prints); err != nil {
+		t.Fatal(err)
+	}
 
 	var count uint64
-	if err := ch.conn.QueryRow(ctx, `SELECT count() FROM large_prints WHERE tenant_id = ?`, tenant).Scan(&count); err != nil {
+	if err := ch.conn.QueryRow(ctx, `SELECT count() FROM large_prints FINAL WHERE tenant_id = ?`, tenant).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != 2 {
-		t.Fatalf("expected 2 stored prints, got %d", count)
+		t.Fatalf("expected the redelivered prints to converge to 2 rows, got %d", count)
+	}
+
+	var price, size, notional float64
+	var buy bool
+	if err := ch.conn.QueryRow(ctx, `
+		SELECT price, size, buy, notional FROM large_prints FINAL
+		WHERE tenant_id = ? AND ts_millis = ?`, tenant, prints[0].TsMillis,
+	).Scan(&price, &size, &buy, &notional); err != nil {
+		t.Fatal(err)
+	}
+	if price != prints[0].Price || size != prints[0].Size || buy != prints[0].Buy || notional != prints[0].Notional {
+		t.Fatalf("stored print lost fields: price=%v size=%v buy=%v notional=%v", price, size, buy, notional)
 	}
 
 	// An empty batch is a no-op, not an empty insert.
