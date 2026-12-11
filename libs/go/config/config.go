@@ -17,22 +17,42 @@ import (
 // otherwise it uses the environment variable and fallback. This lets Vault
 // Agent or an orchestrator mount secrets without exposing them in env vars.
 func GetenvSecret(key, fallback string) string {
-	path := strings.TrimSpace(os.Getenv(key + "_FILE"))
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("CRYPTOSCOPE_ENV")), "production") && path == "" {
+	value, found, err := ReadSecret(key)
+	if err != nil {
+		panic(err)
+	}
+	if IsProduction() && !found {
 		panic(fmt.Errorf("%s_FILE is required in production", key))
 	}
-	if path != "" {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			panic(fmt.Errorf("read secret file for %s: %w", key, err))
-		}
-		value := strings.TrimRight(string(b), "\r\n")
-		if value == "" {
-			panic(fmt.Errorf("secret file for %s is empty", key))
-		}
+	if found {
 		return value
 	}
 	return Getenv(key, fallback)
+}
+
+// IsProduction reports whether CRYPTOSCOPE_ENV names the production
+// environment, ignoring surrounding whitespace and letter case.
+func IsProduction() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("CRYPTOSCOPE_ENV")), "production")
+}
+
+// ReadSecret reads the secret stored in the file named by <key>_FILE. found is
+// false when that variable is unset; an unreadable or empty file is an error.
+// The trailing newline a mounted secret usually carries is trimmed.
+func ReadSecret(key string) (value string, found bool, err error) {
+	path := strings.TrimSpace(os.Getenv(key + "_FILE"))
+	if path == "" {
+		return "", false, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", true, fmt.Errorf("read secret file for %s: %w", key, err)
+	}
+	value = strings.TrimRight(string(b), "\r\n")
+	if value == "" {
+		return "", true, fmt.Errorf("secret file for %s is empty", key)
+	}
+	return value, true, nil
 }
 
 // Getenv returns the value for key or the provided fallback when it is unset.

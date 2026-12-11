@@ -16,6 +16,8 @@ import (
 	"github.com/segmentio/kafka-go"
 	"github.com/segmentio/kafka-go/sasl"
 	"github.com/segmentio/kafka-go/sasl/scram"
+
+	"github.com/mojimich2015/cryptoscope/libs/go/config"
 )
 
 // ClientConfig describes the Kafka transport security settings shared by
@@ -32,7 +34,7 @@ type ClientConfig struct {
 // production, credentials must come from mounted secret files and the broker
 // connection must use SASL_SSL.
 func LoadClientConfig() (ClientConfig, error) {
-	production := strings.EqualFold(strings.TrimSpace(os.Getenv("CRYPTOSCOPE_ENV")), "production")
+	production := config.IsProduction()
 	protocol := strings.ToUpper(strings.TrimSpace(os.Getenv("KAFKA_SECURITY_PROTOCOL")))
 	if protocol == "" {
 		protocol = "PLAINTEXT"
@@ -74,19 +76,14 @@ func LoadClientConfig() (ClientConfig, error) {
 }
 
 func kafkaSecret(name string, production bool) (string, error) {
-	path := strings.TrimSpace(os.Getenv(name + "_FILE"))
-	if production && path == "" {
+	value, found, err := config.ReadSecret(name)
+	if err != nil {
+		return "", fmt.Errorf("Kafka secret: %w", err)
+	}
+	if production && !found {
 		return "", fmt.Errorf("%s_FILE is required in production", name)
 	}
-	if path != "" {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return "", fmt.Errorf("read Kafka secret file for %s: %w", name, err)
-		}
-		value := strings.TrimRight(string(b), "\r\n")
-		if value == "" {
-			return "", fmt.Errorf("Kafka secret file for %s is empty", name)
-		}
+	if found {
 		return value, nil
 	}
 	return strings.TrimSpace(os.Getenv(name)), nil

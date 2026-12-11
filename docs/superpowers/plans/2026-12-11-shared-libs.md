@@ -613,3 +613,20 @@ Append a `## Coverage after B1 (recorded <date>)` table to this plan with the pe
 git add libs/go libs/python docker-compose.tests.yml Dockerfile.test.python docs/superpowers/plans/2026-12-11-shared-libs.md
 git commit -m "refactor(libs): dedupe shared helpers and raise libs coverage"
 ```
+
+## Coverage after B1 (recorded 2026-12-11)
+
+| Area | Before | After |
+| --- | --- | --- |
+| libs/go/config | 87.5% | 92.3% |
+| libs/go/healthcheck | not run | 91.7% |
+| libs/go/idempotency | 4.0% | 84.0% |
+| libs/go/kafka | 63.0% | 77.9% |
+| libs/go/logging | 100% | 100% |
+| libs/go/metrics | 55.6% | 88.9% |
+| libs/go/ratelimit | 16.7% | 100% |
+| libs/go/tenant | 100% | 100% |
+| libs/go/tracing | 85.7% | 91.7% |
+| libs/python | 92% | 95% |
+
+Notes: `make lint` still fails on 4 pre-existing ruff errors in command-service (`app/api/routes.py`, `app/api/schemas.py`, `app/migrate.py`); that area is cleaned in its own batch. Go, libs, and frontend lint pass.

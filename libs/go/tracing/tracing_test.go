@@ -25,6 +25,23 @@ func TestSetupWithInvalidEndpoint(t *testing.T) {
 	}
 }
 
+func TestSetupRejectsInvalidEndpoint(t *testing.T) {
+	shutdown, err := Setup(context.Background(), Config{
+		ServiceName:  "test",
+		Namespace:    "cryptoscope",
+		OTLPEndpoint: "http://\x00",
+	})
+	if err == nil {
+		if shutdown != nil {
+			_ = shutdown(context.Background())
+		}
+		t.Fatal("expected an exporter configuration error")
+	}
+	if shutdown != nil {
+		t.Fatal("expected nil shutdown on error")
+	}
+}
+
 func TestStripScheme(t *testing.T) {
 	tests := []struct {
 		input string

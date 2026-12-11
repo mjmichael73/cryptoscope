@@ -9,6 +9,7 @@ package tracing
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -64,10 +65,6 @@ func Setup(ctx context.Context, cfg Config) (Shutdown, error) {
 }
 
 func stripScheme(endpoint string) string {
-	for _, prefix := range []string{"http://", "https://"} {
-		if len(endpoint) >= len(prefix) && endpoint[:len(prefix)] == prefix {
-			return endpoint[len(prefix):]
-		}
-	}
-	return endpoint
+	endpoint = strings.TrimPrefix(endpoint, "http://")
+	return strings.TrimPrefix(endpoint, "https://")
 }

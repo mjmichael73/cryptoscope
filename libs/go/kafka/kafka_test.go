@@ -1,6 +1,7 @@
 package kafka
 
 import (
+	"context"
 	"crypto/tls"
 	"os"
 	"path/filepath"
@@ -84,5 +85,66 @@ func TestTransportRejectsInvalidCAFile(t *testing.T) {
 	}
 	if _, err := cfg.Transport(); err == nil {
 		t.Fatal("expected invalid CA file error")
+	}
+}
+
+func TestTransportPlaintextNeedsNoTLS(t *testing.T) {
+	transport, err := ClientConfig{SecurityProtocol: "PLAINTEXT"}.Transport()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if transport.TLS != nil || transport.SASL != nil {
+		t.Fatal("plaintext transport must not configure TLS or SASL")
+	}
+}
+
+func TestTransportRejectsUnsupportedProtocol(t *testing.T) {
+	if _, err := (ClientConfig{SecurityProtocol: "SSL"}).Transport(); err == nil {
+		t.Fatal("expected unsupported protocol error")
+	}
+}
+
+func TestTransportRejectsUnsupportedMechanism(t *testing.T) {
+	cfg := ClientConfig{
+		SecurityProtocol: "SASL_SSL",
+		SASLMechanism:    "PLAIN",
+		Username:         "user",
+		Password:         "password",
+	}
+	if _, err := cfg.Transport(); err == nil {
+		t.Fatal("expected unsupported mechanism error")
+	}
+}
+
+func TestTransportRejectsInvalidCAContent(t *testing.T) {
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, []byte("not a certificate"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := ClientConfig{
+		SecurityProtocol: "SASL_SSL",
+		SASLMechanism:    "SCRAM-SHA-512",
+		Username:         "user",
+		Password:         "password",
+		CAFile:           ca,
+	}
+	if _, err := cfg.Transport(); err == nil {
+		t.Fatal("expected invalid CA content error")
+	}
+}
+
+func TestLoadClientConfigRejectsUnknownProtocol(t *testing.T) {
+	t.Setenv("CRYPTOSCOPE_ENV", "local")
+	t.Setenv("KAFKA_SECURITY_PROTOCOL", "SSL")
+	if _, err := LoadClientConfig(); err == nil {
+		t.Fatal("expected protocol validation error")
+	}
+}
+
+func TestPublishRejectsUnencodableValue(t *testing.T) {
+	p := NewProducer([]string{"localhost:9092"}, "test-topic")
+	defer p.Close()
+	if err := p.Publish(context.Background(), "key", make(chan int)); err == nil {
+		t.Fatal("expected JSON encoding error")
 	}
 }

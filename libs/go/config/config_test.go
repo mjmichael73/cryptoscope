@@ -86,3 +86,38 @@ func TestGetenvSecretRequiresFileInProduction(t *testing.T) {
 	}()
 	_ = GetenvSecret("CS_TEST_DB_DSN", "fallback")
 }
+
+func TestIsProduction(t *testing.T) {
+	t.Setenv("CRYPTOSCOPE_ENV", " production ")
+	if !IsProduction() {
+		t.Fatal("expected trimmed, case-insensitive production detection")
+	}
+	t.Setenv("CRYPTOSCOPE_ENV", "staging")
+	if IsProduction() {
+		t.Fatal("staging must not count as production")
+	}
+}
+
+func TestReadSecret(t *testing.T) {
+	t.Setenv("CS_TEST_SECRET_FILE", "")
+	if _, found, err := ReadSecret("CS_TEST_SECRET"); found || err != nil {
+		t.Fatalf("unset file should report not found without error, got found=%v err=%v", found, err)
+	}
+
+	path := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(path, []byte("hunter2\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CS_TEST_SECRET_FILE", path)
+	value, found, err := ReadSecret("CS_TEST_SECRET")
+	if err != nil || !found || value != "hunter2" {
+		t.Fatalf("expected trimmed file value, got %q found=%v err=%v", value, found, err)
+	}
+
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ReadSecret("CS_TEST_SECRET"); err == nil {
+		t.Fatal("an empty secret file must be an error")
+	}
+}

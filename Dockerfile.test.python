@@ -10,7 +10,8 @@ ARG SERVICE
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    COVERAGE_FILE=/tmp/.coverage
 
 COPY libs/python /libs/python
 # Editable install so the runtime bind mount of libs/python overrides the copy

@@ -22,9 +22,14 @@ class BaseServiceSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True)
 
     def __init__(self, **values: Any) -> None:
+        production = os.getenv("CRYPTOSCOPE_ENV", "").strip().lower() == "production"
+        self._apply_secret_files(values, production)
+        super().__init__(**values)
+        self._validate_transport(production)
+
+    def _apply_secret_files(self, values: dict[str, Any], production: bool) -> None:
         # Allow Vault Agent and orchestrator secret volumes to supply a value
         # via <ENV_NAME>_FILE. Explicit constructor values retain precedence.
-        production = os.getenv("CRYPTOSCOPE_ENV", "").strip().lower() == "production"
         for name, field in type(self).model_fields.items():
             alias = field.validation_alias or field.alias or name
             if not isinstance(alias, str):
@@ -48,7 +53,8 @@ class BaseServiceSettings(BaseSettings):
                 if not secret:
                     raise ValueError(f"secret file for {alias} is empty")
                 values[alias] = secret
-        super().__init__(**values)
+
+    def _validate_transport(self, production: bool) -> None:
         protocol = self.kafka_security_protocol.strip().upper()
         mechanism = self.kafka_sasl_mechanism.strip().upper()
         if production:
