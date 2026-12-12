@@ -33,6 +33,7 @@ describe('IndicatorChart', () => {
       />,
     );
 
-    expect(container.querySelector('.recharts-responsive-container')).not.toBeNull();
+    expect(container.querySelector('svg')).not.toBeNull();
+    expect(container.querySelectorAll('.recharts-line').length).toBe(2);
   });
 });

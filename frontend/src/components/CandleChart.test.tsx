@@ -16,9 +16,13 @@ describe('CandleChart', () => {
   });
 
   it('renders a chart for candles', () => {
-    const { container } = render(<CandleChart candles={candles} />);
+    const { container, rerender } = render(<CandleChart candles={candles} />);
 
-    expect(container.querySelector('.recharts-responsive-container')).not.toBeNull();
+    expect(container.querySelector('svg')).not.toBeNull();
+    expect(container.querySelector('.recharts-line')).not.toBeNull();
+
+    rerender(<CandleChart candles={[...candles, { ...candles[1], open_time_ms: 1_700_000_120_000 }]} />);
+    expect(container.querySelector('svg')).not.toBeNull();
   });
 
   it('accepts markers, overlays, and prints', () => {
@@ -41,6 +45,7 @@ describe('CandleChart', () => {
       />,
     );
 
-    expect(container.querySelector('.recharts-responsive-container')).not.toBeNull();
+    expect(container.querySelector('svg')).not.toBeNull();
+    expect(container.querySelectorAll('.recharts-scatter').length).toBe(3);
   });
 });

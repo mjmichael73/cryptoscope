@@ -20,7 +20,8 @@ describe('SpreadChart', () => {
       />,
     );
 
-    expect(container.querySelector('.recharts-responsive-container')).not.toBeNull();
+    expect(container.querySelector('svg')).not.toBeNull();
+    expect(container.querySelector('.recharts-reference-area')).not.toBeNull();
   });
 
   it('draws without a band when there is too little data', () => {
@@ -28,6 +29,7 @@ describe('SpreadChart', () => {
       <SpreadChart points={[{ time_ms: 1_000, bps: 2 }]} band={null} />,
     );
 
-    expect(container.querySelector('.recharts-responsive-container')).not.toBeNull();
+    expect(container.querySelector('svg')).not.toBeNull();
+    expect(container.querySelector('.recharts-reference-area')).toBeNull();
   });
 });

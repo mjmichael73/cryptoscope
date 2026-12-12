@@ -344,3 +344,11 @@ describe('API client responses', () => {
     await expect(client.listSymbols()).rejects.toThrow('Server Error');
   });
 });
+
+describe('API client transport errors', () => {
+  it('propagates a network rejection', async () => {
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('network down'));
+
+    await expect(client.listSymbols()).rejects.toThrow('network down');
+  });
+});
