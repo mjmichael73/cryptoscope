@@ -12,14 +12,14 @@ import json
 from datetime import UTC, datetime
 from typing import Annotated
 
+import httpx
 from cryptoscope_shared.tenant import TenantIdentity
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-import httpx
 
 from app.api.deps import require_tenant
 from app.api.schemas import (
-    CandleOut,
     AssetSearchOut,
+    CandleOut,
     IndicatorBatchOut,
     IndicatorPointOut,
     LargePrintListOut,
@@ -32,11 +32,16 @@ from app.api.schemas import (
     SymbolSummaryOut,
 )
 from app.domain import screening
-from app.domain.errors import ValidationError
 from app.domain.service import QueryService
 from app.infra.asset_search import search_assets, search_market_pairs
 
 router = APIRouter(prefix="/v1")
+
+# Query parameters shared by several routes; the defaults stay at the call site.
+IntervalParam = Annotated[str, Query()]
+FromMsParam = Annotated[int, Query()]
+ToMsParam = Annotated[int, Query()]
+PeriodParam = Annotated[int, Query(ge=1)]
 
 
 def _service(request: Request) -> QueryService:
@@ -48,16 +53,13 @@ async def get_candles(
     request: Request,
     tenant: Annotated[TenantIdentity, Depends(require_tenant)],
     symbol: str = Query(min_length=1),
-    interval: str = Query(default="1m"),
-    from_ms: int = Query(default=0),
-    to_ms: int = Query(default=2**63 - 1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
 ) -> list[CandleOut]:
-    try:
-        candles = await _service(request).get_candles(
-            tenant.id, symbol, interval, from_ms, to_ms
-        )
-    except ValidationError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    candles = await _service(request).get_candles(
+        tenant.id, symbol, interval, from_ms, to_ms
+    )
     return [
         CandleOut(
             open_time_ms=c.open_time_ms,
@@ -78,17 +80,14 @@ async def get_indicator(
     tenant: Annotated[TenantIdentity, Depends(require_tenant)],
     symbol: str = Query(min_length=1),
     kind: str = Query(alias="type"),
-    interval: str = Query(default="1m"),
-    period: int = Query(default=14, ge=1),
-    from_ms: int = Query(default=0),
-    to_ms: int = Query(default=2**63 - 1),
+    interval: IntervalParam = "1m",
+    period: PeriodParam = 14,
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
 ) -> list[IndicatorPointOut]:
-    try:
-        points = await _service(request).get_indicator(
-            tenant.id, symbol, interval, kind, period, from_ms, to_ms
-        )
-    except ValidationError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    points = await _service(request).get_indicator(
+        tenant.id, symbol, interval, kind, period, from_ms, to_ms
+    )
     return [IndicatorPointOut(time_ms=p.time_ms, value=p.value) for p in points]
 
 
@@ -98,10 +97,10 @@ async def get_indicators(
     tenant: Annotated[TenantIdentity, Depends(require_tenant)],
     symbol: str = Query(min_length=1),
     types: str = Query(min_length=1),
-    interval: str = Query(default="1m"),
-    period: int = Query(default=14, ge=1),
-    from_ms: int = Query(default=0),
-    to_ms: int = Query(default=2**63 - 1),
+    interval: IntervalParam = "1m",
+    period: PeriodParam = 14,
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
 ) -> IndicatorBatchOut:
     """Compute several indicator series from one candle read.
 
@@ -109,12 +108,9 @@ async def get_indicators(
     rejected with 422 before any candles are fetched.
     """
     kinds = [kind.strip() for kind in types.split(",") if kind.strip()]
-    try:
-        series = await _service(request).get_indicators(
-            tenant.id, symbol, interval, kinds, period, from_ms, to_ms
-        )
-    except ValidationError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    series = await _service(request).get_indicators(
+        tenant.id, symbol, interval, kinds, period, from_ms, to_ms
+    )
     return IndicatorBatchOut(
         series={
             kind: [IndicatorPointOut(time_ms=p.time_ms, value=p.value) for p in points]
@@ -127,7 +123,7 @@ async def get_indicators(
 async def get_screener(
     request: Request,
     tenant: Annotated[TenantIdentity, Depends(require_tenant)],
-    interval: str = Query(default="1h"),
+    interval: IntervalParam = "1h",
     days: int = Query(default=7, ge=1, le=screening.MAX_DAYS),
     sigma: float = Query(default=screening.DEFAULT_SIGMA),
 ) -> ScreenerOut:
@@ -136,12 +132,7 @@ async def get_screener(
     ``sigma`` is the anomaly threshold in standard deviations against each
     symbol's own recent distribution.
     """
-    try:
-        result = await _service(request).screener(
-            tenant.id, interval, days, sigma
-        )
-    except ValidationError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    result = await _service(request).screener(tenant.id, interval, days, sigma)
     return ScreenerOut(
         interval=result.interval,
         sigma=result.sigma,
@@ -171,8 +162,8 @@ async def get_large_prints(
     request: Request,
     tenant: Annotated[TenantIdentity, Depends(require_tenant)],
     symbol: str = Query(min_length=1),
-    from_ms: int = Query(default=0),
-    to_ms: int = Query(default=2**63 - 1),
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
     min_notional: float = Query(default=0.0),
     limit: int = Query(default=500),
 ) -> LargePrintListOut:
@@ -181,12 +172,9 @@ async def get_large_prints(
     ``min_notional`` filters what is returned; it does not change what ingest
     stored, so raising it never requires a reprocess.
     """
-    try:
-        prints = await _service(request).get_large_prints(
-            tenant.id, symbol, from_ms, to_ms, min_notional, limit
-        )
-    except ValidationError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    prints = await _service(request).get_large_prints(
+        tenant.id, symbol, from_ms, to_ms, min_notional, limit
+    )
     return LargePrintListOut(
         prints=[
             LargePrintOut(
@@ -217,10 +205,7 @@ async def search_symbols(
     q: str = Query(default=""),
     limit: int = Query(default=50, ge=1, le=200),
 ) -> SymbolSearchOut:
-    try:
-        summaries = await _service(request).search_symbols(tenant.id, q, limit)
-    except ValidationError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    summaries = await _service(request).search_symbols(tenant.id, q, limit)
     return SymbolSearchOut(
         symbols=[
             SymbolSummaryOut(
@@ -254,7 +239,7 @@ async def search_assets_for_watchlist(
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, "Asset search provider is unavailable"
         ) from exc
-    return AssetSearchOut(coins=coins)
+    return AssetSearchOut.model_validate({"coins": coins})
 
 
 @router.get("/admin/market-pairs/search", response_model=MarketPairSearchOut)
@@ -272,7 +257,7 @@ async def search_market_pairs_for_admin(
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, "Market search providers are unavailable"
         ) from exc
-    return MarketPairSearchOut(coins=coins)
+    return MarketPairSearchOut.model_validate({"coins": coins})
 
 
 @router.get("/candles/export")
@@ -280,17 +265,14 @@ async def export_candles(
     request: Request,
     tenant: Annotated[TenantIdentity, Depends(require_tenant)],
     symbol: str = Query(min_length=1),
-    interval: str = Query(default="1m"),
-    from_ms: int = Query(default=0),
-    to_ms: int = Query(default=2**63 - 1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
     fmt: str = Query(default="csv", alias="format"),
 ) -> Response:
-    try:
-        candles = await _service(request).get_candles(
-            tenant.id, symbol, interval, from_ms, to_ms
-        )
-    except ValidationError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    candles = await _service(request).get_candles(
+        tenant.id, symbol, interval, from_ms, to_ms
+    )
 
     if fmt == "json":
         payload = [

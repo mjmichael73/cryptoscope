@@ -179,6 +179,19 @@ def test_bollinger_needs_a_full_window():
     assert indicators.bollinger_lower(make_candles([1.0, 2.0]), 3) == []
 
 
+def test_bollinger_bands_are_middle_plus_minus_two_volatility():
+    candles = make_candles([1.0, 2.0, 4.0, 8.0, 16.0, 32.0])
+    middle = indicators.bollinger_middle(candles, 3)
+    volatility = indicators.rolling_volatility(candles, 3)
+    upper = indicators.bollinger_upper(candles, 3)
+    lower = indicators.bollinger_lower(candles, 3)
+
+    assert [p.time_ms for p in upper] == [p.time_ms for p in volatility]
+    for m, v, u, lo in zip(middle, volatility, upper, lower):
+        assert u.value == pytest.approx(m.value + 2 * v.value)
+        assert lo.value == pytest.approx(m.value - 2 * v.value)
+
+
 # --- RSI ---------------------------------------------------------------------
 
 

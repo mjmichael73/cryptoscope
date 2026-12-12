@@ -5,13 +5,13 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from app.api.routes import router
 from app.domain.errors import ValidationError
 from app.domain.models import Candle
 from app.domain.service import QueryService
+from app.main import create_app
+from app.settings import Settings
 from tests.conftest import TENANT_ID, FakeReadRepository
 
 HOUR_MS = 3_600_000
@@ -37,8 +37,7 @@ def _candles(
 
 
 def _app(repo: FakeReadRepository) -> Any:
-    app = FastAPI()
-    app.include_router(router)
+    app = create_app(Settings())
     app.state.query_service = QueryService(repo)
     return app
 

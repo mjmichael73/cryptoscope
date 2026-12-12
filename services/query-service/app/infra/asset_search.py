@@ -21,18 +21,30 @@ _market_cache: tuple[float, list[dict[str, str]]] | None = None
 _market_cache_lock = asyncio.Lock()
 
 
+def _client(timeout: float) -> httpx.AsyncClient:
+    """The one HTTP client constructor; tests replace it with a mock transport."""
+    return httpx.AsyncClient(timeout=timeout)
+
+
+async def _coingecko_coins(
+    client: httpx.AsyncClient, query: str, api_key: str
+) -> list[dict[str, Any]]:
+    """The first 20 CoinGecko coins matching a query, with their metadata."""
+    headers = {"x-cg-demo-api-key": api_key} if api_key else {}
+    response = await client.get(
+        _COINGECKO_SEARCH_URL,
+        params={"query": query.strip()},
+        headers=headers,
+    )
+    response.raise_for_status()
+    return response.json().get("coins", [])[:20]
+
+
 async def search_market_pairs(query: str, api_key: str = "") -> list[dict[str, Any]]:
     """Find exchange-listed pairs whose base asset matches a CoinGecko result."""
 
-    headers = {"x-cg-demo-api-key": api_key} if api_key else {}
-    async with httpx.AsyncClient(timeout=12.0) as client:
-        coin_response = await client.get(
-            _COINGECKO_SEARCH_URL,
-            params={"query": query.strip()},
-            headers=headers,
-        )
-        coin_response.raise_for_status()
-        coins = coin_response.json().get("coins", [])[:20]
+    async with _client(12.0) as client:
+        coins = await _coingecko_coins(client, query, api_key)
         markets = await _market_catalog(client)
 
     result: list[dict[str, Any]] = []
@@ -119,19 +131,12 @@ async def search_assets(
 ) -> list[dict[str, Any]]:
     """Search CoinGecko names/tickers and attach supported pairs from ClickHouse."""
 
-    headers = {"x-cg-demo-api-key": api_key} if api_key else {}
-    async with httpx.AsyncClient(timeout=8.0) as client:
-        response = await client.get(
-            _COINGECKO_SEARCH_URL,
-            params={"query": query.strip()},
-            headers=headers,
-        )
-        response.raise_for_status()
-        payload = response.json()
+    async with _client(8.0) as client:
+        coins_payload = await _coingecko_coins(client, query, api_key)
 
     normalized_symbols = sorted({symbol.strip().upper() for symbol in available_symbols})
     coins: list[dict[str, Any]] = []
-    for item in payload.get("coins", [])[:20]:
+    for item in coins_payload:
         ticker = str(item.get("symbol", "")).strip().upper()
         if not ticker:
             continue

@@ -273,3 +273,17 @@ Append a `## Coverage after B4 (recorded <date>)` table with the per-module numb
 git add services/query-service docs/superpowers/plans/2026-12-11-query-service.md
 git commit -m "refactor(query): dedupe indicator math and test the query service edges"
 ```
+
+## Coverage after B4 (recorded 2026-12-12)
+
+| Module | Before | After |
+| --- | --- | --- |
+| app/api/grpc_server.py | 38% | 100% |
+| app/api/routes.py | 80% | 100% |
+| app/domain/indicators.py | 93% | 93% (refactored, same behavior) |
+| app/infra/asset_search.py | 20% | 95% |
+| app/infra/clickhouse_repo.py | 41% | 95% (unit; SQL still covered by the integration run) |
+| app/main.py | 66% | 100% |
+| **total** | **79%** | **96%** |
+
+Integration suite (`make test-query-integration`): 4 passed, unchanged.

@@ -124,17 +124,25 @@ def exponential_moving_average(
     ]
 
 
-def rolling_volatility(candles: list[Candle], period: int) -> list[IndicatorPoint]:
-    """Standard deviation of close prices over a rolling window."""
-    if len(candles) < period:
-        return []
-    points: list[IndicatorPoint] = []
+def _rolling_stddev(candles: list[Candle], period: int) -> list[float]:
+    """Population standard deviation of the closes over each full window."""
+    deviations: list[float] = []
     for i in range(period - 1, len(candles)):
         window = [c.close for c in candles[i - period + 1 : i + 1]]
         mean = sum(window) / period
         variance = sum((x - mean) ** 2 for x in window) / period
-        points.append(IndicatorPoint(candles[i].open_time_ms, math.sqrt(variance)))
-    return points
+        deviations.append(math.sqrt(variance))
+    return deviations
+
+
+def rolling_volatility(candles: list[Candle], period: int) -> list[IndicatorPoint]:
+    """Standard deviation of close prices over a rolling window."""
+    return [
+        IndicatorPoint(candle.open_time_ms, deviation)
+        for candle, deviation in zip(
+            candles[period - 1 :], _rolling_stddev(candles, period)
+        )
+    ]
 
 
 def macd(candles: list[Candle]) -> list[IndicatorPoint]:
@@ -154,11 +162,10 @@ def macd(candles: list[Candle]) -> list[IndicatorPoint]:
 
 def macd_signal(candles: list[Candle]) -> list[IndicatorPoint]:
     """Signal line: EMA(9) of the MACD line."""
-    line = [p.value for p in macd(candles)]
-    signal_values = _ema(line, MACD_SIGNAL)
+    line_points = macd(candles)
+    signal_values = _ema([p.value for p in line_points], MACD_SIGNAL)
     if not signal_values:
         return []
-    line_points = macd(candles)
     start = MACD_SIGNAL - 1
     return [
         IndicatorPoint(line_points[start + i].time_ms, v)
@@ -184,20 +191,9 @@ def bollinger_middle(candles: list[Candle], period: int) -> list[IndicatorPoint]
     return simple_moving_average(candles, period)
 
 
-def _bollinger_deviation(candles: list[Candle], period: int) -> list[float]:
-    """Population stddev of the closes over each rolling window."""
-    deviations: list[float] = []
-    for i in range(period - 1, len(candles)):
-        window = [c.close for c in candles[i - period + 1 : i + 1]]
-        mean = sum(window) / period
-        variance = sum((x - mean) ** 2 for x in window) / period
-        deviations.append(math.sqrt(variance))
-    return deviations
-
-
 def bollinger_upper(candles: list[Candle], period: int) -> list[IndicatorPoint]:
     middle = simple_moving_average(candles, period)
-    deviations = _bollinger_deviation(candles, period)
+    deviations = _rolling_stddev(candles, period)
     return [
         IndicatorPoint(mp.time_ms, mp.value + 2 * sd)
         for mp, sd in zip(middle, deviations)
@@ -206,7 +202,7 @@ def bollinger_upper(candles: list[Candle], period: int) -> list[IndicatorPoint]:
 
 def bollinger_lower(candles: list[Candle], period: int) -> list[IndicatorPoint]:
     middle = simple_moving_average(candles, period)
-    deviations = _bollinger_deviation(candles, period)
+    deviations = _rolling_stddev(candles, period)
     return [
         IndicatorPoint(mp.time_ms, mp.value - 2 * sd)
         for mp, sd in zip(middle, deviations)

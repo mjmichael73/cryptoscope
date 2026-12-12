@@ -4,18 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from app.api.routes import router
 from app.domain.service import MAX_BATCH_INDICATORS, QueryService
+from app.main import create_app
+from app.settings import Settings
 from tests.conftest import TENANT_ID, FakeReadRepository, make_candles
 
 
 def _app(repo: FakeReadRepository) -> Any:
-    """Route-level app, so the tests do not need the gRPC server to import."""
-    app = FastAPI()
-    app.include_router(router)
+    app = create_app(Settings())
     app.state.query_service = QueryService(repo)
     return app
 

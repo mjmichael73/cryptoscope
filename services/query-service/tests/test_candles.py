@@ -12,7 +12,6 @@ from httpx import ASGITransport, AsyncClient
 from app.domain.models import Candle
 from app.domain.service import QueryService
 from app.main import create_app
-from app.settings import Settings
 from tests.conftest import TENANT_ID, FakeReadRepository
 
 
