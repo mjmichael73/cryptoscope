@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from app import migrate
 from app.migrate import run_migrations
 
 
@@ -83,3 +84,54 @@ def test_unlock_failure_does_not_mask_a_successful_upgrade() -> None:
     run_migrations(connect=lambda: connection, upgrade=lambda: None)
 
     assert connection.closed is True
+
+
+class FakeEngine:
+    def __init__(self) -> None:
+        self.connection = FakeConnection()
+        self.disposed = False
+
+    def connect(self) -> FakeConnection:
+        return self.connection
+
+    def dispose(self) -> None:
+        self.disposed = True
+
+
+def test_sync_dsn_swaps_the_driver(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "app.settings.Settings",
+        lambda: type("S", (), {"sqlalchemy_dsn": "postgresql+asyncpg://u:p@h/db"})(),
+    )
+
+    assert migrate._sync_dsn() == "postgresql+psycopg://u:p@h/db"
+
+
+def test_alembic_upgrade_targets_head(monkeypatch) -> None:
+    import alembic.command
+
+    calls: list[tuple] = []
+    monkeypatch.setattr(
+        alembic.command,
+        "upgrade",
+        lambda config, revision: calls.append((config.config_file_name, revision)),
+    )
+
+    migrate._alembic_upgrade()
+
+    assert calls == [("alembic.ini", "head")]
+
+
+def test_main_runs_migrations_and_disposes_the_engine(monkeypatch) -> None:
+    engine = FakeEngine()
+    upgraded: list[bool] = []
+    monkeypatch.setattr(migrate, "create_engine", lambda dsn, poolclass=None: engine)
+    monkeypatch.setattr(migrate, "_sync_dsn", lambda: "postgresql+psycopg://x")
+    monkeypatch.setattr(migrate, "_alembic_upgrade", lambda: upgraded.append(True))
+
+    migrate.main()
+
+    assert upgraded == [True]
+    assert engine.disposed
+    assert engine.connection.closed
+    assert any("pg_advisory_lock" in sql for sql in engine.connection.statements)

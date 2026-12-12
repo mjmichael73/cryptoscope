@@ -1,0 +1,81 @@
+"""Route tests for alert templates and alert-rule writes."""
+
+from __future__ import annotations
+
+from httpx import AsyncClient
+from sqlalchemy import func, select
+
+from app.domain.models import AlertRule, ProcessedCommand
+
+TENANT = "11111111-2222-3333-4444-555555555555"
+HEADERS = {"X-Tenant-Id": TENANT}
+RULE = {"symbol": "BTCUSDT", "comparator": "above", "threshold": 100.0}
+
+
+def _headers(key: str = "rule-key") -> dict[str, str]:
+    return {**HEADERS, "Idempotency-Key": key}
+
+
+async def test_alert_templates_are_listed(client: AsyncClient) -> None:
+    resp = await client.get("/v1/alert-templates")
+
+    assert resp.status_code == 200
+    templates = resp.json()
+    assert templates
+    assert all(template["id"] and template["comparator"] for template in templates)
+
+
+async def test_create_alert_rule_returns_201_and_publishes(client, app, db) -> None:
+    resp = await client.post("/v1/alert-rules", headers=_headers(), json=RULE)
+
+    assert resp.status_code == 201
+    rule_id = resp.json()["id"]
+    async with db[0]() as session:
+        rule = await session.get(AlertRule, rule_id)
+        assert rule is not None
+        assert rule.symbol == "BTCUSDT"
+        assert rule.tenant_id == TENANT
+    assert [event.event_type for event in app.state.publisher.published] == [
+        "alert_rule_created"
+    ]
+
+
+async def test_create_alert_rule_is_idempotent(client, db) -> None:
+    first = await client.post("/v1/alert-rules", headers=_headers(), json=RULE)
+    second = await client.post("/v1/alert-rules", headers=_headers(), json=RULE)
+
+    assert first.status_code == second.status_code == 201
+    assert first.json()["id"] == second.json()["id"]
+    async with db[0]() as session:
+        rules = await session.scalar(select(func.count()).select_from(AlertRule))
+        commands = await session.scalar(
+            select(func.count()).select_from(ProcessedCommand)
+        )
+    assert (rules, commands) == (1, 1)
+
+
+async def test_create_alert_rule_rejects_invalid_params(client: AsyncClient) -> None:
+    resp = await client.post(
+        "/v1/alert-rules",
+        headers=_headers(),
+        json={"symbol": "BTCUSDT", "comparator": "spread_above", "threshold": 1.0},
+    )
+
+    assert resp.status_code == 422
+    assert resp.json() == {"detail": "spread_above requires symbol_b"}
+
+
+async def test_create_alert_rule_requires_idempotency_key(client: AsyncClient) -> None:
+    resp = await client.post("/v1/alert-rules", headers=HEADERS, json=RULE)
+
+    assert resp.status_code == 400
+    assert resp.json() == {"detail": "missing Idempotency-Key header"}
+
+
+async def test_alert_rule_routes_require_tenant(client: AsyncClient) -> None:
+    resp = await client.post(
+        "/v1/alert-rules", headers={"Idempotency-Key": "k"}, json=RULE
+    )
+
+    assert resp.status_code == 401
+    assert resp.json() == {"detail": "missing tenant identity"}

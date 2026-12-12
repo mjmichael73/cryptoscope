@@ -7,10 +7,17 @@ the integration tests that run against a real Postgres.
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+
 import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.domain import events
 from app.domain.models import AlertRule, Watchlist
+from app.main import create_app
+from app.settings import Settings
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -95,3 +102,35 @@ def repo() -> FakeRepository:
 @pytest.fixture
 def publisher() -> FakePublisher:
     return FakePublisher()
+
+
+@pytest.fixture
+def db():
+    """An in-memory SQLite session factory plus a table-creation helper."""
+    engine = create_async_engine("sqlite+aiosqlite://")
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def _make_tables() -> None:
+        async with engine.begin() as conn:
+            await conn.run_sync(Watchlist.metadata.create_all)
+
+    return factory, _make_tables
+
+
+@pytest.fixture
+def app(db) -> FastAPI:
+    """The real app with the SQLite factory and a recording publisher."""
+    factory, _ = db
+    application = create_app(Settings())
+    application.state.session_factory = factory
+    application.state.publisher = FakePublisher()
+    return application
+
+
+@pytest.fixture
+async def client(app: FastAPI, db) -> AsyncIterator[AsyncClient]:
+    _, _make_tables = db
+    await _make_tables()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac

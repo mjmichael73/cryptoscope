@@ -127,3 +127,20 @@ def test_create_alert_rule_request_rejects_flat_fields_with_expression() -> None
             threshold=1.0,
             expression={"type": "and", "children": []},
         )
+
+
+def test_create_alert_rule_request_accepts_an_explicit_interval() -> None:
+    req = CreateAlertRuleRequest(
+        symbol="BTCUSDT", comparator="above", threshold=1.0, interval="5m"
+    )
+    assert req.interval == "5m"
+
+
+def test_create_alert_rule_request_rejects_symbol_b_for_non_spread() -> None:
+    with pytest.raises(ValidationError, match="only valid for spread"):
+        CreateAlertRuleRequest(
+            symbol="BTCUSDT",
+            symbol_b="BTCUSD",
+            comparator="above",
+            threshold=1.0,
+        )

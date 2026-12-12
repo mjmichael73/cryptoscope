@@ -14,9 +14,11 @@ from cryptoscope_shared.kafka import JsonProducer
 from cryptoscope_shared.logging import configure_logging
 from cryptoscope_shared.tracing import setup_tracing
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
 from app.api.routes import router
+from app.domain.errors import ConflictError, NotFoundError, ValidationError
 from app.infra.db import build_engine, build_session_factory
 from app.infra.publisher import KafkaEventPublisher
 from app.settings import Settings
@@ -52,6 +54,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # shared internal token) may reach the write API.
     app.add_middleware(InternalAuthMiddleware, token=settings.internal_auth_token)
     app.include_router(router)
+
+    @app.exception_handler(ValidationError)
+    async def validation_error_handler(request, exc: ValidationError) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+    @app.exception_handler(ConflictError)
+    async def conflict_error_handler(request, exc: ConflictError) -> JSONResponse:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+    @app.exception_handler(NotFoundError)
+    async def not_found_error_handler(request, exc: NotFoundError) -> JSONResponse:
+        return JSONResponse(status_code=404, content={"detail": str(exc)})
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

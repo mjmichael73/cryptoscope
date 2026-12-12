@@ -246,3 +246,24 @@ Append a `## Coverage after B5 (recorded <date>)` table with the per-module numb
 git add services/command-service docs/superpowers/plans/2026-12-11-command-service.md
 git commit -m "refactor(command): extract the LLM client and test the write-side edges"
 ```
+
+## Coverage after B5 (recorded 2026-12-12)
+
+| Module | Before | After |
+| --- | --- | --- |
+| app/api/routes.py | 46% | 91% |
+| app/api/schemas.py | 96% | 100% |
+| app/api/deps.py | 77% | 100% |
+| app/infra/llm.py | (in routes) | 99% |
+| app/infra/db.py | 67% | 100% |
+| app/infra/publisher.py | 60% | 100% |
+| app/infra/repository.py | 72% | 89% |
+| app/main.py | 66% | 98% |
+| app/migrate.py | 68% | 97% |
+| app/settings.py | 79% | 100% |
+| app/domain/models.py | 89% | 90% |
+| **total** | **76%** | **96%** |
+
+153 passed. The remaining route misses are the documented coverage line-attribution artifact around multi-line `return` expressions (the behavior is asserted by the passing response tests).
+
+Deferred to B6: `make lint-python` now reaches alert-service and reports 10 pre-existing ruff errors there (3 BLE001, 1 I001, 1 ISC004, 4 RUF100, 1 UP037). Command-service and query-service are fully green (ruff + mypy).

@@ -15,6 +15,7 @@ of invoking ``alembic`` directly.
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 from typing import Any
 
@@ -40,10 +41,10 @@ def run_migrations(*, connect: Callable[[], Any], upgrade: Callable[[], None]) -
         try:
             upgrade()
         finally:
-            try:
+            # Best effort: closing the connection releases the session lock
+            # anyway, and masking the upgrade's error would hide the real one.
+            with contextlib.suppress(Exception):
                 connection.execute(_UNLOCK_SQL)
-            except Exception:
-                pass
     finally:
         connection.close()
 

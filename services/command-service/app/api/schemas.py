@@ -42,7 +42,7 @@ class CreateAlertRuleRequest(BaseModel):
         return value
 
     @model_validator(mode="after")
-    def flat_or_expression(self) -> "CreateAlertRuleRequest":
+    def flat_or_expression(self) -> CreateAlertRuleRequest:
         flat = (self.symbol, self.comparator, self.threshold)
         if self.expression is not None:
             if any(value is not None for value in flat) or self.symbol_b is not None or self.window_seconds is not None:

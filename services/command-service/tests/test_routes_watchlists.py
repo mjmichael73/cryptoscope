@@ -10,50 +10,15 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-import pytest
-from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from httpx import AsyncClient
+from sqlalchemy import select
 
-from app.api.routes import router
-from app.domain.models import Watchlist
-from tests.conftest import FakePublisher
+from app.domain.models import AlertRule, Watchlist
 
 DEMO_TENANT = "11111111-2222-3333-4444-555555555555"
 OTHER_TENANT = "22222222-2222-2222-2222-222222222222"
 
 HEADERS = {"X-Tenant-Id": DEMO_TENANT, "X-Tenant-Slug": "demo"}
-
-
-@pytest.fixture
-def db():
-    engine = create_async_engine("sqlite+aiosqlite://")
-    factory = async_sessionmaker(engine, expire_on_commit=False)
-
-    async def _make_tables() -> None:
-        async with engine.begin() as conn:
-            await conn.run_sync(Watchlist.metadata.create_all)
-
-    return factory, _make_tables
-
-
-@pytest.fixture
-def app(db) -> FastAPI:
-    factory, _ = db
-    application = FastAPI()
-    application.include_router(router)
-    application.state.session_factory = factory
-    application.state.publisher = FakePublisher()
-    return application
-
-
-@pytest.fixture
-async def client(app: FastAPI, db) -> AsyncClient:
-    _, _make_tables = db
-    await _make_tables()
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        yield ac
 
 
 def _watchlist(watchlist_id: str, tenant: str, name: str, symbols: list[str]) -> Watchlist:
@@ -76,6 +41,32 @@ async def _seed(db: Any, *watchlists: Watchlist) -> None:
 async def test_list_watchlists_requires_tenant(client: AsyncClient) -> None:
     resp = await client.get("/v1/watchlists")
     assert resp.status_code == 401
+
+
+async def test_create_watchlist_returns_201_and_is_idempotent(client, db) -> None:
+    headers = {**HEADERS, "Idempotency-Key": "wl-key"}
+    payload = {"name": "Majors", "symbols": ["btcusdt"]}
+
+    first = await client.post("/v1/watchlists", headers=headers, json=payload)
+    second = await client.post("/v1/watchlists", headers=headers, json=payload)
+
+    assert first.status_code == second.status_code == 201
+    assert first.json()["id"] == second.json()["id"]
+    async with db[0]() as session:
+        rows = (await session.scalars(select(Watchlist))).all()
+    assert len(rows) == 1
+    assert rows[0].symbols == ["BTCUSDT"]
+
+
+async def test_create_watchlist_blank_name_returns_422(client) -> None:
+    resp = await client.post(
+        "/v1/watchlists",
+        headers={**HEADERS, "Idempotency-Key": "k"},
+        json={"name": "  ", "symbols": []},
+    )
+
+    assert resp.status_code == 422
+    assert resp.json() == {"detail": "watchlist name must not be empty"}
 
 
 async def test_list_watchlists_empty(client: AsyncClient, db) -> None:
@@ -116,6 +107,7 @@ async def test_get_other_tenants_watchlist_returns_404(
     )
     resp = await client.get("/v1/watchlists/wl-9", headers=HEADERS)
     assert resp.status_code == 404
+    assert resp.json() == {"detail": "watchlist not found"}
 
 
 async def test_update_watchlist(client: AsyncClient, db) -> None:
@@ -141,6 +133,7 @@ async def test_update_other_tenants_watchlist_returns_404(
         "/v1/watchlists/wl-9", headers=HEADERS, json={"name": "X", "symbols": []}
     )
     assert resp.status_code == 404
+    assert resp.json() == {"detail": "watchlist not found"}
 
 
 async def test_update_watchlist_blank_name_returns_422(
@@ -151,6 +144,7 @@ async def test_update_watchlist_blank_name_returns_422(
         "/v1/watchlists/wl-1", headers=HEADERS, json={"name": "  ", "symbols": []}
     )
     assert resp.status_code == 422
+    assert resp.json() == {"detail": "watchlist name must not be empty"}
 
 
 async def test_delete_watchlist_returns_204(
@@ -161,8 +155,6 @@ async def test_delete_watchlist_returns_204(
     assert resp.status_code == 204
 
     async with db[0]() as session:
-        from sqlalchemy import select
-
         result = await session.execute(select(Watchlist).where(Watchlist.id == "wl-1"))
         assert result.scalar_one_or_none() is None
 
@@ -175,6 +167,7 @@ async def test_delete_other_tenants_watchlist_returns_404(
     )
     resp = await client.delete("/v1/watchlists/wl-9", headers=HEADERS)
     assert resp.status_code == 404
+    assert resp.json() == {"detail": "watchlist not found"}
 
 
 # ---------------------------------------------------------------------------
@@ -183,7 +176,6 @@ async def test_delete_other_tenants_watchlist_returns_404(
 
 
 async def test_delete_alert_rule_returns_204(client: AsyncClient, db) -> None:
-    from app.domain.models import AlertRule
 
     async with db[0]() as session:
         session.add(
@@ -207,7 +199,6 @@ async def test_delete_alert_rule_returns_204(client: AsyncClient, db) -> None:
 async def test_delete_other_tenants_alert_rule_returns_404(
     client: AsyncClient, db
 ) -> None:
-    from app.domain.models import AlertRule
 
     async with db[0]() as session:
         session.add(
@@ -226,3 +217,4 @@ async def test_delete_other_tenants_alert_rule_returns_404(
 
     resp = await client.delete("/v1/alert-rules/rule-9", headers=HEADERS)
     assert resp.status_code == 404
+    assert resp.json() == {"detail": "alert rule not found"}
