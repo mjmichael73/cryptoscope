@@ -172,3 +172,16 @@ Append a `## Coverage after B7 (recorded <date>)` table with the per-package num
 git add services/api-gateway docker-compose.tests.yml docs/superpowers/plans/2026-12-11-api-gateway.md
 git commit -m "refactor(gateway): test the query client, JWKS handling, and config"
 ```
+
+## Coverage after B7 (recorded 2026-12-12)
+
+| Package | Before | After |
+| --- | --- | --- |
+| cmd/gateway | 0% | 6.6% (`environment()` covered; process wiring stays uncovered by design) |
+| internal/auth | 63.8% | 95.3% |
+| internal/client | 10.3% | 96.6% |
+| internal/config | 72.6% | 96.8% |
+| internal/gateway | 80.5% | 90.9% |
+| **total** | **71.5%** | **87.1%** |
+
+Noted, not changed: `Config.RateLimitRefresh` divides 60 by the per-minute rate in integers, so the default 120 yields a 0s refresh; the test characterizes it (`internal/config/config_test.go`).

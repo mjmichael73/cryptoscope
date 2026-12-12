@@ -768,25 +768,29 @@ type fakeQueryService struct {
 	mu      sync.Mutex
 	calls   []queryCall
 	candles map[string][]*cryptov1.Candle
+	err     error
 }
 
 func (f *fakeQueryService) GetCandles(_ context.Context, tenantID, symbol, interval string, from, to int64) ([]*cryptov1.Candle, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, queryCall{tenant: tenantID, symbol: symbol, interval: interval, from: from, to: to})
 	f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
 	return f.candles[tenantID], nil
 }
 
 func (f *fakeQueryService) GetIndicator(context.Context, string, string, string, string, int32) ([]*cryptov1.IndicatorPoint, error) {
-	return nil, nil
+	return nil, f.err
 }
 
 func (f *fakeQueryService) ListSymbols(context.Context, string) ([]string, error) {
-	return nil, nil
+	return nil, f.err
 }
 
 func (f *fakeQueryService) SearchSymbols(context.Context, string, string, int32) ([]*cryptov1.SymbolSummary, error) {
-	return nil, nil
+	return nil, f.err
 }
 
 func (f *fakeQueryService) recordedCalls() []queryCall {

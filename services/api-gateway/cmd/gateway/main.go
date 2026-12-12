@@ -20,20 +20,24 @@ import (
 	"github.com/mojimich2015/cryptoscope/services/api-gateway/internal/gateway"
 )
 
+// environment resolves the deployment label from the first non-empty
+// environment variable. An unset environment is not development: config
+// validation requires an explicit development label before it accepts
+// DEV_MODE=true.
+func environment() string {
+	for _, key := range []string{"CRYPTOSCOPE_ENV", "APP_ENV", "ENVIRONMENT"} {
+		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
 func main() {
 	cfg := config.Load()
 	healthcheck.MaybeRun(os.Args, "http://127.0.0.1"+cfg.HTTPPort+"/healthz")
 	logger := logging.New("api-gateway", cfg.LogLevel)
-	// An unset environment is not development: config validation requires an
-	// explicit development label before it accepts DEV_MODE=true.
-	environment := ""
-	for _, key := range []string{"CRYPTOSCOPE_ENV", "APP_ENV", "ENVIRONMENT"} {
-		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
-			environment = value
-			break
-		}
-	}
-	if err := cfg.Validate(environment); err != nil {
+	if err := cfg.Validate(environment()); err != nil {
 		logger.Error("invalid gateway configuration", "error", err)
 		os.Exit(1)
 	}

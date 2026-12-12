@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -239,5 +240,82 @@ func TestLoadFromEnv(t *testing.T) {
 	}
 	if cfg.RateLimitBurst != 50 {
 		t.Fatalf("expected 50, got %d", cfg.RateLimitBurst)
+	}
+}
+
+func TestRateLimitRefresh(t *testing.T) {
+	cfg := Config{RateLimitPerMinute: 30}
+	if got := cfg.RateLimitRefresh(); got != 2*time.Second {
+		t.Fatalf("expected 2s, got %v", got)
+	}
+	// Whole-second truncation: the default 120 requests/minute yields zero.
+	cfg = Config{RateLimitPerMinute: 120}
+	if got := cfg.RateLimitRefresh(); got != 0 {
+		t.Fatalf("expected 0s, got %v", got)
+	}
+}
+
+func TestParseCORSOrigins(t *testing.T) {
+	if got := parseCORSOrigins(""); got != nil {
+		t.Fatalf("expected nil for an empty string, got %v", got)
+	}
+	got := parseCORSOrigins(" https://a.example , ,https://b.example ")
+	if len(got) != 2 || got[0] != "https://a.example" || got[1] != "https://b.example" {
+		t.Fatalf("unexpected origins: %v", got)
+	}
+}
+
+func assertPanics(t *testing.T, fn func()) {
+	t.Helper()
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected a panic")
+		}
+	}()
+	fn()
+}
+
+func TestLoadOptionalSecretReadsTheFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(file, []byte("from-file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TEST_SECRET_FILE", file)
+
+	if got := loadOptionalSecret("TEST_SECRET", "fallback"); got != "from-file" {
+		t.Fatalf("expected from-file, got %q", got)
+	}
+}
+
+func TestLoadOptionalSecretFallsBackToEnv(t *testing.T) {
+	t.Setenv("TEST_SECRET_FILE", "")
+	t.Setenv("TEST_SECRET", "from-env")
+
+	if got := loadOptionalSecret("TEST_SECRET", "fallback"); got != "from-env" {
+		t.Fatalf("expected from-env, got %q", got)
+	}
+}
+
+func TestLoadOptionalSecretPanicsOnAnUnreadableFile(t *testing.T) {
+	t.Setenv("TEST_SECRET_FILE", "/does/not/exist")
+
+	assertPanics(t, func() { loadOptionalSecret("TEST_SECRET", "") })
+}
+
+func TestLoadOptionalSecretPanicsOnAnEmptyFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "empty")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TEST_SECRET_FILE", file)
+
+	assertPanics(t, func() { loadOptionalSecret("TEST_SECRET", "") })
+}
+
+func TestValidateRejectsInvalidIssuerURL(t *testing.T) {
+	cfg := Config{JWKSURL: "https://keycloak.example/keys", Issuer: "/realm", Audience: "api"}
+
+	if err := cfg.Validate("development"); err == nil {
+		t.Fatal("expected a relative issuer URL to fail validation")
 	}
 }
