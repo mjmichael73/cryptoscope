@@ -108,8 +108,7 @@ several bar intervals before quoting event throughput or SSE lag.
 
 ## Known limitations
 
-- No Prometheus histogram exists for HTTP latency; these numbers do not feed
-  dashboards or alerts automatically.
+- The gateway exports HTTP latency histograms now, but these client-side harness numbers come from a different instrument; do not treat one as the other.
 - The harness does not record server CPU or datastore load. Pair a run with
   `docker stats` or cluster metrics.
 - Failure injection, rate-limit tuning, and soak tests beyond a few minutes are

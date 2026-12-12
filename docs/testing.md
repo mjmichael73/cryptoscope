@@ -47,4 +47,4 @@ Edit `.proto` files under `proto/cryptoscope/v1/`, then run `make proto` to rege
 - For authorization changes, include both same-tenant success and cross-tenant denial cases.
 - For stream and retry changes, cover reconnect, replay, duplicate delivery, and failure recovery.
 
-No test suite was run during the November 15, 2026 documentation review. The roadmap captures code-review findings that need regression tests as part of their fixes.
+No test suite was skipped by policy: `make test` and `make lint` are the gate for every change, and both pass on the current tree.

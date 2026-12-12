@@ -26,15 +26,13 @@ Then run:
 make up                 # apply PostgreSQL migrations, then start the full stack
 make ps
 make logs
-make seed               # seed the demo watchlist and alert rule
+make seed               # seed the demo tenant and tracked symbols
 make down               # stop the stack and remove Compose-managed volumes
 ```
 
 The UI is served at `http://localhost:5173`, the API gateway at `http://localhost:8080`, Keycloak at `http://localhost:8081`, Grafana at `http://localhost:3000`, and Prometheus at `http://localhost:9090`. `make up` enables the `dev` Compose profile so Keycloak is available for local OIDC login. The realm includes `demo@cryptoscope.local`; its default password is `demo-password`. Change local credentials before sharing the environment.
 
-`make up` applies command-service Alembic migrations before starting the stack. The command-service also runs migrations on its own startup when launched directly through Docker Compose.
-
-`make up-all` starts backend containers and then runs the Vite development server on the host; it requires Node.js/npm in addition to Docker. The gateway and the query, command, and alert services share `INTERNAL_AUTH_TOKEN` from `.env`; the gateway presents it on every proxied request so a caller that bypasses the gateway is rejected. `make seed` requires a running gateway and uses the local dev tenant headers. For API calls, the development gateway accepts `X-Tenant-Id` while `DEV_MODE=true`; Compose pairs that with `CRYPTOSCOPE_ENV=development`, since the bypass is rejected under any other environment label.
+`make up-all` starts the backend containers and then runs the Vite development server on the host; it requires Node.js/npm in addition to Docker. The gateway and the query, command, and alert services share `INTERNAL_AUTH_TOKEN` from `.env`; the gateway presents it on every proxied request so a caller that bypasses the gateway is rejected. For API calls, the development gateway accepts `X-Tenant-Id` while `DEV_MODE=true`; Compose pairs that with `CRYPTOSCOPE_ENV=development`, since the bypass is rejected under any other environment label.
 
 ## Useful commands
 
@@ -46,7 +44,7 @@ make migrate           # apply command-service Alembic migrations
 make frontend          # production frontend build
 ```
 
-The Makefile and [development guide](docs/guides/development.md) are the authoritative command references. Test and lint commands run in Docker Compose containers. They were not run as part of this documentation review.
+The Makefile and [development guide](docs/guides/development.md) are the authoritative command references. Test and lint commands run in Docker Compose containers.
 
 ## Documentation
 
@@ -56,12 +54,8 @@ The Makefile and [development guide](docs/guides/development.md) are the authori
 - [Development](docs/guides/development.md), [testing](docs/testing.md), and [contributing](docs/CONTRIBUTING.md)
 - [Operations and service levels](docs/operations.md), [performance testing](docs/performance.md), and [trade semantics](docs/trade-semantics.md)
 - [Runbooks](docs/runbooks/incident-response.md): incident response, [backup and restore](docs/runbooks/backup-restore.md), [outage drills](docs/runbooks/outage-drills.md)
-- [Roadmap and review findings](docs/roadmap.md)
+- [Roadmap](docs/roadmap.md) and [archived roadmap history](docs/archive/roadmap-history.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md) and [changelog](docs/CHANGELOG.md)
-
-## Known review findings
-
-The confirmed P1 and P2 findings from the November 15, 2026 review are resolved and tracked in [the roadmap](docs/roadmap.md): alert-service tenant scope and SSE tenant/series binding are enforced with cross-tenant tests, ingestion dedupe no longer suppresses failed publishes, the CORS preflight allows `Idempotency-Key`, `/v1/candles/export` honors CSV and JSON, the internal services authenticate the gateway with a shared token, and Coinbase USD quotes are published as their own `BTCUSD`-style series instead of being labeled with USDT symbols. Malformed ticks are copied to `market.ticks.dlq` before their source offset is committed. Ingestion reports per-symbol misses and exports fetch-coverage metrics, so partial and empty provider polls are visible instead of looking like healthy batches. Alert-service rolling closes are persisted to PostgreSQL and restored on startup, and administrators can queue backfill jobs from the Admin page that a background worker runs while the UI polls their status. Alert rules can be backtested: the Alert Rules page queues a replay over stored candles, a worker records trigger counts, forward returns, worst adverse move, and quiet periods, and the response states that evaluation is close-based. HP-3 is complete: WebSocket trade streams (the default ingest transport; set `INGEST_WEBSOCKET_ENABLED=false` for REST trade polling), durable Redis trade cursors, `buy_volume` on the candle contract, large-print trade markers served by `GET /v1/large-prints`, and a [trade-semantics](docs/trade-semantics.md) comparison of the two venues, which also corrected an inverted Coinbase taker side. Production-operations tooling exists (load-test harness, Prometheus rules, SLIs/SLOs, runbooks, backup/restore scripts); the latency baseline is recorded and the backup/restore drill has been run locally, while the outage drill remains open. Alert rules can be backtested, can combine conditions over up to five symbols in an AND/OR/NOT tree, and can route notifications to tenant-owned channels with encrypted secrets, quiet hours, and a daily digest; the Market Data page reads every indicator in one batched request.
 
 ## Repository layout
 

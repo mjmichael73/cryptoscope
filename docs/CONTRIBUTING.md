@@ -23,7 +23,7 @@ Keep changes focused and update documentation when behavior or operations change
 
 The environment is designed around Docker Compose. See [development](guides/development.md) and [testing](testing.md) for commands. `make seed` is the demo data command. There is no `make bootstrap` target in the current Makefile.
 
-Current implementation findings are listed in the [roadmap](roadmap.md), including alert tenant-scope issues and data-loss risks. Fixes to those findings should include targeted regression coverage.
+Open work is listed in the [roadmap](roadmap.md); resolved findings are kept in the [archived roadmap history](archive/roadmap-history.md). Fixes to open findings should include targeted regression coverage.
 
 ## Commit conventions
 

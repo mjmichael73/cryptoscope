@@ -21,8 +21,8 @@
 - Check ingest logs for Binance/Coinbase polling errors and verify configured symbols are available from both exchanges.
 - Confirm Kafka is reachable and the tick topic matches across ingest and processor configuration.
 - Check stream-processor logs, ClickHouse connectivity, and configured tenant ID.
-- Ingestion currently marks Redis dedupe keys before Kafka publication; after a publish failure, a tick can be skipped for up to 24 hours. See [roadmap](roadmap.md).
-- Coinbase USD values are currently emitted under USDT symbol names, so source prices may be combined incorrectly.
+- Ingestion claims a Redis dedupe key before Kafka publication and confirms it only after the broker accepts the tick; a failed publish releases the claim, so the next poll retries it.
+- Coinbase trades USD pairs, so a `BTCUSDT` request is fetched as `BTC-USD` and published as the separate `BTCUSD` series; USD and USDT quotes are never blended into one candle.
 
 ## Live candle stream is disconnected
 
@@ -35,7 +35,7 @@
 
 - Confirm command-service saved the rule with an active status and expected interval/comparator.
 - Confirm processor publishes candle events and alert-service consumes the same Kafka topic.
-- Percentage-change comparisons depend on process-local rolling price history; a restart causes a warm-up period.
+- Percentage-change comparisons read rolling price history that is persisted in PostgreSQL and restored on startup; only a failed restore leaves a warm-up period (the service logs it and keeps running).
 - Inspect PostgreSQL connectivity and alert-service logs. Notifications are disabled until a supported channel is configured.
 - Alert routes scope records to the gateway-forwarded tenant and ignore a caller-supplied `tenant_id`; a rule or trigger that belongs to another tenant appears as `404`.
 
