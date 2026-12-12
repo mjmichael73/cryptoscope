@@ -81,3 +81,74 @@ describe('AuthProvider', () => {
     expect(expiresAt).toBeGreaterThanOrEqual(before + 8 * 60 * 60 * 1000);
   });
 });
+
+describe('AuthProvider login and logout', () => {
+  function LoginProbe() {
+    const auth = useAuth();
+    return (
+      <div>
+        <span>{auth.status}</span>
+        <button onClick={() => auth.login('/dashboard')}>Login</button>
+        <button onClick={auth.logout}>Logout</button>
+      </div>
+    );
+  }
+
+  it('starts the PKCE redirect and remembers where to return', async () => {
+    const assign = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { origin: 'http://localhost:3000', assign },
+    });
+    try {
+      render(<AuthProvider><LoginProbe /></AuthProvider>);
+      await screen.findByText('unauthenticated');
+
+      await act(async () => screen.getByRole('button', { name: 'Login' }).click());
+
+      expect(sessionStorage.getItem('cryptoscope.auth.pkce_verifier')).toBe('verifier');
+      expect(sessionStorage.getItem('cryptoscope.auth.return_to')).toBe('/dashboard');
+      expect(sessionStorage.getItem('cryptoscope.auth.oauth_state')).toMatch(/^[0-9a-f]{48}$/);
+      expect(mockedBuildAuthorizeUrl).toHaveBeenCalledWith(
+        expect.objectContaining({ clientId: 'client' }),
+        'challenge',
+        expect.any(String),
+        'http://localhost:3000/callback',
+      );
+      expect(assign).toHaveBeenCalledWith('https://issuer.example/auth');
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
+  });
+
+  it('logs out an expired session that has no refresh token', async () => {
+    saveSession({ ...validSession, expiresAt: Date.now() - 1000, refreshToken: null });
+    render(<AuthProvider><Probe /></AuthProvider>);
+
+    expect(await screen.findByText('unauthenticated')).toBeInTheDocument();
+    expect(mockedRefreshToken).not.toHaveBeenCalled();
+  });
+
+  it('redirects to the identity provider logout when an id token exists', async () => {
+    const assign = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { origin: 'http://localhost:3000', assign },
+    });
+    try {
+      saveSession({ ...validSession, idToken: 'id-token' });
+      render(<AuthProvider><LoginProbe /></AuthProvider>);
+      await screen.findByText('authenticated');
+
+      act(() => screen.getByRole('button', { name: 'Logout' }).click());
+
+      expect(assign).toHaveBeenCalledTimes(1);
+      expect(String(assign.mock.calls[0][0])).toContain('/protocol/openid-connect/logout');
+      expect(String(assign.mock.calls[0][0])).toContain('id_token_hint=id-token');
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
+  });
+});
