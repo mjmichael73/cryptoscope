@@ -6,6 +6,7 @@ retry and legacy-fallback behavior without touching a database or network.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -17,7 +18,10 @@ from app.infra.notify import (
     DigestPayload,
     NotificationChannel,
     NotificationDispatcher,
+    SlackWebhookChannel,
+    TelegramChannel,
     TriggerPayload,
+    WebhookChannel,
 )
 
 UTC_TIME = datetime(2026, 11, 28, 23, 0, tzinfo=UTC)
@@ -381,3 +385,408 @@ async def test_digest_is_not_sent_outside_the_configured_hour(
 
     assert sent == 0
     assert channel.digests == []
+
+
+# --- remaining branches -------------------------------------------------------
+
+
+def worker_with_settings(**overrides: Any) -> NotificationWorker:
+    settings = SimpleNamespace(
+        notification_poll_interval_seconds=1.0,
+        smtp_host="",
+        smtp_port=587,
+        smtp_username="",
+        smtp_password="",
+        smtp_from="",
+    )
+    for key, value in overrides.items():
+        setattr(settings, key, value)
+    return NotificationWorker(
+        session_factory=None,  # type: ignore[arg-type]
+        settings=settings,  # type: ignore[arg-type]
+        logger=SimpleNamespace(
+            info=lambda *a, **k: None,
+            warning=lambda *a, **k: None,
+            exception=lambda *a, **k: None,
+        ),
+        dispatcher=NotificationDispatcher(),
+        box=SimpleNamespace(decrypt=lambda value: value),  # type: ignore[arg-type]
+    )
+
+
+async def test_a_disabled_channel_cancels_the_delivery(
+    worker: NotificationWorker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    finishes: list[dict[str, Any]] = []
+
+    async def finish(*args: Any, **kwargs: Any) -> None:
+        finishes.append(kwargs)
+
+    monkeypatch.setattr(
+        "app.infra.notification_worker.get_channel",
+        _async(channel_model(enabled=False)),
+    )
+    monkeypatch.setattr("app.infra.notification_worker.finish_delivery", finish)
+
+    assert await worker.deliver_one(now=UTC_TIME) is True
+
+    assert finishes[0]["status"] == "cancelled"
+    assert finishes[0]["error"] == "channel is missing or disabled"
+
+
+async def test_a_missing_channel_cancels_the_delivery(
+    worker: NotificationWorker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    finishes: list[dict[str, Any]] = []
+
+    async def finish(*args: Any, **kwargs: Any) -> None:
+        finishes.append(kwargs)
+
+    monkeypatch.setattr(
+        "app.infra.notification_worker.get_channel", _async(None)
+    )
+    monkeypatch.setattr("app.infra.notification_worker.finish_delivery", finish)
+
+    await worker.deliver_one(now=UTC_TIME)
+
+    assert finishes[0]["status"] == "cancelled"
+
+
+async def test_a_channel_build_failure_is_retried(
+    worker: NotificationWorker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    finishes: list[dict[str, Any]] = []
+
+    async def finish(*args: Any, **kwargs: Any) -> None:
+        finishes.append(kwargs)
+
+    monkeypatch.setattr(
+        "app.infra.notification_worker.get_settings",
+        _async(notification_settings(quiet_hours_enabled=False)),
+    )
+    monkeypatch.setattr("app.infra.notification_worker.finish_delivery", finish)
+    monkeypatch.setattr("app.infra.notification_worker.record_attempt", _async(None))
+
+    def explode(model: Any) -> Any:
+        raise ValueError("cannot decrypt")
+
+    monkeypatch.setattr(worker, "build_channel", explode)
+
+    await worker.deliver_one(now=datetime(2026, 11, 28, 12, 0, tzinfo=UTC))
+
+    assert finishes[0]["status"] == "pending"
+    assert finishes[0]["error"] == "cannot decrypt"
+
+
+async def test_a_dispatcher_failure_cancels_the_legacy_delivery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class ExplodingDispatcher:
+        def dispatch(self, payload: TriggerPayload) -> dict[str, bool]:
+            raise RuntimeError("boom")
+
+    worker = NotificationWorker(
+        session_factory=None,  # type: ignore[arg-type]
+        settings=SimpleNamespace(notification_poll_interval_seconds=1.0),  # type: ignore[arg-type]
+        logger=SimpleNamespace(
+            info=lambda *a, **k: None,
+            warning=lambda *a, **k: None,
+            exception=lambda *a, **k: None,
+        ),
+        dispatcher=ExplodingDispatcher(),  # type: ignore[arg-type]
+        box=SimpleNamespace(decrypt=lambda value: value),  # type: ignore[arg-type]
+    )
+    finishes: list[dict[str, Any]] = []
+
+    async def finish(*args: Any, **kwargs: Any) -> None:
+        finishes.append(kwargs)
+
+    monkeypatch.setattr(
+        "app.infra.notification_worker.claim_next_delivery",
+        _async(outbox_row(channel_id=None)),
+    )
+    monkeypatch.setattr("app.infra.notification_worker.finish_delivery", finish)
+    monkeypatch.setattr("app.infra.notification_worker.record_attempt", _async(None))
+
+    await worker.deliver_one(now=UTC_TIME)
+
+    assert finishes[0]["status"] == "cancelled"
+    assert finishes[0]["error"] == "boom"
+
+
+async def test_a_partial_legacy_failure_is_marked_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = NotificationWorker(
+        session_factory=None,  # type: ignore[arg-type]
+        settings=SimpleNamespace(notification_poll_interval_seconds=1.0),  # type: ignore[arg-type]
+        logger=SimpleNamespace(
+            info=lambda *a, **k: None,
+            warning=lambda *a, **k: None,
+            exception=lambda *a, **k: None,
+        ),
+        dispatcher=NotificationDispatcher([RecordingChannel(ok=False)]),
+        box=SimpleNamespace(decrypt=lambda value: value),  # type: ignore[arg-type]
+    )
+    finishes: list[dict[str, Any]] = []
+
+    async def finish(*args: Any, **kwargs: Any) -> None:
+        finishes.append(kwargs)
+
+    monkeypatch.setattr(
+        "app.infra.notification_worker.claim_next_delivery",
+        _async(outbox_row(channel_id=None)),
+    )
+    monkeypatch.setattr("app.infra.notification_worker.finish_delivery", finish)
+    monkeypatch.setattr("app.infra.notification_worker.record_attempt", _async(None))
+
+    await worker.deliver_one(now=UTC_TIME)
+
+    assert finishes[0]["status"] == "failed"
+    assert finishes[0]["error"] == "one or more environment channels failed"
+
+
+def test_build_channel_rejects_email_without_smtp() -> None:
+    worker = worker_with_settings()
+
+    with pytest.raises(ValueError, match="SMTP is not configured"):
+        worker.build_channel(
+            channel_model(kind="email", config={"to": ["a@example.com"]})
+        )
+
+
+def test_build_channel_rejects_email_without_recipients() -> None:
+    worker = worker_with_settings(smtp_host="smtp", smtp_from="alerts@example.com")
+
+    with pytest.raises(ValueError, match="no recipients"):
+        worker.build_channel(channel_model(kind="email", config={}))
+
+
+def test_build_channel_builds_each_kind() -> None:
+    worker = worker_with_settings(smtp_host="smtp", smtp_from="alerts@example.com")
+
+    email = worker.build_channel(
+        channel_model(kind="email", config={"to": ["a@example.com"]})
+    )
+    assert email.to_addrs == ["a@example.com"]
+    assert isinstance(
+        worker.build_channel(channel_model(kind="slack")), SlackWebhookChannel
+    )
+    assert isinstance(
+        worker.build_channel(channel_model(kind="telegram", config={"chat_id": "1"})),
+        TelegramChannel,
+    )
+    assert isinstance(
+        worker.build_channel(channel_model(kind="webhook")), WebhookChannel
+    )
+
+
+def test_build_channel_rejects_unknown_kinds() -> None:
+    with pytest.raises(ValueError, match="unsupported"):
+        worker_with_settings().build_channel(channel_model(kind="pigeon"))
+
+
+async def test_digest_is_skipped_when_disabled(
+    worker: NotificationWorker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    channel = RecordingChannel()
+    monkeypatch.setattr(
+        "app.infra.notification_worker.digest_targets", _async([(TENANT, CHANNEL)])
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.get_settings",
+        _async(notification_settings(digest_enabled=False)),
+    )
+    monkeypatch.setattr(worker, "build_channel", lambda model: channel)
+
+    sent = await worker.send_due_digests(
+        now=datetime(2026, 11, 29, 8, 0, tzinfo=UTC)
+    )
+
+    assert sent == 0
+    assert channel.digests == []
+
+
+async def test_digest_skips_a_missing_channel(
+    worker: NotificationWorker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded: list[dict[str, Any]] = []
+
+    async def record(*args: Any, **kwargs: Any) -> bool:
+        recorded.append(kwargs)
+        return True
+
+    monkeypatch.setattr(
+        "app.infra.notification_worker.digest_targets", _async([(TENANT, CHANNEL)])
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.get_settings",
+        _async(notification_settings(digest_enabled=True)),
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.hold_for_digest", _async([outbox_row()])
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.digest_triggers", _async([])
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.get_channel", _async(None)
+    )
+    monkeypatch.setattr("app.infra.notification_worker.record_digest", record)
+
+    sent = await worker.send_due_digests(
+        now=datetime(2026, 11, 29, 8, 0, tzinfo=UTC)
+    )
+
+    assert sent == 0
+    assert recorded == []
+
+
+async def test_digest_rejection_is_recorded(
+    worker: NotificationWorker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded: dict[str, Any] = {}
+    finished: list[dict[str, Any]] = []
+
+    async def record(*args: Any, **kwargs: Any) -> bool:
+        recorded.update(kwargs)
+        return True
+
+    async def finish(*args: Any, **kwargs: Any) -> None:
+        finished.append(kwargs)
+
+    monkeypatch.setattr(
+        "app.infra.notification_worker.digest_targets", _async([(TENANT, CHANNEL)])
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.get_settings",
+        _async(notification_settings(digest_enabled=True)),
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.hold_for_digest", _async([outbox_row()])
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.digest_triggers", _async([])
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.get_channel", _async(channel_model())
+    )
+    monkeypatch.setattr("app.infra.notification_worker.record_digest", record)
+    monkeypatch.setattr("app.infra.notification_worker.finish_delivery", finish)
+    monkeypatch.setattr("app.infra.notification_worker.record_attempt", _async(None))
+    monkeypatch.setattr(worker, "build_channel", lambda model: RecordingChannel(ok=False))
+
+    sent = await worker.send_due_digests(
+        now=datetime(2026, 11, 29, 8, 0, tzinfo=UTC)
+    )
+
+    assert sent == 0
+    assert recorded["status"] == "failed"
+    assert recorded["error"] == "channel rejected the digest"
+    assert finished[0]["status"] == "failed"
+
+
+async def test_digest_build_failure_is_recorded(
+    worker: NotificationWorker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded: dict[str, Any] = {}
+
+    async def record(*args: Any, **kwargs: Any) -> bool:
+        recorded.update(kwargs)
+        return True
+
+    monkeypatch.setattr(
+        "app.infra.notification_worker.digest_targets", _async([(TENANT, CHANNEL)])
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.get_settings",
+        _async(notification_settings(digest_enabled=True)),
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.hold_for_digest", _async([outbox_row()])
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.digest_triggers", _async([])
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.get_channel", _async(channel_model())
+    )
+    monkeypatch.setattr("app.infra.notification_worker.record_digest", record)
+
+    def explode(model: Any) -> Any:
+        raise ValueError("cannot decrypt")
+
+    monkeypatch.setattr(worker, "build_channel", explode)
+
+    await worker.send_due_digests(now=datetime(2026, 11, 29, 8, 0, tzinfo=UTC))
+
+    assert recorded["status"] == "failed"
+    assert recorded["error"] == "cannot decrypt"
+
+
+async def test_digest_already_recorded_is_skipped(
+    worker: NotificationWorker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    finished: list[dict[str, Any]] = []
+
+    async def finish(*args: Any, **kwargs: Any) -> None:
+        finished.append(kwargs)
+
+    monkeypatch.setattr(
+        "app.infra.notification_worker.digest_targets", _async([(TENANT, CHANNEL)])
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.get_settings",
+        _async(notification_settings(digest_enabled=True)),
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.hold_for_digest", _async([outbox_row()])
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.digest_triggers", _async([])
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.get_channel", _async(channel_model())
+    )
+    monkeypatch.setattr(
+        "app.infra.notification_worker.record_digest", _async(False)
+    )
+    monkeypatch.setattr("app.infra.notification_worker.finish_delivery", finish)
+    monkeypatch.setattr(worker, "build_channel", lambda model: RecordingChannel())
+
+    sent = await worker.send_due_digests(
+        now=datetime(2026, 11, 29, 8, 0, tzinfo=UTC)
+    )
+
+    assert sent == 0
+    assert finished == []
+
+
+async def test_run_loop_survives_an_iteration_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    errors: list[tuple] = []
+    worker = NotificationWorker(
+        session_factory=None,  # type: ignore[arg-type]
+        settings=SimpleNamespace(notification_poll_interval_seconds=0.01),  # type: ignore[arg-type]
+        logger=SimpleNamespace(
+            info=lambda *a, **k: None,
+            warning=lambda *a, **k: None,
+            exception=lambda *a, **k: errors.append(a),
+        ),
+        dispatcher=NotificationDispatcher(),
+        box=SimpleNamespace(decrypt=lambda value: value),  # type: ignore[arg-type]
+    )
+
+    async def failing_deliver(*args: Any, **kwargs: Any) -> bool:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(worker, "deliver_one", failing_deliver)
+
+    task = asyncio.create_task(worker.run())
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert errors

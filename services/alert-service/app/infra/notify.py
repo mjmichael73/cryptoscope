@@ -60,9 +60,12 @@ class NotificationChannel(ABC):
 
 
 def _digest_lines(digest: DigestPayload) -> list[str]:
+    count = len(digest.triggers)
     lines = [
-        f"cryptoscope digest for {digest.digest_date} "
-        f"({len(digest.triggers)} trigger{'s' if len(digest.triggers) != 1 else ''})"
+        (
+            f"cryptoscope digest for {digest.digest_date} "
+            f"({count} trigger{'s' if count != 1 else ''})"
+        )
     ]
     for trigger in digest.triggers:
         lines.append(

@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from app.infra.notify import (
+    DigestPayload,
     EmailChannel,
     NotificationChannel,
     NotificationDispatcher,
@@ -398,3 +399,129 @@ class TestTelegramChannel:
         finally:
             server.shutdown()
             thread.join()
+
+
+# ---------------------------------------------------------------------------
+# Digests
+# ---------------------------------------------------------------------------
+
+def _make_digest(**overrides: Any) -> DigestPayload:
+    defaults = {
+        "tenant_id": "tenant-1",
+        "digest_date": "2026-06-01",
+        "triggers": [_make_trigger(), _make_trigger(symbol="ETHUSDT")],
+    }
+    defaults.update(overrides)
+    return DigestPayload(**defaults)
+
+
+def test_base_channel_digest_is_not_supported() -> None:
+    class Channel(NotificationChannel):
+        def send(self, trigger: TriggerPayload) -> bool:
+            return True
+
+    assert Channel().send_digest(_make_digest()) is False
+
+
+def test_digest_lines_summarize_triggers() -> None:
+    from app.infra.notify import _digest_lines
+
+    lines = _digest_lines(_make_digest())
+
+    assert lines[0] == "cryptoscope digest for 2026-06-01 (2 triggers)"
+    assert lines[1].startswith("- BTCUSDT gt 50000.0")
+    assert lines[2].startswith("- ETHUSDT")
+
+
+class TestEmailDigest:
+    @patch("app.infra.notify.smtplib.SMTP")
+    def test_digest_success(self, mock_smtp_cls: MagicMock) -> None:
+        mock_smtp = MagicMock()
+        mock_smtp_cls.return_value.__enter__ = MagicMock(return_value=mock_smtp)
+        mock_smtp_cls.return_value.__exit__ = MagicMock(return_value=False)
+        ch = EmailChannel(
+            smtp_host="smtp.test.com",
+            smtp_port=587,
+            username="user",
+            password="pass",
+            from_addr="alert@test.com",
+            to_addrs=["ops@test.com"],
+        )
+
+        assert ch.send_digest(_make_digest()) is True
+
+        mock_smtp.sendmail.assert_called_once()
+        assert "digest" in mock_smtp.sendmail.call_args[0][2]
+
+    @patch("app.infra.notify.smtplib.SMTP")
+    def test_digest_failure_returns_false(self, mock_smtp_cls: MagicMock) -> None:
+        mock_smtp_cls.return_value.__enter__ = MagicMock(side_effect=OSError("down"))
+        ch = EmailChannel("smtp.test.com", 587, "", "", "alert@test.com", ["ops@test.com"])
+
+        assert ch.send_digest(_make_digest()) is False
+
+
+def test_slack_digest_posts_text() -> None:
+    server, _ = _start_server()
+    try:
+        host, port = server.server_address
+        ch = SlackWebhookChannel(f"http://{host}:{port}/hook")
+
+        assert ch.send_digest(_make_digest()) is True
+
+        body = json.loads(_RecordingHandler.requests[0]["body"])
+        assert "cryptoscope digest" in body["text"]
+    finally:
+        server.shutdown()
+
+
+def test_webhook_digest_posts_the_trigger_summary() -> None:
+    server, _ = _start_server()
+    try:
+        host, port = server.server_address
+        ch = WebhookChannel(f"http://{host}:{port}/hook")
+
+        assert ch.send_digest(_make_digest()) is True
+
+        body = json.loads(_RecordingHandler.requests[0]["body"])
+        assert body["kind"] == "digest"
+        assert body["trigger_count"] == 2
+        assert body["triggers"][0]["symbol"] == "BTCUSDT"
+    finally:
+        server.shutdown()
+
+
+def test_webhook_digest_failure_returns_false() -> None:
+    ch = WebhookChannel("http://127.0.0.1:1/unreachable")
+
+    assert ch.send_digest(_make_digest()) is False
+
+
+def test_telegram_digest_posts() -> None:
+    server, _ = _start_server()
+    try:
+        host, port = server.server_address
+        ch = TelegramChannel("token", "42", base_url=f"http://{host}:{port}")
+
+        assert ch.send_digest(_make_digest()) is True
+
+        body = json.loads(_RecordingHandler.requests[0]["body"])
+        assert body["chat_id"] == "42"
+        assert "cryptoscope digest" in body["text"]
+    finally:
+        server.shutdown()
+
+
+def test_telegram_send_includes_interval_and_window() -> None:
+    server, _ = _start_server()
+    try:
+        host, port = server.server_address
+        ch = TelegramChannel("token", "42", base_url=f"http://{host}:{port}")
+
+        ch.send(_make_trigger(interval="5m", window_seconds=3600))
+
+        text = json.loads(_RecordingHandler.requests[0]["body"])["text"]
+        assert "Interval: 5m" in text
+        assert "Window: 3600s" in text
+    finally:
+        server.shutdown()

@@ -531,7 +531,7 @@ async def test_process_ignores_unknown_event_type() -> None:
 # row in the same transaction; the notification worker owns delivery. These
 # tests pin that hand-off, including the legacy env-channel fallback.
 
-from app.infra.db import NotificationOutboxModel  # noqa: E402
+from app.infra.db import NotificationOutboxModel
 
 
 def _active_only(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -859,3 +859,59 @@ async def test_flat_rule_is_not_evaluated_for_another_symbols_candle() -> None:
     await engine._process(candle_payload(symbol="ETHUSDT", close=51_000.0))
 
     assert producer.published == []
+
+
+# ---------------------------------------------------------------------------
+# Consumer loop and defensive paths
+# ---------------------------------------------------------------------------
+
+
+async def test_run_skips_a_failed_message_and_keeps_consuming() -> None:
+    logger = FakeLogger()
+    engine = AlertEngine(
+        consumer=FakeConsumer(
+            [
+                ("k", {"event_type": "candle_updated", "data": {"symbol": "BTCUSDT"}}),
+                ("k", {"event_type": "watchlist_created", "tenant_id": "tenant-1"}),
+            ]
+        ),
+        producer=FakeProducer(),
+        alerts_topic="alerts.triggers",
+        session_factory=None,  # type: ignore[arg-type]  # the first message fails on it
+        logger=logger,
+    )
+
+    await engine.run()
+
+    levels = [message["level"] for message in logger.messages]
+    assert "exception" in levels
+    assert any(
+        message["args"][0] == "failed to process message, skipping"
+        for message in logger.messages
+        if message["level"] == "exception"
+    )
+    assert any(message["args"][0] == "domain event received" for message in logger.messages)
+
+
+async def test_mark_rule_deleted_without_an_id_warns() -> None:
+    logger = FakeLogger()
+    engine = make_engine(logger=logger)
+
+    await engine._mark_rule_deleted(
+        DomainEvent(
+            event_type="alert_rule_deleted", aggregate_id="", tenant_id="t", data={}
+        )
+    )
+
+    assert logger.messages[0]["level"] == "warning"
+    assert logger.messages[0]["args"][0] == "alert_rule_deleted without rule id"
+
+
+async def test_evaluate_candle_event_ignores_events_without_a_symbol() -> None:
+    engine = make_engine()
+
+    await engine._evaluate_candle_event(
+        DomainEvent(
+            event_type="candle_updated", aggregate_id="", tenant_id="t", data={}
+        )
+    )

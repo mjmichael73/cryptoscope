@@ -94,9 +94,12 @@ def validate_rule_params(
     except ValueError as exc:
         raise ValueError(f"unknown comparator: {comparator}") from exc
 
-    if comparator in PERCENTILE_COMPARATORS and threshold is not None:
-        if not 0.0 <= threshold <= 100.0:
-            raise ValueError(f"{comparator} threshold must be between 0 and 100")
+    if (
+        comparator in PERCENTILE_COMPARATORS
+        and threshold is not None
+        and not 0.0 <= threshold <= 100.0
+    ):
+        raise ValueError(f"{comparator} threshold must be between 0 and 100")
 
     if window_required(comparator):
         if window_seconds is None:

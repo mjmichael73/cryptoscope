@@ -214,3 +214,24 @@ Append a `## Coverage after B6 (recorded <date>)` table with the per-module numb
 git add services/alert-service docs/superpowers/plans/2026-12-11-alert-service.md
 git commit -m "refactor(alert): test the notification persistence and worker loops"
 ```
+
+## Coverage after B6 (recorded 2026-12-12)
+
+| Module | Before | After |
+| --- | --- | --- |
+| app/main.py | 35% | 99% |
+| app/infra/notification_store.py | 25% | 98% |
+| app/infra/backtest_worker.py | 69% | 100% |
+| app/infra/notification_worker.py | 70% | 97% |
+| app/infra/history_store.py | 75% | 100% |
+| app/infra/backfill.py | 78% | 100% |
+| app/infra/notify.py | 80% | 100% |
+| app/infra/backtest_store.py | 83% | 100% |
+| app/settings.py | 85% | 100% |
+| app/api/routes.py | 91% | 91% (remaining misses are multi-line returns) |
+| app/infra/consumer.py | 91% | 98% |
+| app/infra/secrets.py | 92% | 100% |
+| app/domain/errors.py | 0% | deleted (nothing imported it) |
+| **total** | **82%** | **98%** |
+
+383 passed (the 304 baseline plus 79 new tests). `make lint-python` is green for the first time: command-service, query-service, alert-service and libs/python all pass ruff and mypy. `make test-python` (all services plus libs/python) also passes.

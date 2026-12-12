@@ -472,7 +472,9 @@ async def digest_targets(factory: SessionFactory) -> list[tuple[str, str]]:
             )
             .distinct()
         )
-        return [(row[0], row[1]) for row in result.all()]
+        return [
+            (row[0], row[1]) for row in result.all() if row[1] is not None
+        ]
 
 
 async def hold_for_digest(

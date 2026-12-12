@@ -209,10 +209,10 @@ def _evaluate_rsi(
 # Composite expressions (roadmap HP-6)
 # ---------------------------------------------------------------------------
 
-from dataclasses import dataclass  # noqa: E402
-from typing import Any  # noqa: E402
+from dataclasses import dataclass
+from typing import Any
 
-from cryptoscope_shared.comparators import SPREAD_COMPARATORS  # noqa: E402
+from cryptoscope_shared.comparators import SPREAD_COMPARATORS
 
 
 @dataclass(frozen=True)

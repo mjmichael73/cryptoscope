@@ -101,7 +101,7 @@ def primary_condition(tree: Any) -> dict[str, Any]:
     return _first_condition(_canonicalize(tree))
 
 
-def _validate_node(node: Any, state: "_Budget", *, path: str, depth: int) -> None:
+def _validate_node(node: Any, state: _Budget, *, path: str, depth: int) -> None:
     if not isinstance(node, dict):
         raise ExpressionError(f"{path} must be an object")
     if depth > MAX_DEPTH:
@@ -134,7 +134,7 @@ def _validate_node(node: Any, state: "_Budget", *, path: str, depth: int) -> Non
         _validate_node(child, state, path=f"{path}.children[{index}]", depth=depth + 1)
 
 
-def _validate_condition(node: dict[str, Any], state: "_Budget", *, path: str) -> None:
+def _validate_condition(node: dict[str, Any], state: _Budget, *, path: str) -> None:
     unknown = set(node) - {
         "type",
         "symbol",

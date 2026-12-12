@@ -68,7 +68,7 @@ class Settings(BaseServiceSettings):
     )
 
     @model_validator(mode="after")
-    def _retention_covers_evaluation_window(self) -> "Settings":
+    def _retention_covers_evaluation_window(self) -> Settings:
         if self.price_history_retention_maxlen < self.price_history_maxlen:
             raise ValueError(
                 "PRICE_HISTORY_RETENTION_MAXLEN must be at least PRICE_HISTORY_MAXLEN"

@@ -149,6 +149,7 @@ class NotificationWorker:
         try:
             results = self._dispatcher.dispatch(payload)
         except Exception as exc:  # the dispatcher normally swallows channel errors
+            self._logger.exception("legacy notification dispatch failed")
             results = {}
             error = str(exc)
         else:
@@ -186,6 +187,7 @@ class NotificationWorker:
             ok = channel.send(payload) if channel is not None else False
             error = None if ok else "channel rejected the notification"
         except Exception as exc:  # decryption or provider construction failure
+            self._logger.exception("could not build or send the notification channel")
             ok = False
             error = str(exc)
 
@@ -299,6 +301,11 @@ class NotificationWorker:
                 if not ok:
                     error = "channel rejected the digest"
             except Exception as exc:
+                self._logger.exception(
+                    "notification digest send failed",
+                    tenant_id=tenant_id,
+                    channel_id=channel_id,
+                )
                 ok = False
                 error = str(exc)
 

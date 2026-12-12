@@ -26,6 +26,7 @@ from app.infra.backtest_store import (
     claim_next_run,
     create_run,
     get_run,
+    list_runs,
     mark_failed,
     mark_succeeded,
     retry_run,
@@ -215,3 +216,23 @@ async def test_retry_unknown_run_returns_none(session_factory) -> None:
         await retry_run(session_factory, tenant_id=TENANT_A, run_id=str(uuid.uuid4()))
         is None
     )
+
+
+async def test_list_runs_filters_by_rule_and_limits(session_factory) -> None:
+    first = await _enqueue(session_factory)
+    second = await _enqueue(session_factory, symbol="ETHUSDT")
+
+    all_runs = await list_runs(
+        session_factory, tenant_id=TENANT_A, rule_id=None, limit=10
+    )
+    assert {run.id for run in all_runs} == {first, second}
+
+    limited = await list_runs(
+        session_factory, tenant_id=TENANT_A, rule_id=RULE_ID, limit=1
+    )
+    assert len(limited) == 1
+
+    other_tenant = await list_runs(
+        session_factory, tenant_id=TENANT_B, rule_id=None, limit=10
+    )
+    assert other_tenant == []
