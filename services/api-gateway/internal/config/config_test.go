@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -317,5 +318,81 @@ func TestValidateRejectsInvalidIssuerURL(t *testing.T) {
 
 	if err := cfg.Validate("development"); err == nil {
 		t.Fatal("expected a relative issuer URL to fail validation")
+	}
+}
+
+
+func TestLoadReadsEveryVariable(t *testing.T) {
+	for _, key := range []string{"CRYPTOSCOPE_ENV", "APP_ENV", "ENVIRONMENT"} {
+		t.Setenv(key, "")
+	}
+	passwordFile := filepath.Join(t.TempDir(), "redis-password")
+	if err := os.WriteFile(passwordFile, []byte("file-password\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range map[string]string{
+		"LOG_LEVEL":                     "debug",
+		"API_GATEWAY_HTTP_PORT":          "9999",
+		"PROMETHEUS_METRICS_PORT":        "9998",
+		"QUERY_SERVICE_GRPC_ADDR":        "query:9001",
+		"QUERY_SERVICE_HTTP_ADDR":        "http://query:8001",
+		"COMMAND_SERVICE_HTTP_ADDR":      "http://command:8002",
+		"ALERT_SERVICE_HTTP_ADDR":        "http://alert:8003",
+		"REDIS_ADDR":                    "redis:6380",
+		"REDIS_PASSWORD_FILE":           passwordFile,
+		"REDIS_DB":                      "3",
+		"REDIS_TLS_ENABLED":              "true",
+		"DEV_MODE":                      "true",
+		"KEYCLOAK_JWKS_URL":             "https://kc.example/keys",
+		"KEYCLOAK_ISSUER":               "https://kc.example/realm",
+		"KEYCLOAK_AUDIENCE":             "cryptoscope-api",
+		"RATE_LIMIT_REQUESTS_PER_MINUTE": "77",
+		"RATE_LIMIT_BURST":               "11",
+		"CORS_ALLOWED_ORIGINS":           "https://a.example, https://b.example",
+		"STREAM_TOKEN_SECRET":           "stream-secret",
+		"STREAM_TOKEN_TTL_SECONDS":      "90",
+		"INTERNAL_AUTH_TOKEN":           "internal-secret",
+		"OTEL_EXPORTER_OTLP_ENDPOINT":    "http://otel:4317",
+		"OTEL_SERVICE_NAMESPACE":         "ns",
+	} {
+		t.Setenv(key, value)
+	}
+
+	cfg := Load()
+
+	checks := []struct {
+		name string
+		got  any
+		want any
+	}{
+		{"LogLevel", cfg.LogLevel, "debug"},
+		{"HTTPPort", cfg.HTTPPort, ":9999"},
+		{"MetricsPort", cfg.MetricsPort, ":9998"},
+		{"GRPCAddr", cfg.GRPCAddr, "query:9001"},
+		{"QueryHTTP", cfg.QueryHTTP, "http://query:8001"},
+		{"CommandHTTP", cfg.CommandHTTP, "http://command:8002"},
+		{"AlertHTTP", cfg.AlertHTTP, "http://alert:8003"},
+		{"RedisAddr", cfg.RedisAddr, "redis:6380"},
+		{"RedisPassword", cfg.RedisPassword, "file-password"},
+		{"RedisPasswordFile", cfg.RedisPasswordFile, true},
+		{"RedisDB", cfg.RedisDB, 3},
+		{"RedisTLS", cfg.RedisTLS, true},
+		{"DevMode", cfg.DevMode, true},
+		{"JWKSURL", cfg.JWKSURL, "https://kc.example/keys"},
+		{"Issuer", cfg.Issuer, "https://kc.example/realm"},
+		{"Audience", cfg.Audience, "cryptoscope-api"},
+		{"RateLimitPerMinute", cfg.RateLimitPerMinute, 77},
+		{"RateLimitBurst", cfg.RateLimitBurst, 11},
+		{"CORSAllowedOrigins", cfg.CORSAllowedOrigins, []string{"https://a.example", "https://b.example"}},
+		{"StreamTokenSecret", cfg.StreamTokenSecret, "stream-secret"},
+		{"StreamTokenTTL", cfg.StreamTokenTTL, 90 * time.Second},
+		{"InternalAuthToken", cfg.InternalAuthToken, "internal-secret"},
+		{"OTLPEndpoint", cfg.OTLPEndpoint, "http://otel:4317"},
+		{"OTLPNamespace", cfg.OTLPNamespace, "ns"},
+	}
+	for _, check := range checks {
+		if !reflect.DeepEqual(check.got, check.want) {
+			t.Errorf("%s = %v, want %v", check.name, check.got, check.want)
+		}
 	}
 }
