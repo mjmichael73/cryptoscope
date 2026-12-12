@@ -1,6 +1,6 @@
 # Cryptoscope
 
-Cryptoscope is a multi-tenant cryptocurrency market analytics application. Go services poll Binance and Coinbase public REST APIs, publish normalized price ticks to Kafka, and aggregate them into candles. The API gateway exposes market queries, watchlists, alert rules, trigger history, and server-sent candle updates to a React client.
+Cryptoscope is a multi-tenant cryptocurrency market analytics application. Go services read Binance and Coinbase public market data (WebSocket trade streams by default, with REST polling as the opt-out), publish normalized price ticks to Kafka, and aggregate them into candles. The API gateway exposes market queries, watchlists, alert rules, trigger history, and server-sent candle updates to a React client.
 
 ## System map
 
@@ -9,7 +9,7 @@ Cryptoscope is a multi-tenant cryptocurrency market analytics application. Go se
 | `ingest-service` | Go | Poll Binance and Coinbase, or subscribe to their trade streams when enabled, and publish deduplicated ticks labelled by their actual quote currency |
 | `stream-processor` | Go | Consume ticks, archive raw data in MongoDB, write candles to ClickHouse, publish candle events, and dead-letter unparseable payloads |
 | `query-service` | Python/FastAPI + gRPC | Read candles, indicators, symbol coverage, and exports from ClickHouse |
-| `command-service` | Python/FastAPI | Own watchlists and alert-rule writes in PostgreSQL; publish domain events |
+| `command-service` | Python/FastAPI | Own watchlists, alert rules, and chart analyses in PostgreSQL; publish domain events |
 | `alert-service` | Python/FastAPI | Evaluate candle events against rules, persist triggers, run backfills and backtests, and route notifications to tenant-owned channels |
 | `api-gateway` | Go | HTTP edge, JWT authentication, tenant propagation, rate limiting, backend proxying, and SSE |
 | `frontend` | React, TypeScript, Vite | Dashboard, market views, watchlists, alert management, and trigger history |
@@ -26,7 +26,7 @@ Then run:
 make up                 # apply PostgreSQL migrations, then start the full stack
 make ps
 make logs
-make seed               # seed the demo tenant and tracked symbols
+make seed               # seed the demo watchlist and alert rule
 make down               # stop the stack and remove Compose-managed volumes
 ```
 

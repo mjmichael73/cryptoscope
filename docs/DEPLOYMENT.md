@@ -64,10 +64,10 @@ Kustomize assets are under `deploy/k8s/base` with `staging` and `production` ove
 - Set the same `INTERNAL_AUTH_TOKEN` (mounted as `INTERNAL_AUTH_TOKEN_FILE` in production) on the gateway and on query-service, command-service, and alert-service. The services reject requests that do not carry it, so resolve it before the gateway starts.
 - Set `QUERY_SERVICE_URL` for alert-service (default `http://query-service:8001`). Its backfill worker calls query-service's HTTP API with the shared internal token; allow alert-service → query-service on port 8001. The Kubernetes NetworkPolicy and Compose stack already include this path, and `make migrate` creates the `price_history` and `backfill_jobs` tables via migrations `0006` and `0007`.
 - Configure durable storage, retention, backups, restore procedures, alerting, and restricted network access for internal service ports.
-- Review the remaining items in [the roadmap](roadmap.md) — primarily production operations such as load tests, SLOs, and restore drills — before multi-tenant exposure.
+- Review the remaining items in [the roadmap](roadmap.md) - production deployment to a real cluster, the outage drill, and observability-state backups - before multi-tenant exposure.
 - Provision `KAFKA_TOPIC_TICKS_DLQ` (default `market.ticks.dlq`) alongside the tick and event topics, with enough retention to inspect and replay malformed ticks.
 - Note that Coinbase supplies USD quotes: a requested `BTCUSDT` is ingested as the `BTCUSD` series, so USD and USDT candles are deliberately separate and not converted.
 
-- Compare a rendered overlay against the documented inventory before applying: [production topologies and secret delivery](production-topology.md) records what each path deploys, every secret's delivery mechanism, and the Kubernetes gaps (no secured Kafka wiring, in-namespace data-store NetworkPolicies, no TLS on the Ingress, no `CRYPTOSCOPE_ENV`/`CORS_ALLOWED_ORIGINS`).
+- Compare a rendered overlay against the documented inventory before applying: [production topologies and secret delivery](production-topology.md) records what each path deploys, every secret's delivery mechanism, and the remaining operator-supplied values (Kafka broker endpoints, datastore `ipBlock` CIDRs, TLS certificates, the out-of-band Secret and pull secret, and a default StorageClass).
 
 Full environment variables and limitations are listed in [production deployment](production.md). Authentication and known gaps are covered in [security](SECURITY.md).

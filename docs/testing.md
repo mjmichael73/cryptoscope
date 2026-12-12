@@ -47,4 +47,4 @@ Edit `.proto` files under `proto/cryptoscope/v1/`, then run `make proto` to rege
 - For authorization changes, include both same-tenant success and cross-tenant denial cases.
 - For stream and retry changes, cover reconnect, replay, duplicate delivery, and failure recovery.
 
-No test suite was skipped by policy: `make test` and `make lint` are the gate for every change, and both pass on the current tree.
+`make test` and `make lint` are the required gate for every change and both pass on the current tree.

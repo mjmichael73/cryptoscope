@@ -98,7 +98,7 @@ query against a live Prometheus before relying on it.
 When a proposed objective is missed for a 30-day window:
 
 1. Freeze feature work on the owning service until the cause is understood.
-2. Record the incident in the roadmap's production-operations section.
+2. Record the incident in the roadmap or its archived history.
 3. Add a regression test or alert that would have caught it earlier.
 4. Re-baseline the objective with the load test rather than loosening it
    silently.

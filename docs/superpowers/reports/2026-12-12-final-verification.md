@@ -9,11 +9,11 @@ The whole-repo refactor program (batches B0-B9) ends with `make test` and `make 
 | ingest-service | `make test-ingest` | pass, 80.5% statements (baseline 73.7%) |
 | stream-processor | `make test-processor` | pass, 65.1% (baseline 44.5%) |
 | api-gateway | `make test-gateway` | pass, 87.1% (baseline 71.5%) |
-| command-service | `make test-command` | pass, 96% (baseline 76%) |
-| query-service | `make test-query` | pass, 96% (baseline 79%) |
-| alert-service | `make test-alert` | pass, 98% (baseline 82%) |
+| command-service | `make test-command` | pass, 153 tests, 96% (baseline 76%) |
+| query-service | `make test-query` | pass, 145 tests (4 deselected), 96% (baseline 79%) |
+| alert-service | `make test-alert` | pass, 385 tests, 98% (baseline 82%) |
 | libs/go | `make test-libs-go` | pass per module: config 92.3%, healthcheck 91.7%, idempotency 84.0%, kafka 77.9%, logging 100%, metrics 88.9%, ratelimit 100%, tenant 100%, tracing 91.7% |
-| libs/python | `make test-libs-python` | pass, 95% (baseline 92%) |
+| libs/python | `make test-libs-python` | pass, 81 tests, 95% (baseline 92%) |
 | frontend | `make test-frontend` | pass, 154 tests, 81.2% statements / 67.81% branches (baseline 67.33% / 55.54%) |
 
 `make lint` (Go, Python and frontend) is green, including `ruff` and `mypy` for command-service, query-service, alert-service, and libs/python.

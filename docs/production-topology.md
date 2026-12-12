@@ -202,4 +202,4 @@ Rendering proves the manifests are syntactically valid and shows the names and e
 - [Production deployment notes](production.md) — external dependencies, secret settings, and the operations still to define.
 - [Deployment and local setup](DEPLOYMENT.md) — Compose workflow and the production checklist.
 - [Security](SECURITY.md) — authentication boundaries and enforcement.
-- [Roadmap](roadmap.md) — open operational work, including load tests, SLOs, and restore drills.
+- [Roadmap](roadmap.md) — open operational work: production deployment, the outage drill, observability backups, and SLO re-confirmation.

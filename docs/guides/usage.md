@@ -69,9 +69,9 @@ curl -X POST "$API/v1/alert-rules" \
 
 Supported comparators are `above`, `below`, `crosses_above`, `crosses_below`, `pct_change_above`, `pct_change_below`, `rsi_above`, and `rsi_below`. Trigger evaluation depends on candle events and configured interval/window values.
 
-## Alert history caution
+## Alert history
 
-The UI uses alert-service routes for rule and trigger history, acknowledgment, and clearing. Those routes currently lack consistent tenant enforcement. Do not use caller-provided `tenant_id` as a security boundary or expose these operations to multi-tenant users until the [P1 roadmap finding](../roadmap.md) is fixed.
+The UI uses alert-service routes for rule and trigger history, acknowledgment, and clearing. Those routes derive their scope from the tenant identity the gateway forwards: a caller-supplied `tenant_id` is ignored, and another tenant's record is `404`. Only the gateway can reach them, because they require the shared internal token; keep the internal ports off untrusted networks. See [security](../SECURITY.md).
 
 ## Export and live updates
 

@@ -19,7 +19,7 @@ This is a code-informed inventory, not a certification or complete security audi
 
 1. **Stream tokens travel in query strings.** They are short-lived and series-scoped, but any proxy or access log that records query parameters will capture them. Configure logging to omit query strings and keep the TTL short.
 
-See [roadmap](roadmap.md) for issue details and fixes to track.
+See the [archived roadmap history](archive/roadmap-history.md) for issue details and the fixes that landed.
 
 ## Development-only behavior
 
