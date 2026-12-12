@@ -13,7 +13,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import delete, text, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.domain.notifications import NotificationConfigError
@@ -382,6 +382,44 @@ async def test_claim_next_delivery_claims_the_oldest_due_row(session_factory) ->
     assert first.trigger_id == TRIGGER
     assert first.status == store.STATUS_SENDING
     assert first.next_attempt_at > now
+
+
+async def test_claim_next_delivery_skips_a_row_locked_by_another_worker(
+    session_factory,
+) -> None:
+    now = datetime.now(UTC)
+    await _enqueue(session_factory, now=now - timedelta(minutes=10))
+
+    async with session_factory() as holder:
+        await holder.execute(
+            select(NotificationOutboxModel).with_for_update()
+        )
+        # The only due row is locked, so a concurrent worker must take nothing.
+        assert await store.claim_next_delivery(session_factory, now=now) is None
+        await holder.rollback()
+
+    claimed = await store.claim_next_delivery(session_factory, now=now)
+    assert claimed is not None
+
+
+async def test_a_claimed_delivery_is_reclaimable_after_its_lease(
+    session_factory,
+) -> None:
+    now = datetime.now(UTC)
+    await _enqueue(session_factory, now=now)
+
+    first = await store.claim_next_delivery(session_factory, now=now)
+    early = await store.claim_next_delivery(
+        session_factory, now=now + timedelta(minutes=1)
+    )
+    again = await store.claim_next_delivery(
+        session_factory, now=now + timedelta(minutes=6)
+    )
+
+    assert first is not None
+    assert early is None  # the 5-minute lease still holds it
+    assert again is not None
+    assert again.id == first.id
 
 
 async def test_claim_next_delivery_ignores_future_rows(session_factory) -> None:
