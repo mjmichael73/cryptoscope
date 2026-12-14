@@ -18,6 +18,7 @@ import type {
   IndicatorPoint,
   IndicatorSeries,
   LargePrint,
+  LevelsSnapshot,
   MarketPairCoin,
   NotificationChannel,
   NotificationChannelKind,
@@ -208,6 +209,18 @@ export const client = {
     if (toMs) p.set('to_ms', String(toMs));
     if (bins) p.set('bins', String(bins));
     return api(`/v1/volume-profile?${p}`);
+  },
+
+  getLevels(
+    symbol: string,
+    interval: string,
+    fromMs?: number,
+    toMs?: number,
+  ): Promise<LevelsSnapshot> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (fromMs) p.set('from_ms', String(fromMs));
+    if (toMs) p.set('to_ms', String(toMs));
+    return api(`/v1/levels?${p}`);
   },
 
   createStrategy(input: {

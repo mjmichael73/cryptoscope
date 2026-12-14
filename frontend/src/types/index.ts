@@ -80,6 +80,24 @@ export interface VolumeProfile {
   sell_volume: number;
 }
 
+/** One clustered support or resistance price. */
+export interface PriceLevel {
+  price: number;
+  kind: 'support' | 'resistance';
+  touches: number;
+  last_touch_ms: number;
+}
+
+export interface LevelsSnapshot {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  close: number;
+  pivot_count: number;
+  levels: PriceLevel[];
+}
+
 /** One bar of the order-flow view with its taker split and divergence mark. */
 export interface OrderFlowRow {
   open_time_ms: number;

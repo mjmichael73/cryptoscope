@@ -3,17 +3,19 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MarketData from './MarketData';
 
-const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow } = vi.hoisted(() => ({
+const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getVolumeProfile } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
   getCandles: vi.fn(),
   getIndicators: vi.fn(),
   getLargePrints: vi.fn(),
   getDepth: vi.fn(),
   getOrderFlow: vi.fn(),
+  getLevels: vi.fn(),
+  getVolumeProfile: vi.fn(),
 }));
 
 vi.mock('../api/client', () => ({
-  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow },
+  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getVolumeProfile },
 }));
 
 vi.mock('../hooks/useCandleStream', () => ({
@@ -23,11 +25,12 @@ vi.mock('../hooks/useCandleStream', () => ({
 
 // Charts need layout measurements; record the series each one receives.
 vi.mock('../components/CandleChart', () => ({
-  default: ({ overlays, prints }: { overlays?: unknown[]; prints?: unknown[] }) => (
+  default: ({ overlays, prints, levels }: { overlays?: unknown[]; prints?: unknown[]; levels?: unknown[] }) => (
     <div
       data-testid="candle-chart"
       data-overlays={String(overlays?.length ?? 0)}
       data-prints={String(prints?.length ?? 0)}
+      data-levels={String(levels?.length ?? 0)}
     />
   ),
 }));
@@ -60,6 +63,28 @@ beforeEach(() => {
   getIndicators.mockReset().mockResolvedValue({ series: {} });
   getLargePrints.mockReset().mockResolvedValue({ prints: [] });
   getDepth.mockReset().mockResolvedValue({ symbol: 'BTCUSDT', snapshots: [] });
+  getLevels.mockReset().mockResolvedValue({
+    symbol: 'BTCUSDT',
+    interval: '1m',
+    from_ms: 0,
+    to_ms: 0,
+    close: 0,
+    pivot_count: 0,
+    levels: [],
+  });
+  getVolumeProfile.mockReset().mockResolvedValue({
+    symbol: 'BTCUSDT',
+    interval: '1m',
+    from_ms: 0,
+    to_ms: 0,
+    bins: [],
+    poc: null,
+    value_area_low: null,
+    value_area_high: null,
+    total_volume: 0,
+    buy_volume: 0,
+    sell_volume: 0,
+  });
   getOrderFlow.mockReset().mockResolvedValue({
     symbol: 'BTCUSDT',
     total_delta: 0,
@@ -160,6 +185,26 @@ describe('MarketData page', () => {
 
     await user.click(screen.getByRole('checkbox', { name: 'Large prints' }));
     expect(chart).toHaveAttribute('data-prints', '0');
+  });
+
+  it('draws support and resistance levels on the candle chart', async () => {
+    getLevels.mockResolvedValue({
+      symbol: 'BTCUSDT',
+      interval: '1m',
+      from_ms: 0,
+      to_ms: 0,
+      close: 100,
+      pivot_count: 5,
+      levels: [
+        { price: 90, kind: 'support', touches: 3, last_touch_ms: 1 },
+        { price: 110, kind: 'resistance', touches: 2, last_touch_ms: 2 },
+      ],
+    });
+    render(<MarketData />);
+
+    const chart = await screen.findByTestId('candle-chart');
+    await waitFor(() => expect(chart).toHaveAttribute('data-levels', '2'));
+    expect(getLevels).toHaveBeenCalledWith('BTCUSDT', '1m');
   });
 
   it('hides a series and its empty pane when toggled off', async () => {

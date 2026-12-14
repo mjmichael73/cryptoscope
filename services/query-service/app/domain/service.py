@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from app.domain import correlation, indicators, orderflow, replay, screening, volume_profile
+from app.domain import correlation, indicators, levels, orderflow, replay, screening, volume_profile
 from app.domain.errors import ValidationError
 from app.domain.models import Candle, DepthSnapshot, IndicatorPoint, LargePrint, SymbolSummary
 from app.domain.repository import ReadRepository
@@ -194,6 +194,40 @@ class QueryService:
             min_bars=min_bars,
             matrix=correlation.compute(series, normalized, min_bars),
         )
+
+    async def get_levels(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        lookback: int = levels.DEFAULT_LOOKBACK,
+        tolerance_pct: float = levels.DEFAULT_TOLERANCE_PCT,
+        max_levels: int = levels.DEFAULT_MAX_LEVELS,
+        min_touches: int = levels.DEFAULT_MIN_TOUCHES,
+    ) -> levels.LevelSet:
+        """Swing-pivot support and resistance for one candle window.
+
+        Every parameter is validated before the read. Levels are clustered by
+        price, so a wick and a close at nearly the same price count as two
+        touches of one level rather than two separate lines.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        lookback = levels.checked_lookback(lookback)
+        tolerance_pct = levels.checked_tolerance(tolerance_pct)
+        max_levels = levels.checked_max_levels(max_levels)
+        min_touches = levels.checked_min_touches(min_touches)
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return levels.build(candles, lookback, tolerance_pct, max_levels, min_touches)
 
     async def get_large_prints(
         self,

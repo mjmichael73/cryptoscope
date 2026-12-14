@@ -3,6 +3,7 @@ import {
   CartesianGrid,
   ComposedChart,
   Line,
+  ReferenceLine,
   ResponsiveContainer,
   Scatter,
   Tooltip,
@@ -10,7 +11,13 @@ import {
   YAxis,
 } from "recharts";
 import { alignPrintsToCandles, largestPrintPerCandle } from "../lib/prints";
-import type { BacktestTrigger, Candle, IndicatorPoint, LargePrint } from "../types";
+import type {
+  BacktestTrigger,
+  Candle,
+  IndicatorPoint,
+  LargePrint,
+  PriceLevel,
+} from "../types";
 
 /** A price-scale indicator drawn as a line over the candles. */
 export interface ChartOverlay {
@@ -28,6 +35,8 @@ interface Props {
   overlays?: ChartOverlay[];
   /** Individual large prints; the chart aligns them to candle windows. */
   prints?: LargePrint[];
+  /** Clustered support and resistance prices drawn as horizontal lines. */
+  levels?: PriceLevel[];
 }
 
 function formatTime(ms: number): string {
@@ -40,6 +49,7 @@ export default function CandleChart({
   markers = [],
   overlays = [],
   prints = [],
+  levels = [],
 }: Props) {
   // Recharts draws one point per row and series, so a bar with several prints
   // shows its largest buy and largest sell; the count is stated in the page.
@@ -120,6 +130,25 @@ export default function CandleChart({
             isAnimationActive={false}
           />
         ))}
+        {levels.map((level) => {
+          const color = level.kind === "support" ? "#22c55e" : "#ef4444";
+          return (
+            <ReferenceLine
+              key={`${level.kind}-${level.price}`}
+              y={level.price}
+              stroke={color}
+              strokeDasharray="4 3"
+              strokeOpacity={0.6}
+              ifOverflow="hidden"
+              label={{
+                value: `${level.kind === "support" ? "S" : "R"} ${level.price.toFixed(2)}`,
+                position: "insideTopRight",
+                fill: color,
+                fontSize: 10,
+              }}
+            />
+          );
+        })}
         {markers.length > 0 && (
           <Scatter
             dataKey="trigger_close"

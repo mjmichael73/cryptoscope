@@ -48,4 +48,18 @@ describe('CandleChart', () => {
     expect(container.querySelector('svg')).not.toBeNull();
     expect(container.querySelectorAll('.recharts-scatter').length).toBe(3);
   });
+
+  it('draws support and resistance levels as reference lines', () => {
+    const { container } = render(
+      <CandleChart
+        candles={candles}
+        levels={[
+          { price: 95, kind: 'support', touches: 3, last_touch_ms: 1 },
+          { price: 112, kind: 'resistance', touches: 2, last_touch_ms: 2 },
+        ]}
+      />,
+    );
+
+    expect(container.querySelectorAll('.recharts-reference-line').length).toBe(2);
+  });
 });

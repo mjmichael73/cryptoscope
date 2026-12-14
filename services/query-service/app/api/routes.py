@@ -33,6 +33,8 @@ from app.api.schemas import (
     IndicatorPointOut,
     LargePrintListOut,
     LargePrintOut,
+    LevelOut,
+    LevelsOut,
     MarketPairSearchOut,
     OrderFlowOut,
     OrderFlowRowOut,
@@ -45,7 +47,7 @@ from app.api.schemas import (
     VolumeBinOut,
     VolumeProfileOut,
 )
-from app.domain import correlation, screening, volume_profile
+from app.domain import correlation, levels, screening, volume_profile
 from app.domain.service import QueryService
 from app.infra.asset_search import search_assets, search_market_pairs
 
@@ -214,6 +216,55 @@ async def get_correlation(
                 excess_pct=row.excess_pct,
             )
             for row in result.matrix.relative_strength
+        ],
+    )
+
+
+@router.get("/levels", response_model=LevelsOut)
+async def get_levels(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    lookback: int = Query(default=levels.DEFAULT_LOOKBACK),
+    tolerance_pct: float = Query(default=levels.DEFAULT_TOLERANCE_PCT),
+    max_levels: int = Query(default=levels.DEFAULT_MAX_LEVELS),
+    min_touches: int = Query(default=levels.DEFAULT_MIN_TOUCHES),
+) -> LevelsOut:
+    """Swing-pivot support and resistance prices for one window.
+
+    ``lookback`` is the symmetric fractal window, ``tolerance_pct`` how far
+    apart two pivots may be and still count as one level, and ``min_touches``
+    the evidence a cluster needs before it is reported.
+    """
+    result = await _service(request).get_levels(
+        tenant.id,
+        symbol,
+        interval,
+        from_ms,
+        to_ms,
+        lookback,
+        tolerance_pct,
+        max_levels,
+        min_touches,
+    )
+    return LevelsOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        close=result.close,
+        pivot_count=result.pivot_count,
+        levels=[
+            LevelOut(
+                price=level.price,
+                kind=level.kind,
+                touches=level.touches,
+                last_touch_ms=level.last_touch_ms,
+            )
+            for level in result.levels
         ],
     )
 

@@ -17,6 +17,7 @@ import type {
   IndicatorSeries,
   ChartAnalysis,
   LargePrint,
+  PriceLevel,
 } from "../types";
 
 const INTERVALS = ["1m", "5m", "1h", "1d"];
@@ -117,6 +118,7 @@ export default function MarketData() {
   );
   const [loadingIndicators, setLoadingIndicators] = useState(false);
   const [prints, setPrints] = useState<LargePrint[]>([]);
+  const [priceLevels, setPriceLevels] = useState<PriceLevel[]>([]);
   const [showPrints, setShowPrints] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeDescription, setActiveDescription] = useState<{ title: string; text: string } | null>(null);
@@ -189,6 +191,17 @@ export default function MarketData() {
     }
   }, [symbol]);
 
+  // Support and resistance levels are clustered from the same candle series
+  // the chart draws; a failure keeps the previous lines instead of clearing them.
+  const loadLevels = useCallback(async () => {
+    try {
+      const r = await client.getLevels(symbol, interval_);
+      setPriceLevels(r.levels);
+    } catch {
+      // Keep the previous levels rather than blanking the chart on one failure.
+    }
+  }, [symbol, interval_]);
+
   // The spread view reads the same tenant-scoped candle endpoint for both legs,
   // so the pair is always aligned by candle open time and never interpolated.
   const loadSpread = useCallback(async () => {
@@ -218,12 +231,13 @@ export default function MarketData() {
       void loadCandles();
       void loadIndicators();
       void loadPrints();
+      void loadLevels();
     };
 
     refresh();
     const timer = window.setInterval(refresh, 60_000);
     return () => window.clearInterval(timer);
-  }, [loadCandles, loadIndicators, loadPrints, symbol, interval_]);
+  }, [loadCandles, loadIndicators, loadPrints, loadLevels, symbol, interval_]);
 
   useEffect(() => {
     if (!symbol) return;
@@ -451,6 +465,7 @@ export default function MarketData() {
             candles={candles}
             overlays={overlaySeries}
             prints={showPrints ? prints : []}
+            levels={priceLevels}
           />
         )}
       </div>

@@ -146,6 +146,28 @@ class SymbolsOut(BaseModel):
     symbols: list[str]
 
 
+class LevelOut(BaseModel):
+    """One clustered support or resistance price."""
+
+    price: float
+    # "support" at or below the latest close, "resistance" above it.
+    kind: str
+    touches: int
+    last_touch_ms: int
+
+
+class LevelsOut(BaseModel):
+    """Swing-pivot levels for one candle window."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    close: float
+    pivot_count: int
+    levels: list[LevelOut]
+
+
 class CorrelationPairOut(BaseModel):
     """One pair of the correlation matrix, upper triangle only."""
 
