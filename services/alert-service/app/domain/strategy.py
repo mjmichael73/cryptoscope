@@ -70,7 +70,6 @@ def simulate(
         return StrategyResult(fills=[], trades=[], equity_curve=[])
 
     position_size = min(max(position_size, 0.0), 1.0)
-    times = [open_time_ms for open_time_ms, _ in closes]
     cash = initial_equity
     units = 0.0
     in_position = False
