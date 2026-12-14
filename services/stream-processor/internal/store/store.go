@@ -31,6 +31,14 @@ type LargePrintStore interface {
 	SaveLargePrints(ctx context.Context, tenantID, symbol string, prints []domain.LargePrint) error
 }
 
+// DepthStore persists order-book snapshots for the liquidity read side.
+type DepthStore interface {
+	// SaveDepthSnapshot appends one complete book observation. The write must
+	// be idempotent so a redelivered message converges instead of duplicating
+	// a row.
+	SaveDepthSnapshot(ctx context.Context, tenantID string, snapshot domain.DepthSnapshot) error
+}
+
 // EventPublisher emits domain events for downstream consumers (alert-service).
 type EventPublisher interface {
 	Publish(ctx context.Context, key string, value any) error

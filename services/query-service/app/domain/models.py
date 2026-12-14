@@ -37,6 +37,33 @@ class IndicatorPoint:
 
 
 @dataclass(frozen=True)
+class DepthLevel:
+    """One price level of an order-book snapshot."""
+
+    price: float
+    size: float
+
+
+@dataclass(frozen=True)
+class DepthSnapshot:
+    """One top-of-book observation. Bids and asks are parallel level lists."""
+
+    ts_ms: int
+    source: str
+    bids: list[DepthLevel]
+    asks: list[DepthLevel]
+
+    @property
+    def imbalance(self) -> float:
+        """Resting-size imbalance in [-1, 1]; positive means bids dominate."""
+        bid = sum(level.size for level in self.bids)
+        ask = sum(level.size for level in self.asks)
+        if bid + ask == 0:
+            return 0.0
+        return (bid - ask) / (bid + ask)
+
+
+@dataclass(frozen=True)
 class SymbolSummary:
     """Historical coverage of one symbol in the candle store."""
 

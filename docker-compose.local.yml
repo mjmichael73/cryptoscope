@@ -226,6 +226,7 @@ services:
       LOG_LEVEL: debug
       KAFKA_BROKERS: kafka:9092
       KAFKA_TOPIC_TICKS: market.ticks.raw
+      KAFKA_TOPIC_DEPTH: market.depth.raw
       REDIS_ADDR: redis:6379
       BINANCE_BASE_URL: https://api.binance.com
       COINBASE_BASE_URL: https://api.exchange.coinbase.com
@@ -257,6 +258,7 @@ services:
       LOG_LEVEL: debug
       KAFKA_BROKERS: kafka:9092
       KAFKA_TOPIC_TICKS: market.ticks.raw
+      KAFKA_TOPIC_DEPTH: market.depth.raw
       KAFKA_TOPIC_TICKS_DLQ: market.ticks.dlq
       KAFKA_CONSUMER_GROUP: cryptoscope
       MONGO_URI: mongodb://${MONGO_ROOT_USERNAME:?Set MONGO_ROOT_USERNAME in .env}:${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in .env}@mongo:27017/?authSource=admin

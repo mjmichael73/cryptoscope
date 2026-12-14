@@ -17,6 +17,11 @@ type Config struct {
 
 	KafkaBrokers []string
 	TicksTopic   string
+	// DepthTopic carries top-of-book snapshots when DepthEnabled is set.
+	DepthTopic string
+	// DepthEnabled turns on order-book depth capture alongside the trade
+	// streams. It only applies in WebSocket mode.
+	DepthEnabled bool
 
 	RedisAddr         string
 	RedisPassword     string
@@ -55,6 +60,8 @@ func Load() Config {
 
 		KafkaBrokers: shared.GetenvList("KAFKA_BROKERS", []string{"localhost:9092"}),
 		TicksTopic:   shared.Getenv("KAFKA_TOPIC_TICKS", "market.ticks.raw"),
+		DepthTopic:   shared.Getenv("KAFKA_TOPIC_DEPTH", "market.depth.raw"),
+		DepthEnabled: !strings.EqualFold(strings.TrimSpace(shared.Getenv("INGEST_DEPTH_ENABLED", "true")), "false"),
 
 		RedisAddr:         shared.Getenv("REDIS_ADDR", "localhost:6379"),
 		RedisPassword:     shared.GetenvSecret("REDIS_PASSWORD", ""),

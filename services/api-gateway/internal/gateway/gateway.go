@@ -124,6 +124,9 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	// Large-print markers are served by query-service from the large_prints
 	// table, so the same internal-token proxy applies.
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/large-prints", g.proxyToQuery)
+	// Depth snapshots are read from the order_book_snapshots table, so they
+	// follow the same internal-token proxy as the other market-data reads.
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/depth", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/symbols", g.listSymbols)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/symbols/search", g.searchSymbols)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/assets/search", g.proxyToQuery)

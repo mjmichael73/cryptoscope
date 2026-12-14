@@ -94,6 +94,14 @@ func main() {
 	producer := kafka.NewProducerWithTransport(cfg.KafkaBrokers, cfg.TicksTopic, kafkaTransport)
 	defer producer.Close()
 
+	// Depth snapshots go to their own topic so the tick pipeline's consumer
+	// group is untouched and depth can be disabled or replayed independently.
+	var depthProducer *kafka.Producer
+	if cfg.WebSocketEnabled && cfg.DepthEnabled {
+		depthProducer = kafka.NewProducerWithTransport(cfg.KafkaBrokers, cfg.DepthTopic, kafkaTransport)
+		defer depthProducer.Close()
+	}
+
 	proc := pipeline.New(deduper, producer, logger)
 
 	// Trade cursors are persisted so a restart resumes from the last counted
@@ -129,10 +137,30 @@ func main() {
 			runner := pipeline.NewStreamRunner(streams, symbols, cfg.StreamFlush, proc, logger)
 			runner.SetLargePrintNotional(cfg.LargePrintNotional)
 			runner.SetTickMetrics(recorder)
+			if depthProducer != nil {
+				depthRunner := pipeline.NewDepthRunner(
+					[]source.DepthStream{
+						source.NewBinanceDepthStream(source.StreamConfig{
+							URL:    cfg.BinanceStreamURL,
+							Logger: logger,
+						}),
+					},
+					symbols,
+					depthProducer,
+					logger,
+				)
+				go func() {
+					if err := depthRunner.Run(runCtx); err != nil && err != context.Canceled {
+						logger.Error("depth runner stopped with error", "error", err)
+					}
+				}()
+			}
 			logger.Info("ingest service starting with WebSocket trade streams",
 				"symbols", symbols,
 				"flush", cfg.StreamFlush.String(),
 				"topic", cfg.TicksTopic,
+				"depth_topic", cfg.DepthTopic,
+				"depth_enabled", depthProducer != nil,
 			)
 			return runner.Run(runCtx)
 		})

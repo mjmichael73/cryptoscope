@@ -9,7 +9,7 @@ from typing import Any
 import clickhouse_connect
 from clickhouse_connect.driver.client import Client
 
-from app.domain.models import Candle, LargePrint, SymbolSummary
+from app.domain.models import Candle, DepthLevel, DepthSnapshot, LargePrint, SymbolSummary
 
 
 @dataclass
@@ -150,6 +150,44 @@ class ClickHouseReadRepository:
                 )
             )
         return series
+
+    async def depth(
+        self, tenant_id: str, symbol: str, limit: int
+    ) -> list[DepthSnapshot]:
+        """The newest ``limit`` book snapshots for one symbol, oldest first.
+
+        ReplacingMergeTree can still hold duplicate rows for a key until a
+        merge runs, so duplicates are collapsed by timestamp here instead of
+        paying for FINAL on every read.
+        """
+        query = """
+            SELECT ts_millis, source, bid_prices, bid_sizes, ask_prices, ask_sizes
+            FROM order_book_snapshots
+            WHERE tenant_id = %(tenant_id)s
+              AND symbol = %(symbol)s
+            ORDER BY ts_millis DESC
+            LIMIT %(limit)s
+        """
+        params = {"tenant_id": tenant_id, "symbol": symbol, "limit": limit}
+        rows = await self._pool.query(query, params)
+        snapshots: dict[int, DepthSnapshot] = {}
+        for row in rows:
+            ts_ms = int(row[0])
+            if ts_ms in snapshots:
+                continue
+            snapshots[ts_ms] = DepthSnapshot(
+                ts_ms=ts_ms,
+                source=str(row[1]),
+                bids=[
+                    DepthLevel(price=float(price), size=float(size))
+                    for price, size in zip(row[2], row[3], strict=True)
+                ],
+                asks=[
+                    DepthLevel(price=float(price), size=float(size))
+                    for price, size in zip(row[4], row[5], strict=True)
+                ],
+            )
+        return [snapshots[ts] for ts in sorted(snapshots)]
 
     async def large_prints(
         self,

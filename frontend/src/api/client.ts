@@ -10,6 +10,7 @@ import type {
   Candle,
   ChartAnalysis,
   DeliveryAttempt,
+  DepthBook,
   IndicatorPoint,
   IndicatorSeries,
   LargePrint,
@@ -165,6 +166,12 @@ export const client = {
     const p = new URLSearchParams({ symbol });
     if (minNotional) p.set('min_notional', String(minNotional));
     return api(`/v1/large-prints?${p}`);
+  },
+
+  getDepth(symbol: string, limit?: number): Promise<DepthBook> {
+    const p = new URLSearchParams({ symbol });
+    if (limit) p.set('limit', String(limit));
+    return api(`/v1/depth?${p}`);
   },
 
   createChartAnalysis(input: {

@@ -80,3 +80,19 @@ type CandleUpdatedEvent struct {
 	Data        Candle `json:"data"`
 	Timestamp   int64  `json:"timestamp"`
 }
+
+// DepthLevel is one price level of an order-book snapshot.
+type DepthLevel struct {
+	Price float64 `json:"price"`
+	Size  float64 `json:"size"`
+}
+
+// DepthSnapshot mirrors the order-book record produced by the ingest service.
+// It is a complete top-of-book observation, not a delta.
+type DepthSnapshot struct {
+	Symbol   string       `json:"symbol"`
+	Source   string       `json:"source"`
+	TsMillis int64        `json:"ts_millis"`
+	Bids     []DepthLevel `json:"bids"`
+	Asks     []DepthLevel `json:"asks"`
+}

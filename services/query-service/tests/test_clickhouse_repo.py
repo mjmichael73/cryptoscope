@@ -213,3 +213,21 @@ async def test_pool_close_closes_every_client(monkeypatch):
     pool.close()
 
     assert all(client.closed for client in clients)
+
+
+async def test_depth_maps_rows_oldest_first_and_collapses_duplicates():
+    pool = FakePool(
+        [
+            (2000, "binance", [100.0], [1.0], [101.0], [2.0]),
+            (2000, "binance", [100.0], [1.0], [101.0], [2.0]),
+            (1000, "binance", [99.0, 98.0], [3.0, 4.0], [100.0], [5.0]),
+        ]
+    )
+    repo = ClickHouseReadRepository(pool)
+
+    snapshots = await repo.depth("t1", "BTCUSDT", 10)
+
+    assert [snapshot.ts_ms for snapshot in snapshots] == [1000, 2000]
+    assert [level.price for level in snapshots[0].bids] == [99.0, 98.0]
+    assert snapshots[1].asks[0].size == 2.0
+    assert pool.queries[0][1] == {"tenant_id": "t1", "symbol": "BTCUSDT", "limit": 10}

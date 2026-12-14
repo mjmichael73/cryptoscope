@@ -3,15 +3,16 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MarketData from './MarketData';
 
-const { listSymbols, getCandles, getIndicators, getLargePrints } = vi.hoisted(() => ({
+const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
   getCandles: vi.fn(),
   getIndicators: vi.fn(),
   getLargePrints: vi.fn(),
+  getDepth: vi.fn(),
 }));
 
 vi.mock('../api/client', () => ({
-  client: { listSymbols, getCandles, getIndicators, getLargePrints },
+  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth },
 }));
 
 vi.mock('../hooks/useCandleStream', () => ({
@@ -57,6 +58,7 @@ beforeEach(() => {
   getCandles.mockReset().mockResolvedValue({ candles: [] });
   getIndicators.mockReset().mockResolvedValue({ series: {} });
   getLargePrints.mockReset().mockResolvedValue({ prints: [] });
+  getDepth.mockReset().mockResolvedValue({ symbol: 'BTCUSDT', snapshots: [] });
 });
 
 describe('MarketData page', () => {

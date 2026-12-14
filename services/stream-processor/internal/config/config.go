@@ -26,6 +26,7 @@ type Config struct {
 
 	KafkaBrokers    []string
 	TicksTopic      string
+	DepthTopic      string
 	DeadLetterTopic string
 	ConsumerGroup   string
 	EventsTopic     string
@@ -53,6 +54,7 @@ func Load() Config {
 
 		KafkaBrokers:    shared.GetenvList("KAFKA_BROKERS", []string{"localhost:9092"}),
 		TicksTopic:      shared.Getenv("KAFKA_TOPIC_TICKS", "market.ticks.raw"),
+		DepthTopic:      shared.Getenv("KAFKA_TOPIC_DEPTH", "market.depth.raw"),
 		DeadLetterTopic: shared.Getenv("KAFKA_TOPIC_TICKS_DLQ", "market.ticks.dlq"),
 		ConsumerGroup:   shared.Getenv("KAFKA_CONSUMER_GROUP", "cryptoscope") + "-processor",
 		EventsTopic:     shared.Getenv("KAFKA_TOPIC_EVENTS", "domain.events"),

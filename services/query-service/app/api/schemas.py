@@ -30,6 +30,25 @@ class LargePrintListOut(BaseModel):
     prints: list[LargePrintOut]
 
 
+class DepthLevelOut(BaseModel):
+    price: float
+    size: float
+
+
+class DepthSnapshotOut(BaseModel):
+    ts_ms: int
+    source: str
+    bids: list[DepthLevelOut]
+    asks: list[DepthLevelOut]
+    # Resting-size imbalance in [-1, 1]; positive means bids dominate.
+    imbalance: float
+
+
+class DepthOut(BaseModel):
+    symbol: str
+    snapshots: list[DepthSnapshotOut]
+
+
 class IndicatorPointOut(BaseModel):
     time_ms: int
     value: float

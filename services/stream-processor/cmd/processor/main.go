@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -105,17 +106,39 @@ func main() {
 	consumer := kafka.NewConsumerWithTransport(cfg.KafkaBrokers, cfg.TicksTopic, cfg.ConsumerGroup, kafkaTransport)
 	defer consumer.Close()
 
+	depthConsumer := kafka.NewConsumerWithTransport(cfg.KafkaBrokers, cfg.DepthTopic, cfg.ConsumerGroup+"-depth", kafkaTransport)
+	defer depthConsumer.Close()
+	depthProc := etl.NewDepth(candles, cfg.TenantID, logger)
+
 	logger.Info("stream processor starting",
 		"topic", cfg.TicksTopic,
+		"depth_topic", cfg.DepthTopic,
 		"dead_letter_topic", cfg.DeadLetterTopic,
 		"group", cfg.ConsumerGroup,
 		"intervals", cfg.Intervals,
 	)
 
-	if err := run(ctx, consumer, proc, logger); err != nil && !errors.Is(err, context.Canceled) {
-		logger.Error("processor stopped with error", "error", err)
-		os.Exit(1)
-	}
+	// Ticks and depth are independent pipelines: a depth outage must not stop
+	// candle aggregation, and each consumer commits its own offsets.
+	runCtx, cancel := context.WithCancel(ctx)
+	var runWG sync.WaitGroup
+	runWG.Add(2)
+	go func() {
+		defer runWG.Done()
+		if err := run(runCtx, consumer, proc, logger); err != nil && !errors.Is(err, context.Canceled) {
+			logger.Error("tick consumer stopped with error", "error", err)
+			cancel()
+		}
+	}()
+	go func() {
+		defer runWG.Done()
+		if err := run(runCtx, depthConsumer, depthProc, logger); err != nil && !errors.Is(err, context.Canceled) {
+			logger.Error("depth consumer stopped with error", "error", err)
+			cancel()
+		}
+	}()
+	runWG.Wait()
+	cancel()
 
 	flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

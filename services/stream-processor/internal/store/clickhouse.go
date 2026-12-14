@@ -40,6 +40,9 @@ func NewClickHouseCandles(ctx context.Context, addr, database, user, password st
 	if err := ensureLargePrintsTable(ctx, conn); err != nil {
 		return nil, fmt.Errorf("ensure large_prints table: %w", err)
 	}
+	if err := ensureOrderBookTable(ctx, conn); err != nil {
+		return nil, fmt.Errorf("ensure order_book_snapshots table: %w", err)
+	}
 	return &ClickHouseCandles{conn: conn}, nil
 }
 
@@ -111,6 +114,54 @@ func (c *ClickHouseCandles) SaveLargePrints(ctx context.Context, tenantID, symbo
 		}
 	}
 	return batch.Send()
+}
+
+// ensureOrderBookTable creates the depth snapshot table. One row holds the
+// whole top-N book as parallel price/size arrays, which keeps a snapshot
+// atomic and cheap to read back for a heatmap.
+func ensureOrderBookTable(ctx context.Context, conn driver.Conn) error {
+	return conn.Exec(ctx, `
+		CREATE TABLE IF NOT EXISTS order_book_snapshots (
+			tenant_id  String,
+			symbol     String,
+			source     String,
+			ts_millis  Int64,
+			bid_prices Array(Float64),
+			bid_sizes  Array(Float64),
+			ask_prices Array(Float64),
+			ask_sizes  Array(Float64)
+		) ENGINE = ReplacingMergeTree()
+		ORDER BY (tenant_id, symbol, source, ts_millis)
+	`)
+}
+
+// SaveDepthSnapshot writes one complete book observation.
+func (c *ClickHouseCandles) SaveDepthSnapshot(ctx context.Context, tenantID string, snapshot domain.DepthSnapshot) error {
+	bidPrices := make([]float64, len(snapshot.Bids))
+	bidSizes := make([]float64, len(snapshot.Bids))
+	for i, level := range snapshot.Bids {
+		bidPrices[i] = level.Price
+		bidSizes[i] = level.Size
+	}
+	askPrices := make([]float64, len(snapshot.Asks))
+	askSizes := make([]float64, len(snapshot.Asks))
+	for i, level := range snapshot.Asks {
+		askPrices[i] = level.Price
+		askSizes[i] = level.Size
+	}
+	return c.conn.Exec(ctx, `
+		INSERT INTO order_book_snapshots (
+			tenant_id, symbol, source, ts_millis, bid_prices, bid_sizes, ask_prices, ask_sizes
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		tenantID,
+		snapshot.Symbol,
+		snapshot.Source,
+		snapshot.TsMillis,
+		bidPrices,
+		bidSizes,
+		askPrices,
+		askSizes,
+	)
 }
 
 // SaveCandles writes a batch of candles. The batch API keeps the write

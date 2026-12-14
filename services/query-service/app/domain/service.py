@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from app.domain import indicators, screening
 from app.domain.errors import ValidationError
-from app.domain.models import Candle, IndicatorPoint, LargePrint, SymbolSummary
+from app.domain.models import Candle, DepthSnapshot, IndicatorPoint, LargePrint, SymbolSummary
 from app.domain.repository import ReadRepository
 
 _INTERVALS = {"1m", "5m", "1h", "1d"}
@@ -25,6 +25,11 @@ MAX_BATCH_INDICATORS = 20
 # One large-print request may return this many markers. It bounds a single
 # response while still covering a dense 24-hour window at a coarse threshold.
 MAX_LARGE_PRINTS = 1000
+
+# One depth request may return this many snapshots. At the one-second capture
+# cadence that is about an hour of book history, which is enough for a heatmap
+# panel without shipping an unbounded series.
+MAX_DEPTH_SNAPSHOTS = 3600
 
 
 @dataclass(frozen=True)
@@ -166,6 +171,23 @@ class QueryService:
         return await self._repo.large_prints(
             tenant_id, symbol.strip().upper(), from_ms, to_ms, min_notional, limit
         )
+
+    async def get_depth(
+        self, tenant_id: str, symbol: str, limit: int = 60
+    ) -> list[DepthSnapshot]:
+        """The newest order-book snapshots for one symbol, oldest first.
+
+        Each snapshot is a complete top-N book, so the series reads as a
+        liquidity heatmap when plotted over time. ``limit`` is capped because
+        every snapshot carries every level.
+        """
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if limit < 1 or limit > MAX_DEPTH_SNAPSHOTS:
+            raise ValidationError(
+                f"limit must be between 1 and {MAX_DEPTH_SNAPSHOTS}"
+            )
+        return await self._repo.depth(tenant_id, symbol.strip().upper(), limit)
 
     async def list_symbols(self, tenant_id: str) -> list[str]:
         return await self._repo.symbols(tenant_id)

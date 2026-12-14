@@ -20,6 +20,9 @@ from app.api.deps import require_tenant
 from app.api.schemas import (
     AssetSearchOut,
     CandleOut,
+    DepthLevelOut,
+    DepthOut,
+    DepthSnapshotOut,
     IndicatorBatchOut,
     IndicatorPointOut,
     LargePrintListOut,
@@ -186,6 +189,40 @@ async def get_large_prints(
             )
             for p in prints
         ]
+    )
+
+
+@router.get("/depth", response_model=DepthOut)
+async def get_depth(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    limit: int = Query(default=60, ge=1),
+) -> DepthOut:
+    """Order-book snapshots for one symbol, oldest first.
+
+    Every snapshot is a complete top-N book, so a client can draw a liquidity
+    heatmap (price level over time) or read the imbalance series directly.
+    """
+    snapshots = await _service(request).get_depth(tenant.id, symbol, limit)
+    return DepthOut(
+        symbol=symbol.upper(),
+        snapshots=[
+            DepthSnapshotOut(
+                ts_ms=snapshot.ts_ms,
+                source=snapshot.source,
+                bids=[
+                    DepthLevelOut(price=level.price, size=level.size)
+                    for level in snapshot.bids
+                ],
+                asks=[
+                    DepthLevelOut(price=level.price, size=level.size)
+                    for level in snapshot.asks
+                ],
+                imbalance=snapshot.imbalance,
+            )
+            for snapshot in snapshots
+        ],
     )
 
 

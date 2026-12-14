@@ -34,6 +34,27 @@ export interface LargePrint {
   notional: number;
 }
 
+/** One price level of an order-book snapshot. */
+export interface DepthLevel {
+  price: number;
+  size: number;
+}
+
+/** A complete top-of-book observation; snapshots are points in time. */
+export interface DepthSnapshot {
+  ts_ms: number;
+  source: string;
+  bids: DepthLevel[];
+  asks: DepthLevel[];
+  /** Resting-size imbalance in [-1, 1]; positive means bids dominate. */
+  imbalance: number;
+}
+
+export interface DepthBook {
+  symbol: string;
+  snapshots: DepthSnapshot[];
+}
+
 /** A large print aligned to the candle whose window contains it. */
 export interface PrintMarker {
   time_ms: number;

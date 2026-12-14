@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.domain.models import Candle, LargePrint, SymbolSummary
+from app.domain.models import Candle, DepthSnapshot, LargePrint, SymbolSummary
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -31,16 +31,19 @@ class FakeReadRepository:
         summaries: list[SymbolSummary] | None = None,
         screener_series: dict[str, list[Candle]] | None = None,
         prints: list[LargePrint] | None = None,
+        depth: list[DepthSnapshot] | None = None,
     ) -> None:
         self._candles = candles or []
         self._symbols = symbols or []
         self._summaries = summaries or []
         self._screener_series = screener_series or {}
         self._prints = prints or []
+        self._depth = depth or []
         self.calls: list[tuple] = []
         self.search_calls: list[tuple] = []
         self.screener_calls: list[tuple] = []
         self.print_calls: list[tuple] = []
+        self.depth_calls: list[tuple] = []
 
     async def candles(self, tenant_id, symbol, interval, from_ms, to_ms):
         self.calls.append((tenant_id, symbol, interval, from_ms, to_ms))
@@ -68,6 +71,10 @@ class FakeReadRepository:
 
     async def symbols(self, tenant_id):
         return list(self._symbols)
+
+    async def depth(self, tenant_id, symbol, limit):
+        self.depth_calls.append((tenant_id, symbol, limit))
+        return list(self._depth)[-limit:]
 
     async def search_symbols(self, tenant_id, query, limit):
         self.search_calls.append((tenant_id, query, limit))

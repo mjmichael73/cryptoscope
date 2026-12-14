@@ -8,13 +8,17 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from app.domain.models import Candle, LargePrint, SymbolSummary
+from app.domain.models import Candle, DepthSnapshot, LargePrint, SymbolSummary
 
 
 class ReadRepository(Protocol):
     async def candles(
         self, tenant_id: str, symbol: str, interval: str, from_ms: int, to_ms: int
     ) -> list[Candle]: ...
+
+    async def depth(
+        self, tenant_id: str, symbol: str, limit: int
+    ) -> list[DepthSnapshot]: ...
 
     async def screener_candles(
         self, tenant_id: str, interval: str, from_ms: int, to_ms: int

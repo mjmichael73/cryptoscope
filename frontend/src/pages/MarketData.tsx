@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { client } from "../api/client";
 import CandleChart from "../components/CandleChart";
 import ChartDescription from "../components/ChartDescription";
+import DepthPanel from "../components/DepthPanel";
 import IndicatorChart, {
   type IndicatorChartSeries,
 } from "../components/IndicatorChart";
@@ -451,6 +452,8 @@ export default function MarketData() {
           />
         )}
       </div>
+
+      <DepthPanel symbol={symbol} />
 
       <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
