@@ -23,6 +23,7 @@ const (
 	QueryService_GetIndicator_FullMethodName  = "/cryptoscope.v1.QueryService/GetIndicator"
 	QueryService_ListSymbols_FullMethodName   = "/cryptoscope.v1.QueryService/ListSymbols"
 	QueryService_SearchSymbols_FullMethodName = "/cryptoscope.v1.QueryService/SearchSymbols"
+	QueryService_GetDepth_FullMethodName      = "/cryptoscope.v1.QueryService/GetDepth"
 )
 
 // QueryServiceClient is the client API for QueryService service.
@@ -36,6 +37,7 @@ type QueryServiceClient interface {
 	GetIndicator(ctx context.Context, in *GetIndicatorRequest, opts ...grpc.CallOption) (*GetIndicatorResponse, error)
 	ListSymbols(ctx context.Context, in *ListSymbolsRequest, opts ...grpc.CallOption) (*ListSymbolsResponse, error)
 	SearchSymbols(ctx context.Context, in *SearchSymbolsRequest, opts ...grpc.CallOption) (*SearchSymbolsResponse, error)
+	GetDepth(ctx context.Context, in *GetDepthRequest, opts ...grpc.CallOption) (*GetDepthResponse, error)
 }
 
 type queryServiceClient struct {
@@ -86,6 +88,16 @@ func (c *queryServiceClient) SearchSymbols(ctx context.Context, in *SearchSymbol
 	return out, nil
 }
 
+func (c *queryServiceClient) GetDepth(ctx context.Context, in *GetDepthRequest, opts ...grpc.CallOption) (*GetDepthResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetDepthResponse)
+	err := c.cc.Invoke(ctx, QueryService_GetDepth_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // QueryServiceServer is the server API for QueryService service.
 // All implementations must embed UnimplementedQueryServiceServer
 // for forward compatibility.
@@ -97,6 +109,7 @@ type QueryServiceServer interface {
 	GetIndicator(context.Context, *GetIndicatorRequest) (*GetIndicatorResponse, error)
 	ListSymbols(context.Context, *ListSymbolsRequest) (*ListSymbolsResponse, error)
 	SearchSymbols(context.Context, *SearchSymbolsRequest) (*SearchSymbolsResponse, error)
+	GetDepth(context.Context, *GetDepthRequest) (*GetDepthResponse, error)
 	mustEmbedUnimplementedQueryServiceServer()
 }
 
@@ -118,6 +131,9 @@ func (UnimplementedQueryServiceServer) ListSymbols(context.Context, *ListSymbols
 }
 func (UnimplementedQueryServiceServer) SearchSymbols(context.Context, *SearchSymbolsRequest) (*SearchSymbolsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SearchSymbols not implemented")
+}
+func (UnimplementedQueryServiceServer) GetDepth(context.Context, *GetDepthRequest) (*GetDepthResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetDepth not implemented")
 }
 func (UnimplementedQueryServiceServer) mustEmbedUnimplementedQueryServiceServer() {}
 func (UnimplementedQueryServiceServer) testEmbeddedByValue()                      {}
@@ -212,6 +228,24 @@ func _QueryService_SearchSymbols_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
+func _QueryService_GetDepth_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetDepthRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServiceServer).GetDepth(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: QueryService_GetDepth_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServiceServer).GetDepth(ctx, req.(*GetDepthRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // QueryService_ServiceDesc is the grpc.ServiceDesc for QueryService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -234,6 +268,10 @@ var QueryService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SearchSymbols",
 			Handler:    _QueryService_SearchSymbols_Handler,
+		},
+		{
+			MethodName: "GetDepth",
+			Handler:    _QueryService_GetDepth_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

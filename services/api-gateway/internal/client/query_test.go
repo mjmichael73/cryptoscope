@@ -55,6 +55,7 @@ type fakeQueryClient struct {
 	indicatorReq *cryptov1.GetIndicatorRequest
 	symbolsReq   *cryptov1.ListSymbolsRequest
 	searchReq    *cryptov1.SearchSymbolsRequest
+	depthReq     *cryptov1.GetDepthRequest
 	err          error
 }
 
@@ -88,6 +89,22 @@ func (f *fakeQueryClient) SearchSymbols(ctx context.Context, in *cryptov1.Search
 		return nil, f.err
 	}
 	return &cryptov1.SearchSymbolsResponse{Symbols: []*cryptov1.SymbolSummary{{Symbol: "BTCUSDT"}}}, nil
+}
+
+func (f *fakeQueryClient) GetDepth(ctx context.Context, in *cryptov1.GetDepthRequest, opts ...grpc.CallOption) (*cryptov1.GetDepthResponse, error) {
+	f.depthReq = in
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &cryptov1.GetDepthResponse{
+		Symbol: in.Symbol,
+		Snapshots: []*cryptov1.DepthSnapshot{{
+			TsMs:   7,
+			Source: "binance",
+			Bids:   []*cryptov1.DepthLevel{{Price: 1, Size: 2}},
+			Asks:   []*cryptov1.DepthLevel{{Price: 3, Size: 4}},
+		}},
+	}, nil
 }
 
 func TestGetCandlesMapsTheRequest(t *testing.T) {

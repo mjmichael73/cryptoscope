@@ -14,7 +14,16 @@ import (
 	cryptov1 "github.com/mojimich2015/cryptoscope/proto/cryptoscope/v1"
 )
 
-const streamPollInterval = 5 * time.Second
+const (
+	streamPollInterval = 5 * time.Second
+	// depthPollInterval matches the one-second depth capture cadence, so a
+	// depth subscriber sees each new book shortly after it is stored instead of
+	// waiting for the slower candle poll.
+	depthPollInterval = time.Second
+
+	streamChannelCandles = "candles"
+	streamChannelDepth   = "depth"
+)
 
 // streamSeries is one tenant-bound market series. It is the unit the hub polls
 // and fans out, and the smallest scope a client can be authorized for.
@@ -22,6 +31,17 @@ type streamSeries struct {
 	TenantID string
 	Symbol   string
 	Interval string
+	// Channel is "depth" for order-book subscriptions and empty for candles.
+	Channel string
+}
+
+// channel normalizes the zero value to the candle channel so series built
+// before depth existed keep their identity.
+func (s streamSeries) channel() string {
+	if s.Channel == "" {
+		return streamChannelCandles
+	}
+	return s.Channel
 }
 
 // streamClient represents one SSE connection, which may carry several series
@@ -56,8 +76,11 @@ type StreamHub struct {
 	// Persisted candles only appear once their interval closes, so polls read
 	// an overlapping window and this keeps delivered bars from repeating.
 	lastCandle map[streamSeries]int64
-	logger     *slog.Logger
-	stop       chan struct{}
+	// lastDepth is the newest depth snapshot ts_ms already delivered per
+	// series, for the same dedupe on the depth channel.
+	lastDepth map[streamSeries]int64
+	logger    *slog.Logger
+	stop      chan struct{}
 }
 
 // NewStreamHub creates a hub that periodically fetches new candles and
@@ -68,6 +91,7 @@ func NewStreamHub(g *Gateway, logger *slog.Logger) *StreamHub {
 		clients:    make(map[*streamClient]struct{}),
 		cursors:    make(map[streamSeries]time.Time),
 		lastCandle: make(map[streamSeries]int64),
+		lastDepth:  make(map[streamSeries]int64),
 		logger:     logger,
 		stop:       make(chan struct{}),
 	}
@@ -86,6 +110,14 @@ func (h *StreamHub) addClient(c *streamClient) {
 	h.clients[c] = struct{}{}
 	now := time.Now()
 	for _, series := range c.series {
+		if series.channel() == streamChannelDepth {
+			if _, ok := h.lastDepth[series]; !ok {
+				// Depth history was already loaded over REST; only newer
+				// snapshots are pushed.
+				h.lastDepth[series] = 0
+			}
+			continue
+		}
 		if _, ok := h.cursors[series]; !ok {
 			// New subscriptions start from now; the client already loaded
 			// history for the series it asked for.
@@ -117,6 +149,7 @@ func (h *StreamHub) removeClient(c *streamClient) {
 		if !h.seriesHasClientsLocked(series) {
 			delete(h.cursors, series)
 			delete(h.lastCandle, series)
+			delete(h.lastDepth, series)
 		}
 	}
 	h.logger.Debug("SSE client disconnected", "total", len(h.clients))
@@ -154,29 +187,38 @@ func (h *StreamHub) broadcast(series streamSeries, eventType string, data any) {
 	}
 }
 
-// poll fetches new candles for every active series on a fixed interval.
+// poll fetches new data for every active series. Candles and depth run on
+// separate tickers: depth is captured every second, while closed candles only
+// change every few seconds at the shortest interval.
 func (h *StreamHub) poll() {
-	ticker := time.NewTicker(streamPollInterval)
-	defer ticker.Stop()
+	candles := time.NewTicker(streamPollInterval)
+	depth := time.NewTicker(depthPollInterval)
+	defer candles.Stop()
+	defer depth.Stop()
 
 	for {
 		select {
 		case <-h.stop:
 			return
-		case <-ticker.C:
-			h.fetchAll()
+		case <-candles.C:
+			h.fetchAll(streamChannelCandles)
+		case <-depth.C:
+			h.fetchAll(streamChannelDepth)
 		}
 	}
 }
 
-// fetchAll polls each active series once, regardless of how many clients share
-// it.
-func (h *StreamHub) fetchAll() {
+// fetchAll polls each active series of channel once, regardless of how many
+// clients share it.
+func (h *StreamHub) fetchAll(channel string) {
 	h.mu.RLock()
 	series := make([]streamSeries, 0, len(h.clients))
 	seen := make(map[streamSeries]struct{}, len(h.clients))
 	for c := range h.clients {
 		for _, subscribed := range c.series {
+			if subscribed.channel() != channel {
+				continue
+			}
 			if _, ok := seen[subscribed]; ok {
 				continue
 			}
@@ -187,11 +229,19 @@ func (h *StreamHub) fetchAll() {
 	h.mu.RUnlock()
 
 	for _, s := range series {
-		h.fetchSeries(s)
+		switch channel {
+		case streamChannelDepth:
+			h.fetchDepthSeries(s)
+		default:
+			h.fetchSeries(s)
+		}
 	}
 }
 
 func (h *StreamHub) fetchSeries(series streamSeries) {
+	if series.channel() != streamChannelCandles {
+		return
+	}
 	if h.gateway == nil || h.gateway.query == nil {
 		return
 	}
@@ -251,6 +301,71 @@ func (h *StreamHub) fetchSeries(series streamSeries) {
 			"interval":     series.Interval,
 		})
 	}
+}
+
+// depthPollLimit is how many snapshots one depth poll reads. At the
+// one-second capture cadence it covers a minute of missed updates after a
+// reconnect; the ts_ms dedupe drops everything already delivered.
+const depthPollLimit = 60
+
+// fetchDepthSeries polls the newest order-book snapshots for one depth series
+// and broadcasts the ones not yet delivered.
+func (h *StreamHub) fetchDepthSeries(series streamSeries) {
+	if h.gateway == nil || h.gateway.query == nil {
+		return
+	}
+
+	h.mu.Lock()
+	_, active := h.lastDepth[series]
+	h.mu.Unlock()
+	if !active {
+		// The last client for this series disconnected while we were polling.
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), streamPollInterval)
+	defer cancel()
+	snapshots, err := h.gateway.query.GetDepth(ctx, series.TenantID, series.Symbol, depthPollLimit)
+	if err != nil {
+		h.logger.Warn("SSE depth fetch failed",
+			"tenant", series.TenantID,
+			"symbol", series.Symbol,
+			"error", err,
+		)
+		return
+	}
+
+	fresh := make([]*cryptov1.DepthSnapshot, 0, len(snapshots))
+	h.mu.Lock()
+	for _, snapshot := range snapshots {
+		if snapshot.TsMs <= h.lastDepth[series] {
+			continue
+		}
+		h.lastDepth[series] = snapshot.TsMs
+		fresh = append(fresh, snapshot)
+	}
+	h.mu.Unlock()
+
+	for _, snapshot := range fresh {
+		h.broadcast(series, "depth", map[string]any{
+			"symbol":    series.Symbol,
+			"source":    snapshot.Source,
+			"ts_ms":     snapshot.TsMs,
+			"imbalance": snapshot.Imbalance,
+			"bids":      depthLevelPayload(snapshot.Bids),
+			"asks":      depthLevelPayload(snapshot.Asks),
+		})
+	}
+}
+
+// depthLevelPayload converts proto levels into the JSON shape the frontend
+// consumes, matching the REST depth response.
+func depthLevelPayload(levels []*cryptov1.DepthLevel) []map[string]float64 {
+	payload := make([]map[string]float64, 0, len(levels))
+	for _, level := range levels {
+		payload = append(payload, map[string]float64{"price": level.Price, "size": level.Size})
+	}
+	return payload
 }
 
 // streamClaimsKey carries the verified token claims from the auth middleware to
@@ -334,7 +449,7 @@ func requestedStreamSymbols(r *http.Request) ([]string, bool) {
 	return symbols, true
 }
 
-// handleSSE handles incoming SSE connection requests.
+// handleSSE handles incoming candle SSE connection requests.
 func (g *Gateway) handleSSE(w http.ResponseWriter, r *http.Request) {
 	interval, ok := normalizeStreamInterval(r.URL.Query().Get("interval"))
 	if !ok {
@@ -348,13 +463,8 @@ func (g *Gateway) handleSSE(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tenantID := r.Header.Get("X-Tenant-Id")
-	if tenantID == "" {
-		if ident, err := tenant.FromContext(r.Context()); err == nil {
-			tenantID = ident.ID
-		}
-	}
-	if tenantID == "" {
+	tenantID, ok := streamTenant(r)
+	if !ok {
 		writeError(w, http.StatusUnauthorized, "tenant identity is required")
 		return
 	}
@@ -376,15 +486,83 @@ func (g *Gateway) handleSSE(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	flusher, ok := w.(http.Flusher)
+	series := make([]streamSeries, 0, len(symbols))
+	for _, symbol := range symbols {
+		series = append(series, streamSeries{TenantID: tenantID, Symbol: symbol, Interval: interval})
+	}
+	g.serveStreamEvents(w, r, series, map[string]any{
+		"symbols":  symbols,
+		"interval": interval,
+	})
+}
+
+// handleDepthSSE handles order-book depth SSE connections. Depth has no
+// interval, so the series identity is the tenant and symbol alone and the
+// stream token's interval is not checked.
+func (g *Gateway) handleDepthSSE(w http.ResponseWriter, r *http.Request) {
+	requested, ok := requestedStreamSymbols(r)
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "streaming not supported")
+		writeError(w, http.StatusBadRequest, "symbols must hold 1-20 comma-separated uppercase symbols")
+		return
+	}
+
+	tenantID, ok := streamTenant(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "tenant identity is required")
+		return
+	}
+
+	symbols := requested
+	if claims, ok := streamClaimsFromContext(r.Context()); ok {
+		tenantID = claims.TenantID
+		if len(symbols) == 0 {
+			symbols = claims.Symbols
+		}
+	}
+	if len(symbols) == 0 {
+		writeError(w, http.StatusBadRequest, "symbol is required and must be 3-24 uppercase alphanumeric characters")
 		return
 	}
 
 	series := make([]streamSeries, 0, len(symbols))
 	for _, symbol := range symbols {
-		series = append(series, streamSeries{TenantID: tenantID, Symbol: symbol, Interval: interval})
+		series = append(series, streamSeries{
+			TenantID: tenantID,
+			Symbol:   symbol,
+			Channel:  streamChannelDepth,
+		})
+	}
+	g.serveStreamEvents(w, r, series, map[string]any{
+		"symbols": symbols,
+		"channel": streamChannelDepth,
+	})
+}
+
+// streamTenant resolves tenant identity from the header the auth middleware
+// sets, falling back to the request context.
+func streamTenant(r *http.Request) (string, bool) {
+	tenantID := r.Header.Get("X-Tenant-Id")
+	if tenantID == "" {
+		if ident, err := tenant.FromContext(r.Context()); err == nil {
+			tenantID = ident.ID
+		}
+	}
+	return tenantID, tenantID != ""
+}
+
+// serveStreamEvents writes one SSE connection: it registers the client with the
+// hub, sends the connected event, and forwards broadcasts until the client or
+// the request goes away.
+func (g *Gateway) serveStreamEvents(
+	w http.ResponseWriter,
+	r *http.Request,
+	series []streamSeries,
+	connectedPayload map[string]any,
+) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "streaming not supported")
+		return
 	}
 
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -406,10 +584,7 @@ func (g *Gateway) handleSSE(w http.ResponseWriter, r *http.Request) {
 	defer g.streamHub.removeClient(client)
 
 	// Send the initial connected event, naming the series that are live.
-	connected, err := json.Marshal(map[string]any{
-		"symbols":  symbols,
-		"interval": interval,
-	})
+	connected, err := json.Marshal(connectedPayload)
 	if err != nil {
 		connected = []byte("{}")
 	}

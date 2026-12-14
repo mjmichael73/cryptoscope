@@ -145,7 +145,7 @@ func TestStreamHubFetchAllIsolatesTenantsAndPollsEachSeriesOnce(t *testing.T) {
 	hub.addClient(a2)
 	hub.addClient(b)
 
-	hub.fetchAll()
+	hub.fetchAll(streamChannelCandles)
 
 	calls := fake.recordedCalls()
 	if len(calls) != 2 {
@@ -175,7 +175,7 @@ func TestStreamHubFetchAllSkipsWithoutClients(t *testing.T) {
 	hub := newStreamHub(&Gateway{query: fake, logger: testLogger()})
 	defer hub.Stop()
 
-	hub.fetchAll()
+	hub.fetchAll(streamChannelCandles)
 
 	if calls := fake.recordedCalls(); len(calls) != 0 {
 		t.Fatalf("expected no queries without clients, got %+v", calls)
@@ -537,7 +537,7 @@ func TestStreamHubPollsEachSeriesOfASetOnce(t *testing.T) {
 	)
 	hub.addClient(set)
 
-	hub.fetchAll()
+	hub.fetchAll(streamChannelCandles)
 
 	calls := fake.recordedCalls()
 	if len(calls) != 2 {
@@ -752,6 +752,112 @@ func TestStreamTokenRouteRejectsOversizedSymbolSet(t *testing.T) {
 	}
 }
 
+func TestStreamHubPollsDepthSeriesAndDedupes(t *testing.T) {
+	fake := &fakeQueryService{depth: map[string][]*cryptov1.DepthSnapshot{
+		"tenant-a": {
+			{TsMs: 100, Source: "binance", Imbalance: 0.2,
+				Bids: []*cryptov1.DepthLevel{{Price: 1, Size: 2}},
+				Asks: []*cryptov1.DepthLevel{{Price: 3, Size: 4}}},
+			{TsMs: 200, Source: "coinbase",
+				Bids: []*cryptov1.DepthLevel{{Price: 5, Size: 6}},
+				Asks: []*cryptov1.DepthLevel{{Price: 7, Size: 8}}},
+		},
+	}}
+	hub := newStreamHub(&Gateway{query: fake, logger: testLogger()})
+	defer hub.Stop()
+
+	client := newTestClient(streamSeries{TenantID: "tenant-a", Symbol: "BTCUSDT", Channel: streamChannelDepth})
+	hub.addClient(client)
+	hub.fetchAll(streamChannelDepth)
+
+	for i, message := range []struct{ ts, source string }{
+		{`"ts_ms":100`, `"source":"binance"`},
+		{`"ts_ms":200`, `"source":"coinbase"`},
+	} {
+		select {
+		case msg := <-client.ch:
+			for _, fragment := range []string{message.ts, message.source} {
+				if !strings.Contains(string(msg), fragment) {
+					t.Fatalf("message %d: expected %s in %s", i, fragment, msg)
+				}
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("timed out waiting for depth message %d", i)
+		}
+	}
+
+	// The same snapshots must not be delivered twice.
+	hub.fetchAll(streamChannelDepth)
+	select {
+	case msg := <-client.ch:
+		t.Fatalf("expected no duplicate depth event, got %s", msg)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	calls := fake.recordedCalls()
+	if len(calls) != 2 || calls[1].symbol != "BTCUSDT" {
+		t.Fatalf("expected two depth polls for BTCUSDT, got %+v", calls)
+	}
+}
+
+func TestDepthStreamRouteRegistersDepthSeries(t *testing.T) {
+	gw := New(nil, &config.Config{DevMode: true, StreamTokenSecret: "test-stream-token-secret"}, testLogger(), nil, nil)
+	defer gw.streamHub.Stop()
+
+	// A token minted for an interval still authorizes a depth stream: depth
+	// has no interval, so Verify is called without one.
+	token := mintStreamTokenSet(t, gw, "tenant-a", []string{"BTCUSDT"}, "1m")
+	rr, cancel, done := connectStream(t, gw, "/v1/depth/stream?token="+url.QueryEscape(token)+"&symbol=BTCUSDT")
+	waitForClients(t, gw.streamHub, 1)
+
+	series := registeredSeries(gw.streamHub)
+	if len(series) != 1 || series[0].Channel != streamChannelDepth ||
+		series[0].Interval != "" || series[0].Symbol != "BTCUSDT" {
+		t.Fatalf("unexpected depth subscription: %+v", series)
+	}
+
+	cancel()
+	<-done
+	if !strings.Contains(rr.Body.String(), "event: connected") ||
+		!strings.Contains(rr.Body.String(), `"channel":"depth"`) {
+		t.Fatalf("expected the connected event to name the depth channel, got %s", rr.Body.String())
+	}
+}
+
+func TestDepthStreamRouteForwardsSnapshots(t *testing.T) {
+	fake := &fakeQueryService{depth: map[string][]*cryptov1.DepthSnapshot{
+		"tenant-a": {{TsMs: 42, Source: "binance",
+			Bids: []*cryptov1.DepthLevel{{Price: 100, Size: 2}},
+			Asks: []*cryptov1.DepthLevel{{Price: 101, Size: 1}}}},
+	}}
+	hub := newStreamHub(&Gateway{query: fake, logger: testLogger()})
+	gw := &Gateway{streamHub: hub, logger: hub.logger}
+	defer hub.Stop()
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/depth/stream?symbol=BTCUSDT", nil)
+	req.Header.Set("X-Tenant-Id", "tenant-a")
+	rr := httptest.NewRecorder()
+	ctx, cancel := context.WithCancel(req.Context())
+	req = req.WithContext(ctx)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		gw.handleDepthSSE(rr, req)
+	}()
+	waitForClients(t, hub, 1)
+
+	hub.fetchAll(streamChannelDepth)
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	<-done
+
+	body := rr.Body.String()
+	if !strings.Contains(body, `"ts_ms":42`) || !strings.Contains(body, `"price":100`) {
+		t.Fatalf("expected the depth snapshot on the stream, got %s", body)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -768,6 +874,7 @@ type fakeQueryService struct {
 	mu      sync.Mutex
 	calls   []queryCall
 	candles map[string][]*cryptov1.Candle
+	depth   map[string][]*cryptov1.DepthSnapshot
 	err     error
 }
 
@@ -793,6 +900,16 @@ func (f *fakeQueryService) SearchSymbols(context.Context, string, string, int32)
 	return nil, f.err
 }
 
+func (f *fakeQueryService) GetDepth(_ context.Context, tenantID, symbol string, _ int32) ([]*cryptov1.DepthSnapshot, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, queryCall{tenant: tenantID, symbol: symbol})
+	f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.depth[tenantID], nil
+}
+
 func (f *fakeQueryService) recordedCalls() []queryCall {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -813,6 +930,7 @@ func newStreamHub(gw *Gateway) *StreamHub {
 		clients:    make(map[*streamClient]struct{}),
 		cursors:    make(map[streamSeries]time.Time),
 		lastCandle: make(map[streamSeries]int64),
+		lastDepth:  make(map[streamSeries]int64),
 		logger:     gw.logger,
 		stop:       make(chan struct{}),
 	}

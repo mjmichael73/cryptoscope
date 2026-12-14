@@ -6,8 +6,31 @@ import DepthPanel, { DEPTH_LEVELS_SHOWN } from './DepthPanel';
 vi.mock('../api/client', () => ({
   client: {
     getDepth: vi.fn(async () => ({ symbol: 'BTCUSDT', snapshots: [] })),
+    createStreamToken: vi.fn(async (symbols: string[], interval: string) => ({
+      token: `${symbols.join('+')}.${interval}.token`,
+      expires_in: 60,
+    })),
   },
 }));
+
+class FakeEventSource extends EventTarget {
+  static instances: FakeEventSource[] = [];
+  onerror: ((event: Event) => void) | null = null;
+  closed = false;
+  constructor(readonly url: string) {
+    super();
+    FakeEventSource.instances.push(this);
+  }
+  close() {
+    this.closed = true;
+  }
+  connect() {
+    this.dispatchEvent(new Event('connected'));
+  }
+  depth(payload: unknown) {
+    this.dispatchEvent(new MessageEvent('depth', { data: JSON.stringify(payload) }));
+  }
+}
 
 const snapshot = (tsMs: number, imbalance: number) => ({
   ts_ms: tsMs,
@@ -20,18 +43,27 @@ const snapshot = (tsMs: number, imbalance: number) => ({
   imbalance,
 });
 
+const flush = async () => {
+  await act(async () => {
+    await Promise.resolve();
+  });
+};
+
 beforeEach(() => {
+  FakeEventSource.instances = [];
+  vi.stubGlobal('EventSource', FakeEventSource);
   vi.mocked(client.getDepth)
     .mockReset()
     .mockResolvedValue({ symbol: 'BTCUSDT', snapshots: [] });
+  vi.mocked(client.createStreamToken).mockClear();
 });
 afterEach(() => {
-  vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('DepthPanel', () => {
-  it('renders the latest book and requests depth for the symbol', async () => {
+  it('renders the latest book and requests depth history for the symbol', async () => {
     vi.mocked(client.getDepth).mockResolvedValue({
       symbol: 'BTCUSDT',
       snapshots: [snapshot(1000, 0.4), snapshot(2000, -0.2)],
@@ -73,20 +105,47 @@ describe('DepthPanel', () => {
     expect(await screen.findByText('gateway down')).toBeInTheDocument();
   });
 
-  it('polls again on the interval', async () => {
-    vi.useFakeTimers();
-    vi.mocked(client.getDepth).mockResolvedValue({ symbol: 'BTCUSDT', snapshots: [snapshot(1000, 0.1)] });
+  it('appends live depth events from the SSE stream', async () => {
     render(<DepthPanel symbol="BTCUSDT" />);
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(client.getDepth).toHaveBeenCalledTimes(1);
+    await flush();
 
-    await act(async () => {
-      vi.advanceTimersByTime(5000);
-      await Promise.resolve();
-      await Promise.resolve();
+    expect(client.createStreamToken).toHaveBeenCalledWith(['BTCUSDT'], '1m');
+    const source = FakeEventSource.instances[0];
+    expect(source.url).toContain('/v1/depth/stream');
+    expect(source.url).toContain('symbol=BTCUSDT');
+
+    act(() => {
+      source.connect();
+      source.depth({
+        symbol: 'BTCUSDT',
+        ts_ms: 3000,
+        source: 'coinbase',
+        bids: [{ price: 55, size: 3 }],
+        asks: [{ price: 56, size: 1 }],
+        imbalance: 0.5,
+      });
     });
-    expect(client.getDepth).toHaveBeenCalledTimes(2);
+
+    expect(screen.getByLabelText('live')).toBeInTheDocument();
+    expect(await screen.findByText('55.00')).toBeInTheDocument();
+    expect(screen.getByText('56.00')).toBeInTheDocument();
+  });
+
+  it('ignores depth events for another symbol', async () => {
+    render(<DepthPanel symbol="BTCUSDT" />);
+    await flush();
+
+    act(() => {
+      FakeEventSource.instances[0].depth({
+        symbol: 'ETHUSDT',
+        ts_ms: 3000,
+        source: 'binance',
+        bids: [{ price: 55, size: 3 }],
+        asks: [{ price: 56, size: 1 }],
+        imbalance: 0.5,
+      });
+    });
+
+    expect(screen.queryByText('55.00')).not.toBeInTheDocument();
   });
 });

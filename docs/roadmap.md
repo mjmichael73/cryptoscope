@@ -23,17 +23,6 @@ This page lists only what is open. The dated narrative of everything delivered (
 
 Phase 6 onward. Each phase is independently shippable and gets its own spec and plan under `docs/superpowers/` before implementation.
 
-### Phase 6 — Order-book depth capture and liquidity heatmap
-
-- **Goal:** Add a second market-data dimension: live order-book depth, stored historically and rendered as a liquidity heatmap under the candle chart.
-- **Scope:**
-  - `ingest-service`: subscribe to Binance diff-depth and Coinbase level2 streams, keep a local book per symbol, publish top-N snapshots and deltas to a new `market.depth.raw` topic, and persist book state in Redis so a restart resyncs from a snapshot instead of rebuilding blind.
-  - `stream-processor`: aggregate snapshots per second, write an `order_book_snapshots` table to ClickHouse (`ReplacingMergeTree`), and derive bid/ask imbalance metrics.
-  - `query-service`: expose depth ranges and imbalance series over REST and gRPC; extend `proto/cryptoscope/v1/` and regenerate bindings with `make proto`.
-  - `api-gateway` and frontend: proxy the read API, stream live depth over SSE, and add a heatmap panel to the Market Data page with a depth crosshair and cumulative-size side panel.
-- **Done when:** a recorded depth stream round-trips from ingest to the heatmap; the ClickHouse table and proto changes are documented in [API](API.md) and [architecture](architecture.md); tests cover snapshot resync and stream-gap handling.
-- **Remaining (December 14, 2026):** Coinbase level2 capture (Binance partial depth is delivered), the gRPC depth contract, and live depth over SSE (the panel polls `GET /v1/depth`).
-
 ### Phase 7 — Market replay ("time machine")
 
 - **Goal:** Step through any historical window as if it were live: candles, large prints, and alert triggers replay at 1x-1000x speed with play, pause, and step.

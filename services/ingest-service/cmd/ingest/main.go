@@ -144,6 +144,10 @@ func main() {
 							URL:    cfg.BinanceStreamURL,
 							Logger: logger,
 						}),
+						source.NewCoinbaseDepthStream(source.StreamConfig{
+							URL:    cfg.CoinbaseStreamURL,
+							Logger: logger,
+						}),
 					},
 					symbols,
 					depthProducer,

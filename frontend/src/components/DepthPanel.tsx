@@ -1,6 +1,4 @@
-import { useEffect, useState } from 'react';
-import { client } from '../api/client';
-import type { DepthSnapshot } from '../types';
+import { useDepthStream } from '../hooks/useDepthStream';
 
 /** How many price levels of each side are drawn; the API returns the full book. */
 export const DEPTH_LEVELS_SHOWN = 8;
@@ -13,33 +11,11 @@ interface Props {
 
 /**
  * Liquidity panel for one symbol: the newest top-of-book snapshot as mirrored
- * bid/ask ladders plus the recent imbalance history. The book is polled rather
- * than streamed because depth is captured once per second.
+ * bid/ask ladders plus the recent imbalance history. The book arrives live over
+ * SSE, seeded with the REST history.
  */
 export default function DepthPanel({ symbol }: Props) {
-  const [snapshots, setSnapshots] = useState<DepthSnapshot[]>([]);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const book = await client.getDepth(symbol, 120);
-        if (cancelled) return;
-        setSnapshots(book.snapshots);
-        setError('');
-      } catch (err) {
-        if (cancelled) return;
-        setError(err instanceof Error ? err.message : 'Depth unavailable');
-      }
-    };
-    void load();
-    const timer = window.setInterval(load, 5000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [symbol]);
+  const { snapshots, connected, error } = useDepthStream(symbol);
 
   const latest = snapshots[snapshots.length - 1];
   const maxSize = latest
@@ -63,6 +39,11 @@ export default function DepthPanel({ symbol }: Props) {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-medium text-gray-300">
           Liquidity depth — {symbol}
+          {connected && (
+            <span className="ml-2 text-xs text-emerald-400" aria-label="live">
+              ● live
+            </span>
+          )}
         </h3>
         {latest && (
           <span className="text-xs text-gray-500">

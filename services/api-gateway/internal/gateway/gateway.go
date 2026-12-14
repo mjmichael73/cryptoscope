@@ -26,6 +26,7 @@ type QueryService interface {
 	GetIndicator(ctx context.Context, tenantID, symbol, interval, indicatorType string, period int32) ([]*cryptov1.IndicatorPoint, error)
 	ListSymbols(ctx context.Context, tenantID string) ([]string, error)
 	SearchSymbols(ctx context.Context, tenantID, query string, limit int32) ([]*cryptov1.SymbolSummary, error)
+	GetDepth(ctx context.Context, tenantID, symbol string, limit int32) ([]*cryptov1.DepthSnapshot, error)
 }
 
 type Gateway struct {
@@ -229,6 +230,9 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 
 	g.sseLimiter = NewSSEConnectionLimiter(5, limiter, logger)
 	g.mux.With(g.streamAuthMiddleware(authMW), g.sseLimiter.Middleware).Get("/v1/candles/stream", g.handleSSE)
+	// Depth streams share the same short-lived token authorization; depth has
+	// no interval, so the token's interval is not checked.
+	g.mux.With(g.streamAuthMiddleware(authMW), g.sseLimiter.Middleware).Get("/v1/depth/stream", g.handleDepthSSE)
 	// Replay is a long-lived SSE read, so it shares the stream authorization
 	// (short-lived token in the query string) and the connection limiter, and
 	// forwards to query-service's paced endpoint.

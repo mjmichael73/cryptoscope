@@ -13,6 +13,7 @@ service QueryService {
   rpc GetIndicator(GetIndicatorRequest) returns (GetIndicatorResponse);
   rpc ListSymbols(ListSymbolsRequest) returns (ListSymbolsResponse);
   rpc SearchSymbols(SearchSymbolsRequest) returns (SearchSymbolsResponse);
+  rpc GetDepth(GetDepthRequest) returns (GetDepthResponse);
 }
 
 message Candle {
@@ -83,4 +84,33 @@ message SearchSymbolsRequest {
 
 message SearchSymbolsResponse {
   repeated SymbolSummary symbols = 1;
+}
+
+// DepthLevel is one price level of an order-book snapshot: the aggregated
+// resting size at a price, in the base asset.
+message DepthLevel {
+  double price = 1;
+  double size = 2;
+}
+
+// DepthSnapshot is one complete top-N book observation from one venue.
+message DepthSnapshot {
+  int64 ts_ms = 1;
+  string source = 2;
+  repeated DepthLevel bids = 3;
+  repeated DepthLevel asks = 4;
+  // Resting-size imbalance in [-1, 1]; positive means bids dominate.
+  double imbalance = 5;
+}
+
+message GetDepthRequest {
+  string tenant_id = 1;
+  string symbol = 2;
+  // Newest snapshots to return, oldest first. Capped by the service.
+  int32 limit = 3;
+}
+
+message GetDepthResponse {
+  string symbol = 1;
+  repeated DepthSnapshot snapshots = 2;
 }

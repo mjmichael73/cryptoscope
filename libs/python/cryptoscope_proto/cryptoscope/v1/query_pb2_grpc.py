@@ -56,6 +56,11 @@ class QueryServiceStub(object):
                 request_serializer=cryptoscope_dot_v1_dot_query__pb2.SearchSymbolsRequest.SerializeToString,
                 response_deserializer=cryptoscope_dot_v1_dot_query__pb2.SearchSymbolsResponse.FromString,
                 _registered_method=True)
+        self.GetDepth = channel.unary_unary(
+                '/cryptoscope.v1.QueryService/GetDepth',
+                request_serializer=cryptoscope_dot_v1_dot_query__pb2.GetDepthRequest.SerializeToString,
+                response_deserializer=cryptoscope_dot_v1_dot_query__pb2.GetDepthResponse.FromString,
+                _registered_method=True)
 
 
 class QueryServiceServicer(object):
@@ -87,6 +92,12 @@ class QueryServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def GetDepth(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_QueryServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -109,6 +120,11 @@ def add_QueryServiceServicer_to_server(servicer, server):
                     servicer.SearchSymbols,
                     request_deserializer=cryptoscope_dot_v1_dot_query__pb2.SearchSymbolsRequest.FromString,
                     response_serializer=cryptoscope_dot_v1_dot_query__pb2.SearchSymbolsResponse.SerializeToString,
+            ),
+            'GetDepth': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetDepth,
+                    request_deserializer=cryptoscope_dot_v1_dot_query__pb2.GetDepthRequest.FromString,
+                    response_serializer=cryptoscope_dot_v1_dot_query__pb2.GetDepthResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -221,6 +237,33 @@ class QueryService(object):
             '/cryptoscope.v1.QueryService/SearchSymbols',
             cryptoscope_dot_v1_dot_query__pb2.SearchSymbolsRequest.SerializeToString,
             cryptoscope_dot_v1_dot_query__pb2.SearchSymbolsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetDepth(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/cryptoscope.v1.QueryService/GetDepth',
+            cryptoscope_dot_v1_dot_query__pb2.GetDepthRequest.SerializeToString,
+            cryptoscope_dot_v1_dot_query__pb2.GetDepthResponse.FromString,
             options,
             channel_credentials,
             insecure,

@@ -7,7 +7,7 @@ import pytest
 from cryptoscope_proto.cryptoscope.v1 import common_pb2, query_pb2
 
 from app.api.grpc_server import QueryServicer, _interval_name, serve_grpc
-from app.domain.models import SymbolSummary
+from app.domain.models import DepthLevel, DepthSnapshot, SymbolSummary
 from app.domain.service import QueryService
 from tests.conftest import TENANT_ID, FakeReadRepository, make_candles
 
@@ -129,6 +129,36 @@ async def test_search_symbols_aborts_on_bad_limit():
 
     with pytest.raises(Aborted) as aborted:
         await _servicer().SearchSymbols(request, FakeContext())
+
+    assert aborted.value.code == grpc.StatusCode.INVALID_ARGUMENT
+
+
+async def test_get_depth_maps_snapshots():
+    snapshot = DepthSnapshot(
+        ts_ms=1000,
+        source="binance",
+        bids=[DepthLevel(price=100.0, size=2.0)],
+        asks=[DepthLevel(price=101.0, size=1.0)],
+    )
+    repo = FakeReadRepository(depth=[snapshot])
+    request = query_pb2.GetDepthRequest(tenant_id=TENANT_ID, symbol="btcusdt", limit=10)
+
+    response = await _servicer(repo).GetDepth(request, FakeContext())
+
+    assert response.symbol == "BTCUSDT"
+    assert response.snapshots[0].ts_ms == 1000
+    assert response.snapshots[0].source == "binance"
+    assert response.snapshots[0].bids[0].price == 100.0
+    assert response.snapshots[0].asks[0].size == 1.0
+    assert response.snapshots[0].imbalance == pytest.approx(1.0 / 3.0)
+    assert repo.depth_calls == [(TENANT_ID, "BTCUSDT", 10)]
+
+
+async def test_get_depth_defaults_limit_and_aborts_on_empty_symbol():
+    request = query_pb2.GetDepthRequest(tenant_id=TENANT_ID, symbol=" ", limit=0)
+
+    with pytest.raises(Aborted) as aborted:
+        await _servicer().GetDepth(request, FakeContext())
 
     assert aborted.value.code == grpc.StatusCode.INVALID_ARGUMENT
 

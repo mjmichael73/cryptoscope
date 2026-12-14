@@ -99,6 +99,33 @@ class QueryServicer(query_pb2_grpc.QueryServiceServicer):
             ]
         )
 
+    async def GetDepth(self, request, context):
+        try:
+            snapshots = await self._service.get_depth(
+                request.tenant_id, request.symbol, request.limit or 60
+            )
+        except ValidationError as exc:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(exc))
+        return query_pb2.GetDepthResponse(
+            symbol=request.symbol.strip().upper(),
+            snapshots=[
+                query_pb2.DepthSnapshot(
+                    ts_ms=snapshot.ts_ms,
+                    source=snapshot.source,
+                    bids=[
+                        query_pb2.DepthLevel(price=level.price, size=level.size)
+                        for level in snapshot.bids
+                    ],
+                    asks=[
+                        query_pb2.DepthLevel(price=level.price, size=level.size)
+                        for level in snapshot.asks
+                    ],
+                    imbalance=snapshot.imbalance,
+                )
+                for snapshot in snapshots
+            ],
+        )
+
 
 async def serve_grpc(
     service: QueryService, port: int, internal_auth_token: str = ""

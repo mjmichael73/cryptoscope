@@ -114,6 +114,20 @@ func (c *QueryClient) SearchSymbols(ctx context.Context, tenantID, query string,
 	return resp.Symbols, nil
 }
 
+// GetDepth returns the newest order-book snapshots for one symbol, oldest
+// first. The stream hub polls it to push live depth to SSE clients.
+func (c *QueryClient) GetDepth(ctx context.Context, tenantID, symbol string, limit int32) ([]*cryptov1.DepthSnapshot, error) {
+	resp, err := c.client.GetDepth(c.withAuth(ctx), &cryptov1.GetDepthRequest{
+		TenantId: tenantID,
+		Symbol:   symbol,
+		Limit:    limit,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("get depth: %w", err)
+	}
+	return resp.Snapshots, nil
+}
+
 func (c *QueryClient) Close() error {
 	return c.conn.Close()
 }
