@@ -13,6 +13,7 @@ import { downloadBlob, useCandleStream } from "../hooks/useCandleStream";
 import { MIN_BASELINE_POINTS, spreadStats, type SpreadStats } from "../lib/spread";
 import type {
   Candle,
+  ChartWorkspace,
   IndicatorPoint,
   IndicatorSeries,
   ChartAnalysis,
@@ -128,6 +129,10 @@ export default function MarketData() {
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<ChartAnalysis | null>(null);
   const [analysisHistory, setAnalysisHistory] = useState<ChartAnalysis[]>([]);
+  const [workspaces, setWorkspaces] = useState<ChartWorkspace[]>([]);
+  const [workspaceName, setWorkspaceName] = useState("");
+  const [workspaceToApply, setWorkspaceToApply] = useState("");
+  const [workspaceMessage, setWorkspaceMessage] = useState<string | null>(null);
 
   useEffect(() => {
     client.listSymbols().then((r) => {
@@ -202,6 +207,20 @@ export default function MarketData() {
     }
   }, [symbol, interval_]);
 
+  // Saved views are tenant configuration; a failed list keeps the previous
+  // options instead of clearing the picker.
+  const loadWorkspaces = useCallback(async () => {
+    try {
+      setWorkspaces(await client.listChartWorkspaces());
+    } catch {
+      // Keep the previous list.
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadWorkspaces();
+  }, [loadWorkspaces]);
+
   // The spread view reads the same tenant-scoped candle endpoint for both legs,
   // so the pair is always aligned by candle open time and never interpolated.
   const loadSpread = useCallback(async () => {
@@ -254,6 +273,45 @@ export default function MarketData() {
       else next.add(value);
       return next;
     });
+  };
+
+  const saveWorkspace = async () => {
+    const name = workspaceName.trim();
+    if (!name) return;
+    try {
+      await client.createChartWorkspace({
+        name,
+        symbol,
+        interval: interval_,
+        indicators: [...visibleSeries],
+      });
+      setWorkspaceName("");
+      setWorkspaceMessage(`Saved “${name}”`);
+      await loadWorkspaces();
+    } catch (e) {
+      setWorkspaceMessage(e instanceof Error ? e.message : "Could not save workspace");
+    }
+  };
+
+  const applyWorkspace = () => {
+    const workspace = workspaces.find((w) => w.id === workspaceToApply);
+    if (!workspace) return;
+    setSymbol(workspace.symbol);
+    setInterval_(workspace.interval);
+    setVisibleSeries(new Set(workspace.indicators));
+    setWorkspaceMessage(`Applied “${workspace.name}”`);
+  };
+
+  const deleteWorkspace = async () => {
+    if (!workspaceToApply) return;
+    try {
+      await client.deleteChartWorkspace(workspaceToApply);
+      setWorkspaceToApply("");
+      setWorkspaceMessage("Workspace deleted");
+      await loadWorkspaces();
+    } catch (e) {
+      setWorkspaceMessage(e instanceof Error ? e.message : "Could not delete workspace");
+    }
   };
 
   const askAi = async () => {
@@ -370,6 +428,59 @@ export default function MarketData() {
             Export JSON
           </button>
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-gray-800 bg-gray-900 p-3">
+        <span className="mr-1 text-xs font-medium text-gray-400">Workspace</span>
+        <input
+          aria-label="Workspace name"
+          placeholder="Name this view"
+          value={workspaceName}
+          onChange={(e) => setWorkspaceName(e.target.value)}
+          className="w-40 rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-sm"
+        />
+        <button
+          type="button"
+          onClick={() => void saveWorkspace()}
+          disabled={!workspaceName.trim()}
+          className="rounded bg-violet-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-violet-500 disabled:opacity-50"
+        >
+          Save
+        </button>
+        <select
+          aria-label="Saved workspaces"
+          value={workspaceToApply}
+          onChange={(e) => setWorkspaceToApply(e.target.value)}
+          className="rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-sm"
+        >
+          <option value="">Saved views…</option>
+          {workspaces.map((workspace) => (
+            <option key={workspace.id} value={workspace.id}>
+              {workspace.name}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={applyWorkspace}
+          disabled={!workspaceToApply}
+          className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-gray-300 transition-colors hover:bg-gray-700 disabled:opacity-50"
+        >
+          Apply
+        </button>
+        <button
+          type="button"
+          onClick={() => void deleteWorkspace()}
+          disabled={!workspaceToApply}
+          className="rounded border border-rose-900 px-3 py-1.5 text-xs font-medium text-rose-300 transition-colors hover:bg-rose-950/60 disabled:opacity-50"
+        >
+          Delete
+        </button>
+        {workspaceMessage && (
+          <span role="status" className="text-xs text-gray-400">
+            {workspaceMessage}
+          </span>
+        )}
       </div>
 
       {error && (

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MarketData from './MarketData';
 
-const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getVolumeProfile } = vi.hoisted(() => ({
+const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
   getCandles: vi.fn(),
   getIndicators: vi.fn(),
@@ -12,10 +12,13 @@ const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrd
   getOrderFlow: vi.fn(),
   getLevels: vi.fn(),
   getVolumeProfile: vi.fn(),
+  listChartWorkspaces: vi.fn(),
+  createChartWorkspace: vi.fn(),
+  deleteChartWorkspace: vi.fn(),
 }));
 
 vi.mock('../api/client', () => ({
-  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getVolumeProfile },
+  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace },
 }));
 
 vi.mock('../hooks/useCandleStream', () => ({
@@ -85,6 +88,9 @@ beforeEach(() => {
     buy_volume: 0,
     sell_volume: 0,
   });
+  listChartWorkspaces.mockReset().mockResolvedValue([]);
+  createChartWorkspace.mockReset().mockResolvedValue({ id: 'ws-new' });
+  deleteChartWorkspace.mockReset().mockResolvedValue(undefined);
   getOrderFlow.mockReset().mockResolvedValue({
     symbol: 'BTCUSDT',
     total_delta: 0,
@@ -205,6 +211,45 @@ describe('MarketData page', () => {
     const chart = await screen.findByTestId('candle-chart');
     await waitFor(() => expect(chart).toHaveAttribute('data-levels', '2'));
     expect(getLevels).toHaveBeenCalledWith('BTCUSDT', '1m');
+  });
+
+  it('saves the current view, applies a saved workspace, and deletes it', async () => {
+    const user = userEvent.setup();
+    listChartWorkspaces.mockResolvedValue([
+      {
+        id: 'ws-1',
+        tenant_id: 'tenant-1',
+        name: 'Momentum view',
+        symbol: 'BTCUSDT',
+        interval: '1h',
+        indicators: ['rsi'],
+        created_at: '2026-12-15T00:00:00Z',
+        updated_at: '2026-12-15T00:00:00Z',
+      },
+    ]);
+    render(<MarketData />);
+    await screen.findByText(/Indicators — BTCUSDT/);
+
+    await user.type(screen.getByLabelText('Workspace name'), 'Scalp view');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(createChartWorkspace).toHaveBeenCalledWith({
+        name: 'Scalp view',
+        symbol: 'BTCUSDT',
+        interval: '1m',
+        indicators: expect.any(Array),
+      }),
+    );
+
+    await user.selectOptions(screen.getByLabelText('Saved workspaces'), 'ws-1');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(
+      await screen.findByText(/Indicators — BTCUSDT \(1h\)/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'RSI' })).toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(deleteChartWorkspace).toHaveBeenCalledWith('ws-1'));
   });
 
   it('hides a series and its empty pane when toggled off', async () => {

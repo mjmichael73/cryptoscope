@@ -118,6 +118,26 @@ class StrategyOut(BaseModel):
     created_at: datetime
 
 
+class ChartWorkspaceRequest(BaseModel):
+    """A saved Market Data view. ``indicators`` are visible series keys."""
+
+    name: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=32)
+    interval: str = Field(default="1m", max_length=8)
+    indicators: list[str] = Field(default_factory=list, max_length=20)
+
+
+class ChartWorkspaceOut(BaseModel):
+    id: str
+    tenant_id: str
+    name: str
+    symbol: str
+    interval: str
+    indicators: list[str]
+    created_at: datetime
+    updated_at: datetime
+
+
 class CreateCopilotConversationRequest(BaseModel):
     title: str = Field(default="", max_length=128)
 

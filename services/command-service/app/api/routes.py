@@ -22,6 +22,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_idempotency_key, require_tenant
 from app.api.schemas import (
     AlertTemplateOut,
+    ChartWorkspaceOut,
+    ChartWorkspaceRequest,
     CopilotConversationOut,
     CopilotMessageOut,
     CopilotMessageRequest,
@@ -36,8 +38,15 @@ from app.api.schemas import (
     WatchlistOut,
 )
 from app.domain import copilot
-from app.domain.commands import CreateAlertRule, CreateStrategy, CreateWatchlist, UpdateWatchlist
-from app.domain.models import ChartAnalysis, CopilotMessage, Strategy
+from app.domain.commands import (
+    CreateAlertRule,
+    CreateChartWorkspace,
+    CreateStrategy,
+    CreateWatchlist,
+    UpdateChartWorkspace,
+    UpdateWatchlist,
+)
+from app.domain.models import ChartAnalysis, ChartWorkspace, CopilotMessage, Strategy
 from app.domain.service import CommandService
 from app.domain.templates import ALERT_TEMPLATES
 from app.infra import llm
@@ -332,6 +341,92 @@ async def delete_strategy(
     service: Annotated[CommandService, Depends(get_service)],
 ) -> None:
     await service.delete_strategy(tenant.id, strategy_id)
+
+
+def _workspace_out(workspace: ChartWorkspace) -> ChartWorkspaceOut:
+    return ChartWorkspaceOut(
+        id=workspace.id,
+        tenant_id=workspace.tenant_id,
+        name=workspace.name,
+        symbol=workspace.symbol,
+        interval=workspace.interval,
+        indicators=list(workspace.indicators),
+        created_at=workspace.created_at,
+        updated_at=workspace.updated_at,
+    )
+
+
+@router.post(
+    "/chart-workspaces",
+    response_model=CreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_chart_workspace(
+    body: ChartWorkspaceRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CreatedResponse:
+    workspace_id = await service.create_chart_workspace(
+        CreateChartWorkspace(
+            tenant_id=tenant.id,
+            idempotency_key=idempotency_key,
+            name=body.name,
+            symbol=body.symbol,
+            interval=body.interval,
+            indicators=body.indicators,
+        )
+    )
+    return CreatedResponse(id=workspace_id)
+
+
+@router.get("/chart-workspaces", response_model=list[ChartWorkspaceOut])
+async def list_chart_workspaces(
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> list[ChartWorkspaceOut]:
+    workspaces = await service.list_chart_workspaces(tenant.id)
+    return [_workspace_out(workspace) for workspace in workspaces]
+
+
+@router.get("/chart-workspaces/{workspace_id}", response_model=ChartWorkspaceOut)
+async def get_chart_workspace(
+    workspace_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> ChartWorkspaceOut:
+    return _workspace_out(await service.get_chart_workspace(tenant.id, workspace_id))
+
+
+@router.put("/chart-workspaces/{workspace_id}", response_model=ChartWorkspaceOut)
+async def update_chart_workspace(
+    workspace_id: str,
+    body: ChartWorkspaceRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> ChartWorkspaceOut:
+    workspace = await service.update_chart_workspace(
+        UpdateChartWorkspace(
+            tenant_id=tenant.id,
+            workspace_id=workspace_id,
+            name=body.name,
+            symbol=body.symbol,
+            interval=body.interval,
+            indicators=body.indicators,
+        )
+    )
+    return _workspace_out(workspace)
+
+
+@router.delete(
+    "/chart-workspaces/{workspace_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def delete_chart_workspace(
+    workspace_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> None:
+    await service.delete_chart_workspace(tenant.id, workspace_id)
 
 
 def _copilot_message_out(message: CopilotMessage) -> CopilotMessageOut:

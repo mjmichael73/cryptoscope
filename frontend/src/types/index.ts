@@ -127,6 +127,18 @@ export interface AlertInsights {
   hours: number[];
 }
 
+/** A saved Market Data view: symbol, interval, and visible indicator keys. */
+export interface ChartWorkspace {
+  id: string;
+  tenant_id: string;
+  name: string;
+  symbol: string;
+  interval: string;
+  indicators: string[];
+  created_at: string;
+  updated_at: string;
+}
+
 /** One bar of the order-flow view with its taker split and divergence mark. */
 export interface OrderFlowRow {
   open_time_ms: number;

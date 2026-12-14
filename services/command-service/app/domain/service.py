@@ -29,10 +29,18 @@ from cryptoscope_shared.expressions import (
 )
 
 from app.domain import copilot, events
-from app.domain.commands import CreateAlertRule, CreateStrategy, CreateWatchlist, UpdateWatchlist
+from app.domain.commands import (
+    CreateAlertRule,
+    CreateChartWorkspace,
+    CreateStrategy,
+    CreateWatchlist,
+    UpdateChartWorkspace,
+    UpdateWatchlist,
+)
 from app.domain.errors import NotFoundError, ValidationError
 from app.domain.models import (
     AlertRule,
+    ChartWorkspace,
     CopilotConversation,
     CopilotMessage,
     Strategy,
@@ -227,6 +235,68 @@ class CommandService:
         await self._repo.delete_strategy(strategy)
         await self._repo.commit()
 
+    async def create_chart_workspace(self, cmd: CreateChartWorkspace) -> str:
+        """Save a Market Data view, returning the original id on a retried key."""
+        existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)
+        if existing is not None:
+            return existing
+
+        name, symbol, interval, indicators = _validated_workspace(
+            cmd.name, cmd.symbol, cmd.interval, cmd.indicators
+        )
+        await self._reject_duplicate_workspace(cmd.tenant_id, name)
+        workspace = ChartWorkspace(
+            id=str(uuid.uuid4()),
+            tenant_id=cmd.tenant_id,
+            name=name,
+            symbol=symbol,
+            interval=interval,
+            indicators=indicators,
+        )
+        await self._repo.add_chart_workspace(workspace)
+        await self._repo.record_command(cmd.tenant_id, cmd.idempotency_key, workspace.id)
+        await self._repo.commit()
+        return workspace.id
+
+    async def list_chart_workspaces(self, tenant_id: str) -> list[ChartWorkspace]:
+        return await self._repo.list_chart_workspaces(tenant_id)
+
+    async def get_chart_workspace(
+        self, tenant_id: str, workspace_id: str
+    ) -> ChartWorkspace:
+        workspace = await self._repo.get_chart_workspace(tenant_id, workspace_id)
+        if workspace is None:
+            raise NotFoundError("chart workspace not found")
+        return workspace
+
+    async def update_chart_workspace(self, cmd: UpdateChartWorkspace) -> ChartWorkspace:
+        workspace = await self.get_chart_workspace(cmd.tenant_id, cmd.workspace_id)
+        name, symbol, interval, indicators = _validated_workspace(
+            cmd.name, cmd.symbol, cmd.interval, cmd.indicators
+        )
+        await self._reject_duplicate_workspace(
+            cmd.tenant_id, name, exclude_id=workspace.id
+        )
+        workspace.name = name
+        workspace.symbol = symbol
+        workspace.interval = interval
+        workspace.indicators = indicators
+        await self._repo.update_chart_workspace(workspace)
+        await self._repo.commit()
+        return workspace
+
+    async def delete_chart_workspace(self, tenant_id: str, workspace_id: str) -> None:
+        workspace = await self.get_chart_workspace(tenant_id, workspace_id)
+        await self._repo.delete_chart_workspace(workspace)
+        await self._repo.commit()
+
+    async def _reject_duplicate_workspace(
+        self, tenant_id: str, name: str, exclude_id: str | None = None
+    ) -> None:
+        for workspace in await self._repo.list_chart_workspaces(tenant_id):
+            if workspace.name == name and workspace.id != exclude_id:
+                raise ValidationError("a workspace with that name already exists")
+
     async def create_copilot_conversation(
         self, tenant_id: str, title: str = ""
     ) -> str:
@@ -380,3 +450,48 @@ def _validated_rule_params(cmd: CreateAlertRule) -> _RuleParams:
         symbol_b=symbol_b,
         expression=None,
     )
+
+
+# One workspace may list this many indicator series; the Market Data page
+# supports fewer, so the cap bounds the stored document without limiting use.
+MAX_WORKSPACE_INDICATORS = 20
+
+
+def _validated_workspace(
+    name: str, symbol: str, interval: str, indicators: list[str]
+) -> tuple[str, str, str, list[str]]:
+    """Normalize and bound a saved view before it is stored.
+
+    Indicators are trimmed, de-duplicated in order, and capped; the list is
+    client configuration, so an unknown series key is kept rather than
+    rejected (the page simply has nothing to draw for it).
+    """
+    clean_name = name.strip()
+    if not clean_name:
+        raise ValidationError("workspace name must not be empty")
+    if len(clean_name) > 64:
+        raise ValidationError("workspace name must be at most 64 characters")
+    clean_symbol = symbol.strip().upper()
+    if not clean_symbol:
+        raise ValidationError("symbol is required")
+    if len(clean_symbol) > 32:
+        raise ValidationError("symbol must be at most 32 characters")
+    if interval not in ALLOWED_INTERVALS:
+        raise ValidationError(
+            f"interval must be one of: {', '.join(sorted(ALLOWED_INTERVALS))}"
+        )
+
+    cleaned: list[str] = []
+    for indicator in indicators:
+        key = indicator.strip()
+        if not key:
+            raise ValidationError("indicator names must not be empty")
+        if len(key) > 32:
+            raise ValidationError("indicator names must be at most 32 characters")
+        if key not in cleaned:
+            cleaned.append(key)
+    if len(cleaned) > MAX_WORKSPACE_INDICATORS:
+        raise ValidationError(
+            f"at most {MAX_WORKSPACE_INDICATORS} indicators per workspace"
+        )
+    return clean_name, clean_symbol, interval, cleaned

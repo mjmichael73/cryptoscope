@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.models import (
     AlertRule,
+    ChartWorkspace,
     CopilotConversation,
     CopilotMessage,
     ProcessedCommand,
@@ -109,6 +110,36 @@ class SqlAlchemyWriteRepository:
 
     async def delete_strategy(self, strategy: Strategy) -> None:
         await self._session.delete(strategy)
+        await self._session.flush()
+
+    async def add_chart_workspace(self, workspace: ChartWorkspace) -> None:
+        self._session.add(workspace)
+        await self._session.flush()
+
+    async def list_chart_workspaces(self, tenant_id: str) -> list[ChartWorkspace]:
+        result = await self._session.execute(
+            select(ChartWorkspace)
+            .where(ChartWorkspace.tenant_id == tenant_id)
+            .order_by(ChartWorkspace.updated_at.desc())
+        )
+        return list(result.scalars().all())
+
+    async def get_chart_workspace(
+        self, tenant_id: str, workspace_id: str
+    ) -> ChartWorkspace | None:
+        result = await self._session.execute(
+            select(ChartWorkspace).where(
+                ChartWorkspace.id == workspace_id,
+                ChartWorkspace.tenant_id == tenant_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def update_chart_workspace(self, workspace: ChartWorkspace) -> None:
+        await self._session.flush()
+
+    async def delete_chart_workspace(self, workspace: ChartWorkspace) -> None:
+        await self._session.delete(workspace)
         await self._session.flush()
 
     async def add_copilot_conversation(

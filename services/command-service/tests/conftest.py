@@ -15,7 +15,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.domain import events
-from app.domain.models import AlertRule, CopilotConversation, CopilotMessage, Strategy, Watchlist
+from app.domain.models import AlertRule, ChartWorkspace, CopilotConversation, CopilotMessage, Strategy, Watchlist
 from app.main import create_app
 from app.settings import Settings
 
@@ -42,6 +42,7 @@ class FakeRepository:
         self.watchlists: dict[str, Watchlist] = {}
         self.alert_rules: dict[str, AlertRule] = {}
         self.strategies: dict[str, Strategy] = {}
+        self.chart_workspaces: dict[str, ChartWorkspace] = {}
         self.copilot_conversations: dict[str, CopilotConversation] = {}
         self.copilot_messages: list[CopilotMessage] = []
         self._ledger: dict[tuple[str, str], str] = {}
@@ -68,6 +69,8 @@ class FakeRepository:
                 self.alert_rules[item.id] = item
             elif isinstance(item, Strategy):
                 self.strategies[item.id] = item
+            elif isinstance(item, ChartWorkspace):
+                self.chart_workspaces[item.id] = item
             elif isinstance(item, CopilotConversation):
                 self.copilot_conversations[item.id] = item
             elif isinstance(item, CopilotMessage):
@@ -117,6 +120,29 @@ class FakeRepository:
 
     async def delete_strategy(self, strategy: Strategy) -> None:
         self.strategies.pop(strategy.id, None)
+
+    async def add_chart_workspace(self, workspace: ChartWorkspace) -> None:
+        self._pending.append(workspace)
+
+    async def list_chart_workspaces(self, tenant_id: str) -> list[ChartWorkspace]:
+        mine = [w for w in self.chart_workspaces.values() if w.tenant_id == tenant_id]
+        # The SQLite adapter orders by updated_at; the fake stores unflushed
+        # objects without timestamps, so it orders by name deterministically.
+        return sorted(mine, key=lambda w: w.name)
+
+    async def get_chart_workspace(
+        self, tenant_id: str, workspace_id: str
+    ) -> ChartWorkspace | None:
+        workspace = self.chart_workspaces.get(workspace_id)
+        if workspace is not None and workspace.tenant_id == tenant_id:
+            return workspace
+        return None
+
+    async def update_chart_workspace(self, workspace: ChartWorkspace) -> None:
+        self.chart_workspaces[workspace.id] = workspace
+
+    async def delete_chart_workspace(self, workspace: ChartWorkspace) -> None:
+        self.chart_workspaces.pop(workspace.id, None)
 
     async def add_copilot_conversation(self, conversation: CopilotConversation) -> None:
         self._pending.append(conversation)

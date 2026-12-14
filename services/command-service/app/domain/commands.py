@@ -42,6 +42,28 @@ class UpdateWatchlist:
 
 
 @dataclass(frozen=True)
+class CreateChartWorkspace:
+    """A saved Market Data view; ``indicators`` are the visible series keys."""
+
+    tenant_id: str
+    idempotency_key: str
+    name: str
+    symbol: str
+    interval: str
+    indicators: list[str]
+
+
+@dataclass(frozen=True)
+class UpdateChartWorkspace:
+    tenant_id: str
+    workspace_id: str
+    name: str
+    symbol: str
+    interval: str
+    indicators: list[str]
+
+
+@dataclass(frozen=True)
 class CreateStrategy:
     """A saved entry/exit pair for the strategy lab.
 

@@ -9,7 +9,14 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from app.domain.models import AlertRule, CopilotConversation, CopilotMessage, Strategy, Watchlist
+from app.domain.models import (
+    AlertRule,
+    ChartWorkspace,
+    CopilotConversation,
+    CopilotMessage,
+    Strategy,
+    Watchlist,
+)
 
 
 class WriteRepository(Protocol):
@@ -48,6 +55,18 @@ class WriteRepository(Protocol):
         ...
 
     async def delete_strategy(self, strategy: Strategy) -> None: ...
+
+    async def add_chart_workspace(self, workspace: ChartWorkspace) -> None: ...
+
+    async def list_chart_workspaces(self, tenant_id: str) -> list[ChartWorkspace]: ...
+
+    async def get_chart_workspace(
+        self, tenant_id: str, workspace_id: str
+    ) -> ChartWorkspace | None: ...
+
+    async def update_chart_workspace(self, workspace: ChartWorkspace) -> None: ...
+
+    async def delete_chart_workspace(self, workspace: ChartWorkspace) -> None: ...
 
     async def add_copilot_conversation(
         self, conversation: CopilotConversation

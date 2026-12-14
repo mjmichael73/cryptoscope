@@ -529,6 +529,46 @@ func TestAckTriggerRouteProxiesToAlertService(t *testing.T) {
 	}
 }
 
+func TestChartWorkspaceRoutesProxyToCommandService(t *testing.T) {
+	requests := make(chan string, 5)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("X-Tenant-Id")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+
+	gw := New(nil, &config.Config{
+		DevMode:     true,
+		CommandHTTP: backend.URL,
+		QueryHTTP:   "http://localhost:18001",
+		AlertHTTP:   "http://localhost:18003",
+	}, newSlog(&strings.Builder{}), nil, nil)
+
+	cases := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/v1/chart-workspaces"},
+		{http.MethodGet, "/v1/chart-workspaces"},
+		{http.MethodGet, "/v1/chart-workspaces/ws-1"},
+		{http.MethodPut, "/v1/chart-workspaces/ws-1"},
+		{http.MethodDelete, "/v1/chart-workspaces/ws-1"},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Header.Set("X-Tenant-Id", "tenant-test")
+		w := httptest.NewRecorder()
+		gw.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s %s: expected proxy 200, got %d", tc.method, tc.path, w.Code)
+		}
+		want := tc.method + " " + tc.path + " tenant-test"
+		if got := <-requests; got != want {
+			t.Fatalf("command service received %q, want %q", got, want)
+		}
+	}
+}
+
 func TestAlertTemplatesRouteProxiesToCommandService(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/v1/alert-templates" {

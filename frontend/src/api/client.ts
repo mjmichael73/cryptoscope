@@ -10,6 +10,7 @@ import type {
   BacktestRun,
   Candle,
   ChartAnalysis,
+  ChartWorkspace,
   CopilotConversation,
   CopilotMessage,
   CopilotReply,
@@ -357,6 +358,36 @@ export const client = {
 
   deleteWatchlist(id: string): Promise<void> {
     return api(`/v1/watchlists/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  listChartWorkspaces(): Promise<ChartWorkspace[]> {
+    return api('/v1/chart-workspaces');
+  },
+
+  createChartWorkspace(input: {
+    name: string;
+    symbol: string;
+    interval: string;
+    indicators: string[];
+  }): Promise<{ id: string }> {
+    return api('/v1/chart-workspaces', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateChartWorkspace(
+    id: string,
+    input: { name: string; symbol: string; interval: string; indicators: string[] },
+  ): Promise<ChartWorkspace> {
+    return api(`/v1/chart-workspaces/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteChartWorkspace(id: string): Promise<void> {
+    return api(`/v1/chart-workspaces/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
   createAlertRule(input: {

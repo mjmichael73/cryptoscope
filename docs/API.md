@@ -82,6 +82,11 @@ Command-service routes are proxied by the gateway. The Admin page searches activ
 | `GET /v1/watchlists/{watchlist_id}` | Fetch a tenant watchlist |
 | `PUT /v1/watchlists/{watchlist_id}` | Replace name and symbols |
 | `DELETE /v1/watchlists/{watchlist_id}` | Delete a tenant watchlist; `204` on success |
+| `POST /v1/chart-workspaces` | Save a Market Data view; requires `Idempotency-Key`; body `{ "name": string, "symbol": string, "interval": string, "indicators": string[] }`; returns `201 {"id": string}` |
+| `GET /v1/chart-workspaces` | List the caller's saved views, most recently updated first |
+| `GET /v1/chart-workspaces/{workspace_id}` | Fetch one; another tenant's view is `404` |
+| `PUT /v1/chart-workspaces/{workspace_id}` | Replace the view's name, symbol, interval, and indicators |
+| `DELETE /v1/chart-workspaces/{workspace_id}` | Delete one of the caller's views; `204` on success |
 | `POST /v1/alert-rules` | Create an alert rule; requires `Idempotency-Key`; returns `201 {"id": string}` |
 | `DELETE /v1/alert-rules/{rule_id}` | Soft-delete an alert rule |
 | `GET /v1/alert-templates` | List built-in rule templates |
@@ -93,6 +98,8 @@ Spread comparators `spread_above`, `spread_below`, `spread_zscore_above`, `sprea
 Instead of the flat trio, a create request may carry a composite `expression`; the rule response then includes `expression` and `schema_version` (1). A tree is `{"type":"condition","symbol","symbol_b","comparator","threshold","window_seconds"}`, `{"type":"and"|"or","children":[...]}` with 2–6 children, or `{"type":"not","children":[one node]}`. Condition nodes use the same comparator vocabulary as flat rules, including the spread comparators, which still require `symbol_b`. A request must send either the flat trio or the expression, never both: a composite request that also sends `symbol`, `symbol_b`, `comparator`, `threshold`, or `window_seconds` is rejected with `422`, because those columns are derived from the tree's first condition so listings, cooldowns, and older clients keep working. Cost is bounded at create time — at most 10 nodes, a depth of 3, and 5 distinct symbols — and a tree over those limits returns `422`. Stored expressions are canonicalized, so re-submitting the same tree under a new `Idempotency-Key` is treated as the same rule. A single-condition rule stays flat (`expression` null) with the original schema, and evaluation only fires a composite rule when every referenced series has a current candle. Composite rules can be backtested: the run fetches each referenced series and replays the tree on aligned bar open times.
 
 Watchlist names must contain 1–128 characters. The response includes `id`, `tenant_id`, `name`, `symbols`, and `created_at`. Command-service is the owner of these writes.
+
+A chart workspace is a saved Market Data view rather than market data: `name` is 1–64 characters and unique per tenant, `symbol` is stored uppercase, `interval` is one of `1m`, `5m`, `1h`, `1d`, and `indicators` are the visible series keys, trimmed, de-duplicated in order, and capped at 20. Create is idempotent per `Idempotency-Key`; reads, updates, and deletes are tenant-scoped, so another tenant's workspace is `404`. The Market Data page saves the current symbol, interval, and visible indicators and applies a saved view back to the chart.
 
 ## Strategy lab
 
