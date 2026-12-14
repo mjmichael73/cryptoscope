@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from app.domain import indicators, orderflow, replay, screening
+from app.domain import indicators, orderflow, replay, screening, volume_profile
 from app.domain.errors import ValidationError
 from app.domain.models import Candle, DepthSnapshot, IndicatorPoint, LargePrint, SymbolSummary
 from app.domain.repository import ReadRepository
@@ -254,6 +254,36 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return orderflow.compute(candles, lookback)
+
+    async def volume_profile(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        bins: int = volume_profile.DEFAULT_BINS,
+        value_area: float = volume_profile.DEFAULT_VALUE_AREA,
+    ) -> volume_profile.VolumeProfile:
+        """Where volume concentrated across price for one candle window.
+
+        The candle read is the same tenant-scoped series the chart uses, so the
+        profile reconciles with what the user sees. ``bins`` and ``value_area``
+        are validated before the read to keep a malformed request off storage.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        bins = volume_profile.checked_bins(bins)
+        value_area = volume_profile.checked_value_area(value_area)
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return volume_profile.build(candles, bins, value_area)
 
     async def list_symbols(self, tenant_id: str) -> list[str]:
         return await self._repo.symbols(tenant_id)

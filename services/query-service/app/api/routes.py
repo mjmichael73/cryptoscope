@@ -39,8 +39,10 @@ from app.api.schemas import (
     SymbolSearchOut,
     SymbolsOut,
     SymbolSummaryOut,
+    VolumeBinOut,
+    VolumeProfileOut,
 )
-from app.domain import screening
+from app.domain import screening, volume_profile
 from app.domain.service import QueryService
 from app.infra.asset_search import search_assets, search_market_pairs
 
@@ -346,6 +348,51 @@ async def get_order_flow(
             )
             for row in summary.rows
         ],
+    )
+
+
+@router.get("/volume-profile", response_model=VolumeProfileOut)
+async def get_volume_profile(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    bins: int = Query(default=volume_profile.DEFAULT_BINS),
+    value_area: float = Query(default=volume_profile.DEFAULT_VALUE_AREA),
+) -> VolumeProfileOut:
+    """Volume distributed across price, with POC and value area.
+
+    Each bar's volume is spread over its high-low range, so the histogram is a
+    reconstruction from OHLCV rather than tick-level data. The value area is
+    the contiguous band around the POC holding ``value_area`` percent of the
+    window volume.
+    """
+    profile = await _service(request).volume_profile(
+        tenant.id, symbol, interval, from_ms, to_ms, bins, value_area
+    )
+    return VolumeProfileOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bins=[
+            VolumeBinOut(
+                price_low=row.price_low,
+                price_high=row.price_high,
+                volume=row.volume,
+                buy_volume=row.buy_volume,
+                sell_volume=row.sell_volume,
+            )
+            for row in profile.bins
+        ],
+        poc=profile.poc,
+        value_area_low=profile.value_area_low,
+        value_area_high=profile.value_area_high,
+        total_volume=profile.total_volume,
+        buy_volume=profile.buy_volume,
+        sell_volume=profile.sell_volume,
     )
 
 

@@ -4,6 +4,7 @@ import CandleChart from "../components/CandleChart";
 import ChartDescription from "../components/ChartDescription";
 import DepthPanel from "../components/DepthPanel";
 import OrderFlowPanel from "../components/OrderFlowPanel";
+import VolumeProfilePanel from "../components/VolumeProfilePanel";
 import IndicatorChart, {
   type IndicatorChartSeries,
 } from "../components/IndicatorChart";
@@ -455,6 +456,7 @@ export default function MarketData() {
       </div>
 
       <DepthPanel symbol={symbol} />
+      <VolumeProfilePanel symbol={symbol} interval={interval_} />
       <OrderFlowPanel symbol={symbol} interval={interval_} />
 
       <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">

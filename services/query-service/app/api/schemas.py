@@ -115,6 +115,33 @@ class ScreenerOut(BaseModel):
     rows: list[ScreenerRowOut]
 
 
+class VolumeBinOut(BaseModel):
+    """One price bucket of a volume profile."""
+
+    price_low: float
+    price_high: float
+    volume: float
+    buy_volume: float
+    sell_volume: float
+
+
+class VolumeProfileOut(BaseModel):
+    """A price-volume histogram with its point of control and value area."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bins: list[VolumeBinOut]
+    # Midpoint of the busiest bin; null when the window traded no volume.
+    poc: float | None
+    value_area_low: float | None
+    value_area_high: float | None
+    total_volume: float
+    buy_volume: float
+    sell_volume: float
+
+
 class SymbolsOut(BaseModel):
     symbols: list[str]
 

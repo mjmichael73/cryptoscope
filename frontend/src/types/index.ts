@@ -55,6 +55,31 @@ export interface DepthBook {
   snapshots: DepthSnapshot[];
 }
 
+/** One price bucket of a volume profile. */
+export interface VolumeProfileBin {
+  price_low: number;
+  price_high: number;
+  volume: number;
+  buy_volume: number;
+  sell_volume: number;
+}
+
+/** A price-volume histogram with its point of control and value area. */
+export interface VolumeProfile {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bins: VolumeProfileBin[];
+  /** Midpoint of the busiest bin; null when the window traded no volume. */
+  poc: number | null;
+  value_area_low: number | null;
+  value_area_high: number | null;
+  total_volume: number;
+  buy_volume: number;
+  sell_volume: number;
+}
+
 /** One bar of the order-flow view with its taker split and divergence mark. */
 export interface OrderFlowRow {
   open_time_ms: number;

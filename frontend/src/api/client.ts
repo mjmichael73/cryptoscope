@@ -29,6 +29,7 @@ import type {
   Strategy,
   StrategyBacktest,
   SymbolSummary,
+  VolumeProfile,
   Watchlist,
 } from '../types';
 
@@ -192,6 +193,20 @@ export const client = {
     if (toMs) p.set('to_ms', String(toMs));
     if (lookback) p.set('lookback', String(lookback));
     return api(`/v1/orderflow?${p}`);
+  },
+
+  getVolumeProfile(
+    symbol: string,
+    interval: string,
+    fromMs?: number,
+    toMs?: number,
+    bins?: number,
+  ): Promise<VolumeProfile> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (fromMs) p.set('from_ms', String(fromMs));
+    if (toMs) p.set('to_ms', String(toMs));
+    if (bins) p.set('bins', String(bins));
+    return api(`/v1/volume-profile?${p}`);
   },
 
   createStrategy(input: {
