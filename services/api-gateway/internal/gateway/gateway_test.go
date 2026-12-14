@@ -908,6 +908,40 @@ func TestAnchoredVwapProxiesToQueryService(t *testing.T) {
 	}
 }
 
+func TestRiskProxiesToQueryService(t *testing.T) {
+	received := make(chan string, 1)
+	queryBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received <- r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("X-Tenant-Id") + " " + r.Header.Get("X-Internal-Auth")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"symbol":"BTCUSDT","drawdowns":[]}`))
+	}))
+	defer queryBackend.Close()
+
+	gw := New(nil, &config.Config{
+		DevMode:           true,
+		QueryHTTP:         queryBackend.URL,
+		CommandHTTP:       "http://localhost:18002",
+		AlertHTTP:         "http://localhost:18003",
+		InternalAuthToken: "shared-token",
+	}, newSlog(&strings.Builder{}), nil, nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/risk?symbol=BTCUSDT&interval=1h", nil)
+	req.Header.Set("X-Tenant-Id", "tenant-test")
+	w := httptest.NewRecorder()
+	gw.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected query proxy 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if got := w.Body.String(); !strings.Contains(got, `"drawdowns":[]`) {
+		t.Fatalf("expected proxied risk body, got %s", got)
+	}
+	want := "GET /v1/risk?symbol=BTCUSDT&interval=1h tenant-test shared-token"
+	if got := <-received; got != want {
+		t.Fatalf("query service received %q, want %q", got, want)
+	}
+}
+
 func TestCorrelationProxiesToQueryService(t *testing.T) {
 	received := make(chan string, 1)
 	queryBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

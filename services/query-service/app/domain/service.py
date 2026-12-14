@@ -17,6 +17,7 @@ from app.domain import (
     levels,
     orderflow,
     replay,
+    risk,
     screening,
     volume_profile,
 )
@@ -269,6 +270,31 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return anchored_vwap.build(candles, anchor_ms, bands)
+
+    async def get_risk(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+    ) -> risk.RiskReport:
+        """Return, dispersion, tail, and drawdown statistics for one series.
+
+        The interval decides the annualization factor, so the same window at
+        `1m` and `1d` intentionally reports different volatility and ratios.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return risk.build(candles, interval)
 
     async def get_large_prints(
         self,

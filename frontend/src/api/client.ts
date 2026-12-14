@@ -29,6 +29,7 @@ import type {
   NotificationDigest,
   NotificationSettings,
   OrderFlow,
+  RiskReport,
   RuleExpression,
   ScreenerSnapshot,
   Strategy,
@@ -240,6 +241,18 @@ export const client = {
     if (anchorMs !== undefined) p.set('anchor_ms', String(anchorMs));
     if (bands !== undefined) p.set('bands', String(bands));
     return api(`/v1/anchored-vwap?${p}`);
+  },
+
+  getRisk(
+    symbol: string,
+    interval: string,
+    fromMs?: number,
+    toMs?: number,
+  ): Promise<RiskReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (fromMs) p.set('from_ms', String(fromMs));
+    if (toMs) p.set('to_ms', String(toMs));
+    return api(`/v1/risk?${p}`);
   },
 
   createStrategy(input: {

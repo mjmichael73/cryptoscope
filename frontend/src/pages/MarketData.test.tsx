@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MarketData from './MarketData';
 
-const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace } = vi.hoisted(() => ({
+const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getRisk, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
   getCandles: vi.fn(),
   getIndicators: vi.fn(),
@@ -12,6 +12,7 @@ const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrd
   getOrderFlow: vi.fn(),
   getLevels: vi.fn(),
   getAnchoredVwap: vi.fn(),
+  getRisk: vi.fn(),
   getVolumeProfile: vi.fn(),
   listChartWorkspaces: vi.fn(),
   createChartWorkspace: vi.fn(),
@@ -19,7 +20,7 @@ const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrd
 }));
 
 vi.mock('../api/client', () => ({
-  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace },
+  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getRisk, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace },
 }));
 
 vi.mock('../hooks/useCandleStream', () => ({
@@ -84,6 +85,27 @@ beforeEach(() => {
     anchor_ms: 0,
     bands: 2,
     points: [],
+  });
+  getRisk.mockReset().mockResolvedValue({
+    symbol: 'BTCUSDT',
+    interval: '1m',
+    from_ms: 0,
+    to_ms: 0,
+    bars: 0,
+    first_close: null,
+    last_close: null,
+    total_return_pct: null,
+    annualized_volatility_pct: null,
+    sharpe: null,
+    sortino: null,
+    max_drawdown_pct: 0,
+    current_drawdown_pct: 0,
+    var_95_pct: null,
+    expected_shortfall_95_pct: null,
+    win_rate_pct: null,
+    best_bar_pct: null,
+    worst_bar_pct: null,
+    drawdowns: [],
   });
   getVolumeProfile.mockReset().mockResolvedValue({
     symbol: 'BTCUSDT',

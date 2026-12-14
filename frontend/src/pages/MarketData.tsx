@@ -4,6 +4,7 @@ import CandleChart from "../components/CandleChart";
 import ChartDescription from "../components/ChartDescription";
 import DepthPanel from "../components/DepthPanel";
 import OrderFlowPanel from "../components/OrderFlowPanel";
+import RiskPanel from "../components/RiskPanel";
 import VolumeProfilePanel from "../components/VolumeProfilePanel";
 import IndicatorChart, {
   type IndicatorChartSeries,
@@ -618,6 +619,7 @@ export default function MarketData() {
       <DepthPanel symbol={symbol} />
       <VolumeProfilePanel symbol={symbol} interval={interval_} />
       <OrderFlowPanel symbol={symbol} interval={interval_} />
+      <RiskPanel symbol={symbol} interval={interval_} />
 
       <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

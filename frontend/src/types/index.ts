@@ -119,6 +119,37 @@ export interface AnchoredVwapSeries {
   points: AnchoredVwapPoint[];
 }
 
+/** One fall from a peak to a trough, and the bar that recovered it. */
+export interface DrawdownEpisode {
+  peak_ms: number;
+  trough_ms: number;
+  drawdown_pct: number;
+  recovery_ms: number | null;
+}
+
+/** Return, dispersion, tail, and drawdown summary for one window. */
+export interface RiskReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  first_close: number | null;
+  last_close: number | null;
+  total_return_pct: number | null;
+  annualized_volatility_pct: number | null;
+  sharpe: number | null;
+  sortino: number | null;
+  max_drawdown_pct: number;
+  current_drawdown_pct: number;
+  var_95_pct: number | null;
+  expected_shortfall_95_pct: number | null;
+  win_rate_pct: number | null;
+  best_bar_pct: number | null;
+  worst_bar_pct: number | null;
+  drawdowns: DrawdownEpisode[];
+}
+
 /** One rule's share of the trigger history. */
 export interface RuleInsight {
   rule_id: string;

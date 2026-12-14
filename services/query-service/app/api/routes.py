@@ -31,6 +31,7 @@ from app.api.schemas import (
     DepthLevelOut,
     DepthOut,
     DepthSnapshotOut,
+    DrawdownEpisodeOut,
     IndicatorBatchOut,
     IndicatorPointOut,
     LargePrintListOut,
@@ -41,6 +42,7 @@ from app.api.schemas import (
     OrderFlowOut,
     OrderFlowRowOut,
     RelativeStrengthOut,
+    RiskOut,
     ScreenerOut,
     ScreenerRowOut,
     SymbolSearchOut,
@@ -49,7 +51,7 @@ from app.api.schemas import (
     VolumeBinOut,
     VolumeProfileOut,
 )
-from app.domain import anchored_vwap, correlation, levels, screening, volume_profile
+from app.domain import anchored_vwap, correlation, levels, risk, screening, volume_profile
 from app.domain.service import QueryService
 from app.infra.asset_search import search_assets, search_market_pairs
 
@@ -307,6 +309,50 @@ async def get_anchored_vwap(
                 cumulative_volume=point.cumulative_volume,
             )
             for point in result.points
+        ],
+    )
+
+
+@router.get("/risk", response_model=RiskOut)
+async def get_risk(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+) -> RiskOut:
+    """Return, volatility, ratios, tail loss, and drawdown episodes."""
+    result = await _service(request).get_risk(
+        tenant.id, symbol, interval, from_ms, to_ms
+    )
+    return RiskOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        first_close=result.first_close,
+        last_close=result.last_close,
+        total_return_pct=result.total_return_pct,
+        annualized_volatility_pct=result.annualized_volatility_pct,
+        sharpe=result.sharpe,
+        sortino=result.sortino,
+        max_drawdown_pct=result.max_drawdown_pct,
+        current_drawdown_pct=result.current_drawdown_pct,
+        var_95_pct=result.var_95_pct,
+        expected_shortfall_95_pct=result.expected_shortfall_95_pct,
+        win_rate_pct=result.win_rate_pct,
+        best_bar_pct=result.best_bar_pct,
+        worst_bar_pct=result.worst_bar_pct,
+        drawdowns=[
+            DrawdownEpisodeOut(
+                peak_ms=episode.peak_ms,
+                trough_ms=episode.trough_ms,
+                drawdown_pct=episode.drawdown_pct,
+                recovery_ms=episode.recovery_ms,
+            )
+            for episode in result.drawdowns
         ],
     )
 

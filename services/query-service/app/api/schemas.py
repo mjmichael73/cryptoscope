@@ -191,6 +191,39 @@ class AnchoredVwapOut(BaseModel):
     points: list[AnchoredVwapPointOut]
 
 
+class DrawdownEpisodeOut(BaseModel):
+    """One fall from a peak to a trough and, if recovered, back."""
+
+    peak_ms: int
+    trough_ms: int
+    drawdown_pct: float
+    recovery_ms: int | None
+
+
+class RiskOut(BaseModel):
+    """Return, dispersion, tail, and drawdown summary for one window."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    first_close: float | None
+    last_close: float | None
+    total_return_pct: float | None
+    annualized_volatility_pct: float | None
+    sharpe: float | None
+    sortino: float | None
+    max_drawdown_pct: float
+    current_drawdown_pct: float
+    var_95_pct: float | None
+    expected_shortfall_95_pct: float | None
+    win_rate_pct: float | None
+    best_bar_pct: float | None
+    worst_bar_pct: float | None
+    drawdowns: list[DrawdownEpisodeOut]
+
+
 class CorrelationPairOut(BaseModel):
     """One pair of the correlation matrix, upper triangle only."""
 
