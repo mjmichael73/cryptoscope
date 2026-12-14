@@ -14,6 +14,7 @@ import { alignPrintsToCandles, largestPrintPerCandle } from "../lib/prints";
 import type {
   BacktestTrigger,
   Candle,
+  CandlePattern,
   IndicatorPoint,
   LargePrint,
   PriceLevel,
@@ -37,6 +38,8 @@ interface Props {
   prints?: LargePrint[];
   /** Clustered support and resistance prices drawn as horizontal lines. */
   levels?: PriceLevel[];
+  /** Candlestick pattern hits drawn as markers on their bar. */
+  patterns?: CandlePattern[];
 }
 
 function formatTime(ms: number): string {
@@ -50,6 +53,7 @@ export default function CandleChart({
   overlays = [],
   prints = [],
   levels = [],
+  patterns = [],
 }: Props) {
   // Recharts draws one point per row and series, so a bar with several prints
   // shows its largest buy and largest sell; the count is stated in the page.
@@ -65,6 +69,17 @@ export default function CandleChart({
     ...overlay,
     values: new Map(overlay.points.map((point) => [point.time_ms, point.value])),
   }));
+  // A bar can match several patterns; the chart keeps one marker per
+  // direction so overlapping hits do not stack on the same point.
+  const patternByOpen = new Map<
+    number,
+    { bullish?: number; bearish?: number; neutral?: number }
+  >();
+  for (const hit of patterns) {
+    const row = patternByOpen.get(hit.open_time_ms) ?? {};
+    if (row[hit.direction] === undefined) row[hit.direction] = hit.price;
+    patternByOpen.set(hit.open_time_ms, row);
+  }
   const data = candles.map((c) => {
     const row: Record<string, string | number | undefined> = {
       ...c,
@@ -73,6 +88,9 @@ export default function CandleChart({
       trigger_close: markerCloseByOpen.get(c.open_time_ms),
       large_buy: printPoints.buy.get(c.open_time_ms)?.price,
       large_sell: printPoints.sell.get(c.open_time_ms)?.price,
+      pattern_bullish: patternByOpen.get(c.open_time_ms)?.bullish,
+      pattern_bearish: patternByOpen.get(c.open_time_ms)?.bearish,
+      pattern_neutral: patternByOpen.get(c.open_time_ms)?.neutral,
     };
     for (const overlay of overlayValues) {
       row[overlay.key] = overlay.values.get(c.open_time_ms);
@@ -174,6 +192,33 @@ export default function CandleChart({
             name="Large taker sell"
             fill="#ef4444"
             shape="triangle"
+            isAnimationActive={false}
+          />
+        )}
+        {patterns.some((hit) => hit.direction === "bullish") && (
+          <Scatter
+            dataKey="pattern_bullish"
+            name="Bullish pattern"
+            fill="#22c55e"
+            shape="triangle"
+            isAnimationActive={false}
+          />
+        )}
+        {patterns.some((hit) => hit.direction === "bearish") && (
+          <Scatter
+            dataKey="pattern_bearish"
+            name="Bearish pattern"
+            fill="#ef4444"
+            shape="diamond"
+            isAnimationActive={false}
+          />
+        )}
+        {patterns.some((hit) => hit.direction === "neutral") && (
+          <Scatter
+            dataKey="pattern_neutral"
+            name="Neutral pattern"
+            fill="#fbbf24"
+            shape="cross"
             isAnimationActive={false}
           />
         )}

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MarketData from './MarketData';
 
-const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getRisk, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace } = vi.hoisted(() => ({
+const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
   getCandles: vi.fn(),
   getIndicators: vi.fn(),
@@ -12,6 +12,7 @@ const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrd
   getOrderFlow: vi.fn(),
   getLevels: vi.fn(),
   getAnchoredVwap: vi.fn(),
+  getPatterns: vi.fn(),
   getRisk: vi.fn(),
   getVolumeProfile: vi.fn(),
   listChartWorkspaces: vi.fn(),
@@ -20,7 +21,7 @@ const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrd
 }));
 
 vi.mock('../api/client', () => ({
-  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getRisk, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace },
+  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace },
 }));
 
 vi.mock('../hooks/useCandleStream', () => ({
@@ -30,12 +31,13 @@ vi.mock('../hooks/useCandleStream', () => ({
 
 // Charts need layout measurements; record the series each one receives.
 vi.mock('../components/CandleChart', () => ({
-  default: ({ overlays, prints, levels }: { overlays?: unknown[]; prints?: unknown[]; levels?: unknown[] }) => (
+  default: ({ overlays, prints, levels, patterns }: { overlays?: unknown[]; prints?: unknown[]; levels?: unknown[]; patterns?: unknown[] }) => (
     <div
       data-testid="candle-chart"
       data-overlays={String(overlays?.length ?? 0)}
       data-prints={String(prints?.length ?? 0)}
       data-levels={String(levels?.length ?? 0)}
+      data-patterns={String(patterns?.length ?? 0)}
     />
   ),
 }));
@@ -85,6 +87,13 @@ beforeEach(() => {
     anchor_ms: 0,
     bands: 2,
     points: [],
+  });
+  getPatterns.mockReset().mockResolvedValue({
+    symbol: 'BTCUSDT',
+    interval: '1m',
+    from_ms: 0,
+    to_ms: 0,
+    patterns: [],
   });
   getRisk.mockReset().mockResolvedValue({
     symbol: 'BTCUSDT',
@@ -223,6 +232,29 @@ describe('MarketData page', () => {
 
     await user.click(screen.getByRole('checkbox', { name: 'Large prints' }));
     expect(chart).toHaveAttribute('data-prints', '0');
+  });
+
+  it('marks candlestick patterns on the chart and can hide them', async () => {
+    const user = userEvent.setup();
+    getPatterns.mockResolvedValue({
+      symbol: 'BTCUSDT',
+      interval: '1m',
+      from_ms: 0,
+      to_ms: 60_000,
+      patterns: [
+        { open_time_ms: 0, pattern: 'hammer', direction: 'bullish', price: 100 },
+        { open_time_ms: 60_000, pattern: 'doji', direction: 'neutral', price: 101 },
+      ],
+    });
+    render(<MarketData />);
+
+    const chart = await screen.findByTestId('candle-chart');
+    await waitFor(() => expect(chart).toHaveAttribute('data-patterns', '2'));
+    expect(getPatterns).toHaveBeenCalledWith('BTCUSDT', '1m');
+    expect(await screen.findByText(/hammer/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Candlestick patterns' }));
+    expect(chart).toHaveAttribute('data-patterns', '0');
   });
 
   it('draws support and resistance levels on the candle chart', async () => {

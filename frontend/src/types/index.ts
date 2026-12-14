@@ -119,6 +119,23 @@ export interface AnchoredVwapSeries {
   points: AnchoredVwapPoint[];
 }
 
+/** One detected candlestick pattern on one bar. */
+export interface CandlePattern {
+  open_time_ms: number;
+  pattern: string;
+  direction: 'bullish' | 'bearish' | 'neutral';
+  price: number;
+}
+
+/** Candlestick patterns for one candle window. */
+export interface PatternReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  patterns: CandlePattern[];
+}
+
 /** One fall from a peak to a trough, and the bar that recovered it. */
 export interface DrawdownEpisode {
   peak_ms: number;

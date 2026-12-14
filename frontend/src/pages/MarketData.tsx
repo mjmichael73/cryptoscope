@@ -16,6 +16,7 @@ import { anchoredVwapOverlays } from "../lib/anchoredVwap";
 import type {
   AnchoredVwapSeries,
   Candle,
+  CandlePattern,
   ChartWorkspace,
   IndicatorPoint,
   IndicatorSeries,
@@ -125,6 +126,8 @@ export default function MarketData() {
   const [priceLevels, setPriceLevels] = useState<PriceLevel[]>([]);
   const [anchoredVwap, setAnchoredVwap] = useState<AnchoredVwapSeries | null>(null);
   const [showAnchoredVwap, setShowAnchoredVwap] = useState(false);
+  const [candlePatterns, setCandlePatterns] = useState<CandlePattern[]>([]);
+  const [showPatterns, setShowPatterns] = useState(true);
   const [showPrints, setShowPrints] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeDescription, setActiveDescription] = useState<{ title: string; text: string } | null>(null);
@@ -212,6 +215,17 @@ export default function MarketData() {
     }
   }, [symbol, interval_]);
 
+  // Pattern hits are read from the same candle window; a failure keeps the
+  // previous markers instead of blanking them.
+  const loadPatterns = useCallback(async () => {
+    try {
+      const r = await client.getPatterns(symbol, interval_);
+      setCandlePatterns(r.patterns);
+    } catch {
+      // Keep the previous markers.
+    }
+  }, [symbol, interval_]);
+
   // Anchored VWAP is an extra read on the same candles; it is fetched only
   // while the overlay is enabled, and a failure keeps the previous series.
   const loadAnchoredVwap = useCallback(async () => {
@@ -273,12 +287,13 @@ export default function MarketData() {
       void loadIndicators();
       void loadPrints();
       void loadLevels();
+      void loadPatterns();
     };
 
     refresh();
     const timer = window.setInterval(refresh, 60_000);
     return () => window.clearInterval(timer);
-  }, [loadCandles, loadIndicators, loadPrints, loadLevels, symbol, interval_]);
+  }, [loadCandles, loadIndicators, loadPrints, loadLevels, loadPatterns, symbol, interval_]);
 
   useEffect(() => {
     if (!symbol) return;
@@ -586,6 +601,16 @@ export default function MarketData() {
             />
             Anchored VWAP
           </label>
+          <label className="flex items-center gap-2 text-xs text-gray-400">
+            <input
+              type="checkbox"
+              aria-label="Candlestick patterns"
+              checked={showPatterns}
+              onChange={() => setShowPatterns((previous) => !previous)}
+              className="accent-violet-500"
+            />
+            Patterns
+          </label>
           <span
             aria-live="polite"
             className={`rounded-full px-2.5 py-1 text-xs ${
@@ -612,7 +637,25 @@ export default function MarketData() {
             ]}
             prints={showPrints ? prints : []}
             levels={priceLevels}
+            patterns={showPatterns ? candlePatterns : []}
           />
+        )}
+        {showPatterns && candlePatterns.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-gray-500">
+            <span>Recent patterns:</span>
+            {candlePatterns
+              .slice(-5)
+              .reverse()
+              .map((hit) => (
+                <span
+                  key={`${hit.open_time_ms}-${hit.pattern}`}
+                  className="rounded bg-gray-800 px-2 py-0.5 text-gray-300"
+                >
+                  {hit.pattern.replaceAll("_", " ")} ·{" "}
+                  {new Date(hit.open_time_ms).toLocaleTimeString()}
+                </span>
+              ))}
+          </div>
         )}
       </div>
 

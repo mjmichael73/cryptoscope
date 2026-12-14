@@ -16,6 +16,7 @@ from app.domain import (
     indicators,
     levels,
     orderflow,
+    patterns,
     replay,
     risk,
     screening,
@@ -295,6 +296,31 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return risk.build(candles, interval)
+
+    async def get_patterns(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+    ) -> tuple[patterns.PatternHit, ...]:
+        """Classic candlestick patterns detected in one candle window.
+
+        Every bar can contribute several hits; the tuple is ordered by bar
+        time and then pattern name so the response is stable.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return patterns.detect(candles)
 
     async def get_large_prints(
         self,

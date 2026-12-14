@@ -26,6 +26,7 @@ from app.api.schemas import (
     AnchoredVwapPointOut,
     AssetSearchOut,
     CandleOut,
+    CandlePatternOut,
     CorrelationOut,
     CorrelationPairOut,
     DepthLevelOut,
@@ -41,6 +42,7 @@ from app.api.schemas import (
     MarketPairSearchOut,
     OrderFlowOut,
     OrderFlowRowOut,
+    PatternsOut,
     RelativeStrengthOut,
     RiskOut,
     ScreenerOut,
@@ -51,7 +53,15 @@ from app.api.schemas import (
     VolumeBinOut,
     VolumeProfileOut,
 )
-from app.domain import anchored_vwap, correlation, levels, risk, screening, volume_profile
+from app.domain import (
+    anchored_vwap,
+    correlation,
+    levels,
+    patterns,
+    risk,
+    screening,
+    volume_profile,
+)
 from app.domain.service import QueryService
 from app.infra.asset_search import search_assets, search_market_pairs
 
@@ -353,6 +363,36 @@ async def get_risk(
                 recovery_ms=episode.recovery_ms,
             )
             for episode in result.drawdowns
+        ],
+    )
+
+
+@router.get("/patterns", response_model=PatternsOut)
+async def get_patterns(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+) -> PatternsOut:
+    """Classic candlestick patterns with their direction and bar price."""
+    hits = await _service(request).get_patterns(
+        tenant.id, symbol, interval, from_ms, to_ms
+    )
+    return PatternsOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        patterns=[
+            CandlePatternOut(
+                open_time_ms=hit.open_time_ms,
+                pattern=hit.pattern,
+                direction=hit.direction,
+                price=hit.price,
+            )
+            for hit in hits
         ],
     )
 

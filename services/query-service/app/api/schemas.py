@@ -224,6 +224,26 @@ class RiskOut(BaseModel):
     drawdowns: list[DrawdownEpisodeOut]
 
 
+class CandlePatternOut(BaseModel):
+    """One detected pattern on one bar."""
+
+    open_time_ms: int
+    pattern: str
+    # "bullish", "bearish", or "neutral".
+    direction: str
+    price: float
+
+
+class PatternsOut(BaseModel):
+    """Candlestick patterns for one candle window."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    patterns: list[CandlePatternOut]
+
+
 class CorrelationPairOut(BaseModel):
     """One pair of the correlation matrix, upper triangle only."""
 
