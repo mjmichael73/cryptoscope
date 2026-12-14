@@ -12,6 +12,7 @@ import type {
   CopilotConversation,
   CopilotMessage,
   CopilotReply,
+  CorrelationSnapshot,
   DeliveryAttempt,
   DepthBook,
   IndicatorPoint,
@@ -290,6 +291,21 @@ export const client = {
       sigma: String(sigma),
     });
     return api(`/v1/screener?${p}`);
+  },
+
+  getCorrelation(
+    interval = '1h',
+    days = 7,
+    benchmark = 'BTCUSDT',
+    minBars = 20,
+  ): Promise<CorrelationSnapshot> {
+    const p = new URLSearchParams({
+      interval,
+      days: String(days),
+      benchmark,
+      min_bars: String(minBars),
+    });
+    return api(`/v1/correlation?${p}`);
   },
 
   createStreamToken(

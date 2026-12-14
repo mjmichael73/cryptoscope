@@ -4,10 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenerRow } from "../types";
 import Screener from "./Screener";
 
-const { getScreener } = vi.hoisted(() => ({ getScreener: vi.fn() }));
+const { getScreener, getCorrelation } = vi.hoisted(() => ({
+  getScreener: vi.fn(),
+  getCorrelation: vi.fn(),
+}));
 
 vi.mock("../api/client", () => ({
-  client: { getScreener },
+  client: { getScreener, getCorrelation },
 }));
 
 function row(overrides: Partial<ScreenerRow>): ScreenerRow {
@@ -46,6 +49,16 @@ function bodyRows() {
 
 beforeEach(() => {
   getScreener.mockReset().mockResolvedValue(snapshot([btc, eth]));
+  getCorrelation.mockReset().mockResolvedValue({
+    interval: "1h",
+    from_ms: 0,
+    to_ms: 1,
+    benchmark: "BTCUSDT",
+    min_bars: 20,
+    symbols: [],
+    pairs: [],
+    relative_strength: [],
+  });
 });
 
 describe("Screener page", () => {

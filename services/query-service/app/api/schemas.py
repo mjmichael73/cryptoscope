@@ -146,6 +146,37 @@ class SymbolsOut(BaseModel):
     symbols: list[str]
 
 
+class CorrelationPairOut(BaseModel):
+    """One pair of the correlation matrix, upper triangle only."""
+
+    a: str
+    b: str
+    # Pearson correlation of aligned log returns; null with too little overlap
+    # or a flat price series.
+    correlation: float | None
+    overlap: int
+
+
+class RelativeStrengthOut(BaseModel):
+    """A symbol's window return against the benchmark, in percentage points."""
+
+    symbol: str
+    return_pct: float | None
+    benchmark_return_pct: float | None
+    excess_pct: float | None
+
+
+class CorrelationOut(BaseModel):
+    interval: str
+    from_ms: int
+    to_ms: int
+    benchmark: str
+    min_bars: int
+    symbols: list[str]
+    pairs: list[CorrelationPairOut]
+    relative_strength: list[RelativeStrengthOut]
+
+
 class AssetSearchCoinOut(BaseModel):
     id: str
     name: str

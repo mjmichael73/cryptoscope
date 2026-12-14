@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from app.domain import indicators, orderflow, replay, screening, volume_profile
+from app.domain import correlation, indicators, orderflow, replay, screening, volume_profile
 from app.domain.errors import ValidationError
 from app.domain.models import Candle, DepthSnapshot, IndicatorPoint, LargePrint, SymbolSummary
 from app.domain.repository import ReadRepository
@@ -41,6 +41,18 @@ class ScreenerResult:
     from_ms: int
     to_ms: int
     rows: list[screening.ScreenerRow]
+
+
+@dataclass(frozen=True)
+class CorrelationResult:
+    """Pairwise correlations and relative strength over one fixed window."""
+
+    interval: str
+    from_ms: int
+    to_ms: int
+    benchmark: str
+    min_bars: int
+    matrix: correlation.CorrelationMatrix
 
 
 class QueryService:
@@ -142,6 +154,45 @@ class QueryService:
             from_ms=start_ms,
             to_ms=end_ms,
             rows=screening.rank(rows),
+        )
+
+    async def correlation(
+        self,
+        tenant_id: str,
+        interval: str = "1h",
+        days: int = 7,
+        benchmark: str = "BTCUSDT",
+        min_bars: int = correlation.DEFAULT_MIN_BARS,
+        to_ms: int | None = None,
+    ) -> CorrelationResult:
+        """Pairwise log-return correlation plus relative strength.
+
+        The read is the same all-symbols candle query the screener uses, so a
+        matrix costs one storage query. ``benchmark`` names the symbol excess
+        returns are measured against; a benchmark with no candles leaves the
+        benchmark and excess columns null rather than guessing.
+        """
+        window_ms = screening.checked_window(interval, days)
+        try:
+            min_bars = correlation.checked_min_bars(min_bars)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        normalized = benchmark.strip().upper()
+        if not normalized:
+            raise ValidationError("benchmark is required")
+        end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
+        start_ms = end_ms - window_ms - screening.INTERVAL_MS[interval]
+
+        series = await self._repo.screener_candles(
+            tenant_id, interval, start_ms, end_ms
+        )
+        return CorrelationResult(
+            interval=interval,
+            from_ms=start_ms,
+            to_ms=end_ms,
+            benchmark=normalized,
+            min_bars=min_bars,
+            matrix=correlation.compute(series, normalized, min_bars),
         )
 
     async def get_large_prints(

@@ -356,6 +356,34 @@ export interface ScreenerSnapshot {
   rows: ScreenerRow[];
 }
 
+/** One pair of the correlation matrix, upper triangle only. */
+export interface CorrelationPair {
+  a: string;
+  b: string;
+  /** Pearson correlation of aligned log returns; null on thin overlap or flat prices. */
+  correlation: number | null;
+  overlap: number;
+}
+
+/** A symbol's window return against the benchmark, in percentage points. */
+export interface RelativeStrength {
+  symbol: string;
+  return_pct: number | null;
+  benchmark_return_pct: number | null;
+  excess_pct: number | null;
+}
+
+export interface CorrelationSnapshot {
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  benchmark: string;
+  min_bars: number;
+  symbols: string[];
+  pairs: CorrelationPair[];
+  relative_strength: RelativeStrength[];
+}
+
 export interface SymbolSummary {
   symbol: string;
   first_open_time_ms: number;

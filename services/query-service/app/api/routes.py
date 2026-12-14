@@ -24,6 +24,8 @@ from app.domain.models import Candle, LargePrint
 from app.api.schemas import (
     AssetSearchOut,
     CandleOut,
+    CorrelationOut,
+    CorrelationPairOut,
     DepthLevelOut,
     DepthOut,
     DepthSnapshotOut,
@@ -34,6 +36,7 @@ from app.api.schemas import (
     MarketPairSearchOut,
     OrderFlowOut,
     OrderFlowRowOut,
+    RelativeStrengthOut,
     ScreenerOut,
     ScreenerRowOut,
     SymbolSearchOut,
@@ -42,7 +45,7 @@ from app.api.schemas import (
     VolumeBinOut,
     VolumeProfileOut,
 )
-from app.domain import screening, volume_profile
+from app.domain import correlation, screening, volume_profile
 from app.domain.service import QueryService
 from app.infra.asset_search import search_assets, search_market_pairs
 
@@ -164,6 +167,53 @@ async def get_screener(
                 sparkline=list(row.sparkline),
             )
             for row in result.rows
+        ],
+    )
+
+
+@router.get("/correlation", response_model=CorrelationOut)
+async def get_correlation(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    interval: IntervalParam = "1h",
+    days: int = Query(default=7, ge=1, le=screening.MAX_DAYS),
+    benchmark: str = Query(default="BTCUSDT", min_length=1),
+    min_bars: int = Query(default=correlation.DEFAULT_MIN_BARS),
+) -> CorrelationOut:
+    """Pairwise correlation and relative strength over one window.
+
+    ``pairs`` is the upper triangle of the matrix (``a`` sorts at or before
+    ``b``), including each symbol's diagonal, so a client mirrors it into a
+    square table. ``min_bars`` is the shared-return count a pair needs before a
+    coefficient is reported.
+    """
+    result = await _service(request).correlation(
+        tenant.id, interval, days, benchmark, min_bars
+    )
+    return CorrelationOut(
+        interval=result.interval,
+        from_ms=result.from_ms,
+        to_ms=result.to_ms,
+        benchmark=result.benchmark,
+        min_bars=result.min_bars,
+        symbols=list(result.matrix.symbols),
+        pairs=[
+            CorrelationPairOut(
+                a=pair.a,
+                b=pair.b,
+                correlation=pair.correlation,
+                overlap=pair.overlap,
+            )
+            for pair in result.matrix.pairs
+        ],
+        relative_strength=[
+            RelativeStrengthOut(
+                symbol=row.symbol,
+                return_pct=row.return_pct,
+                benchmark_return_pct=row.benchmark_return_pct,
+                excess_pct=row.excess_pct,
+            )
+            for row in result.matrix.relative_strength
         ],
     )
 
