@@ -76,6 +76,51 @@ Phase 6 onward. Each phase is independently shippable and gets its own spec and 
 - **Done when:** the copilot answers multi-step questions (for example "compare 1h BTCUSDT last week with ETHUSDT on RSI") using real tool calls; tests cover tool selection, tenant isolation, and confirmation gates; the [LLM chart analysis guide](guides/llm-chart-analysis.md) is extended.
 - **Remaining (December 14, 2026):** streamed SSE responses (the reply is returned as one JSON response), per-tenant token/cost caps, and confirmation-gated draft writes (the tool set is read-only, so there is nothing to confirm yet). Conversations, the two-step tool loop with keyword fallback, tenant scoping, and the Copilot page are delivered.
 
+### Phase 16 — Anchored VWAP and deviation bands
+
+- **Goal:** Anchor the volume-weighted average price at the start of the loaded window (or a chosen timestamp) and draw ±1σ/±2σ bands, so price can be read as stretched or accepted around the volume-weighted mean.
+- **Scope:**
+  - `query-service`: `GET /v1/anchored-vwap` accumulates typical price × volume from the anchor, derives the running variance, and returns the VWAP plus upper and lower bands per candle.
+  - `api-gateway`: proxy the read with the shared internal token.
+  - Frontend: an Anchored VWAP toggle that overlays the line and bands on the Market Data candle chart.
+- **Done when:** bands widen with dispersion and collapse onto the line for a constant-price series; tests cover a mid-window anchor, zero volume, and the band-count bound; the route is documented in [API](API.md).
+
+### Phase 17 — Risk and drawdown report
+
+- **Goal:** Summarize the risk of holding one series over a window: total return, annualized volatility, Sharpe, Sortino, maximum drawdown with its peak and trough, current drawdown, historical VaR and expected shortfall, and win rate.
+- **Scope:**
+  - `query-service`: `GET /v1/risk` derives close-to-close returns from candles, annualizes by the interval's bars per year, and returns the summary plus the largest drawdown episodes.
+  - `api-gateway`: proxy the read.
+  - Frontend: a Risk panel under Market Data with metric cards and the drawdown episodes.
+- **Done when:** a flat series has zero volatility and drawdown, a monotonic decline has a 100% drawdown, and annualization differs per interval; the route is documented.
+
+### Phase 18 — Candlestick pattern scanner
+
+- **Goal:** Detect classic reversal and continuation candles (doji, hammer, shooting star, engulfing, morning/evening star, three white soldiers/black crows) and mark them on the chart.
+- **Scope:**
+  - `query-service`: `GET /v1/patterns` classifies each bar against its neighbours and returns the pattern name, direction, and price.
+  - `api-gateway`: proxy the read.
+  - Frontend: pattern markers on the candle chart with a toggle and a recent-patterns list.
+- **Done when:** each pattern has a positive case and a near-miss negative case, edge bars are handled, and markers align to candle open times; the route is documented.
+
+### Phase 19 — Seasonality heatmap
+
+- **Goal:** Show whether returns cluster by time of day and day of week as a 7×24 heatmap of mean returns with hit rates and sample counts.
+- **Scope:**
+  - `query-service`: `GET /v1/seasonality` groups close-to-close returns by UTC weekday and hour and reports per-cell means, per-hour and per-weekday summaries, and the best/worst cells.
+  - `api-gateway`: proxy the read.
+  - Frontend: a Seasonality panel on Market Data rendering the heatmap with a hover tooltip.
+- **Done when:** cells sum back to the total sample count, empty buckets report null means, and a synthetic repeating series lands in the expected cells; the route is documented.
+
+### Phase 20 — Trade journal chart notes
+
+- **Goal:** Annotate a chart with tenant-owned notes anchored to a candle time and price, so a setup, mistake, or alert can be revisited later.
+- **Scope:**
+  - `command-service`: a `chart_notes` table (migration), idempotent create, list by symbol/interval, get, update, and delete, all tenant-scoped.
+  - `api-gateway`: proxy the command routes.
+  - Frontend: a notes panel on Market Data that adds a note at the latest candle, lists the series' notes, and marks them on the chart.
+- **Done when:** CRUD tests cover validation, cross-tenant `404`s, and idempotent create; the migration and routes are documented.
+
 ## Conventions
 
 - Record completed work in the [history file](archive/roadmap-history.md), not here.
