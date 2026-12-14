@@ -23,12 +23,14 @@ from app.api.schemas import (
     AlertTemplateOut,
     CreateAlertRuleRequest,
     CreatedResponse,
+    CreateStrategyRequest,
     CreateWatchlistRequest,
+    StrategyOut,
     UpdateWatchlistRequest,
     WatchlistOut,
 )
-from app.domain.commands import CreateAlertRule, CreateWatchlist, UpdateWatchlist
-from app.domain.models import ChartAnalysis
+from app.domain.commands import CreateAlertRule, CreateStrategy, CreateWatchlist, UpdateWatchlist
+from app.domain.models import ChartAnalysis, Strategy
 from app.domain.service import CommandService
 from app.domain.templates import ALERT_TEMPLATES
 from app.infra import llm
@@ -256,3 +258,70 @@ async def delete_alert_rule(
     service: Annotated[CommandService, Depends(get_service)],
 ) -> None:
     await service.delete_alert_rule(tenant.id, rule_id)
+
+
+def _strategy_out(strategy: Strategy) -> StrategyOut:
+    return StrategyOut(
+        id=strategy.id,
+        name=strategy.name,
+        symbol=strategy.symbol,
+        interval=strategy.interval,
+        entry_expression=strategy.entry_expression,
+        exit_expression=strategy.exit_expression,
+        position_size=strategy.position_size,
+        enabled=strategy.enabled,
+        created_at=strategy.created_at,
+    )
+
+
+@router.post(
+    "/strategies",
+    response_model=CreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_strategy(
+    body: CreateStrategyRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CreatedResponse:
+    strategy_id = await service.create_strategy(
+        CreateStrategy(
+            tenant_id=tenant.id,
+            idempotency_key=idempotency_key,
+            name=body.name,
+            symbol=body.symbol,
+            interval=body.interval,
+            entry_expression=body.entry_expression,
+            exit_expression=body.exit_expression,
+            position_size=body.position_size,
+        )
+    )
+    return CreatedResponse(id=strategy_id)
+
+
+@router.get("/strategies", response_model=list[StrategyOut])
+async def list_strategies(
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> list[StrategyOut]:
+    strategies = await service.list_strategies(tenant.id)
+    return [_strategy_out(strategy) for strategy in strategies]
+
+
+@router.get("/strategies/{strategy_id}", response_model=StrategyOut)
+async def get_strategy(
+    strategy_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> StrategyOut:
+    return _strategy_out(await service.get_strategy(tenant.id, strategy_id))
+
+
+@router.delete("/strategies/{strategy_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_strategy(
+    strategy_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> None:
+    await service.delete_strategy(tenant.id, strategy_id)

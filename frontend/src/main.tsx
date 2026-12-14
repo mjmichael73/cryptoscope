@@ -14,6 +14,7 @@ import Login from './pages/Login';
 import MarketData from './pages/MarketData';
 import Replay from './pages/Replay';
 import Screener from './pages/Screener';
+import StrategyLab from './pages/StrategyLab';
 import Watchlists from './pages/Watchlists';
 import './index.css';
 
@@ -29,6 +30,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/market-data" element={<MarketData />} />
             <Route path="/screener" element={<Screener />} />
             <Route path="/replay" element={<Replay />} />
+            <Route path="/strategy-lab" element={<StrategyLab />} />
             <Route path="/watchlists" element={<Watchlists />} />
             <Route path="/alert-rules" element={<AlertRules />} />
             <Route path="/notifications" element={<Notifications />} />

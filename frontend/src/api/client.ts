@@ -23,6 +23,8 @@ import type {
   OrderFlow,
   RuleExpression,
   ScreenerSnapshot,
+  Strategy,
+  StrategyBacktest,
   SymbolSummary,
   Watchlist,
 } from '../types';
@@ -187,6 +189,39 @@ export const client = {
     if (toMs) p.set('to_ms', String(toMs));
     if (lookback) p.set('lookback', String(lookback));
     return api(`/v1/orderflow?${p}`);
+  },
+
+  createStrategy(input: {
+    name: string;
+    symbol: string;
+    interval: string;
+    entry_expression: RuleExpression;
+    exit_expression: RuleExpression;
+    position_size: number;
+  }): Promise<{ id: string }> {
+    return api('/v1/strategies', { method: 'POST', body: JSON.stringify(input) });
+  },
+
+  listStrategies(): Promise<Strategy[]> {
+    return api('/v1/strategies');
+  },
+
+  deleteStrategy(id: string): Promise<void> {
+    return api(`/v1/strategies/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  runStrategyBacktest(input: {
+    symbol: string;
+    interval: string;
+    days: number;
+    entry_expression: RuleExpression;
+    exit_expression: RuleExpression;
+    position_size: number;
+  }): Promise<StrategyBacktest> {
+    return api('/v1/strategy-backtests', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
   },
 
   createChartAnalysis(input: {

@@ -85,6 +85,20 @@ Instead of the flat trio, a create request may carry a composite `expression`; t
 
 Watchlist names must contain 1–128 characters. The response includes `id`, `tenant_id`, `name`, `symbols`, and `created_at`. Command-service is the owner of these writes.
 
+## Strategy lab
+
+A strategy is a tenant-owned entry/exit pair saved through command-service and replayed by alert-service over stored candles. Both expressions use the alert-rule expression contract, and every condition must reference the strategy's `symbol`.
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /v1/strategies` | Create; requires `Idempotency-Key`; body `{ "name", "symbol", "interval", "entry_expression", "exit_expression", "position_size" }`; returns `201 {"id": string}` |
+| `GET /v1/strategies` | List the caller's strategies |
+| `GET /v1/strategies/{strategy_id}` | Fetch one; another tenant's strategy is `404` |
+| `DELETE /v1/strategies/{strategy_id}` | Delete one; `204` on success |
+| `POST /v1/strategy-backtests` | Replay a strategy synchronously; body `{ "symbol", "interval", "days", "entry_expression", "exit_expression", "position_size", "to_ms"? }` |
+
+`interval` is one of `1m`, `5m`, `1h`; `position_size` is the fraction of equity committed per trade in `(0, 1]`. The backtest is long-only and close-based: the entry tree opens a position at the triggering bar's close, the exit tree closes it at its bar's close, an entry while long or an exit while flat is ignored, and a position still open at the end is closed on the last bar (`reason: "end"`). The response carries `final_equity`, `total_return_pct`, `win_rate_pct` (null without trades), `max_drawdown_pct`, `exposure_pct`, every fill and round-trip trade, and the mark-to-market equity curve. The range is capped at the same `MAX_BARS` limit as rule backtests, and the candle read is tenant-scoped through query-service. Paper trading on live candle events is not implemented.
+
 ## Alert rules and triggers
 
 These paths are proxied to alert-service:

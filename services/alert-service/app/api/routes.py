@@ -4,6 +4,8 @@ import time
 import uuid
 from typing import Annotated
 
+import httpx
+from cryptoscope_shared.expressions import ExpressionError, canonical_expression, expression_symbols
 from cryptoscope_shared.tenant import TenantIdentity
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import delete, select
@@ -29,15 +31,21 @@ from app.api.schemas import (
     NotificationSettingsOut,
     RuleChannelsIn,
     RuleChannelsOut,
+    StrategyBacktestOut,
+    StrategyBacktestRequest,
+    StrategyEquityPointOut,
+    StrategyFillOut,
+    StrategyTradeOut,
 )
 from app.domain.backtest import MAX_BARS, bar_count
+from app.domain.strategy import simulate
 from app.domain.notifications import (
     DigestSchedule,
     NotificationConfigError,
     QuietHours,
 )
 from app.infra import notification_store
-from app.infra.backfill import INTERVAL_MS, compute_window
+from app.infra.backfill import INTERVAL_MS, compute_window, fetch_closes
 from app.infra.backfill_store import (
     cancel_job,
     create_job,
@@ -350,6 +358,103 @@ async def create_backtest_run(
         symbol_b=rule.symbol_b,
     )
     return _run_out(run)
+
+
+@router.post("/v1/strategy-backtests", response_model=StrategyBacktestOut)
+async def run_strategy_backtest(
+    payload: StrategyBacktestRequest,
+    request: Request,
+    tenant: Tenant,
+) -> StrategyBacktestOut:
+    """Replay a strategy's entry/exit trees over stored candles, synchronously.
+
+    Unlike rule backtests there is no queued run: the simulation is pure and
+    bounded by ``MAX_BARS``, so the response carries the whole equity curve.
+    Scope comes from the gateway-forwarded tenant, and the candle read goes to
+    query-service with that tenant.
+    """
+    if payload.interval not in INTERVAL_MS:
+        raise HTTPException(status_code=422, detail="unsupported interval")
+    bars = bar_count(payload.days, payload.interval)
+    if bars > MAX_BARS:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"backtest range covers {bars} bars at {payload.interval}, more than "
+                f"the {MAX_BARS}-bar limit; reduce days or use a larger interval"
+            ),
+        )
+    now_ms = int(time.time() * 1000)
+    to_ms = payload.to_ms or now_ms
+    if to_ms > now_ms + 60_000:
+        raise HTTPException(status_code=422, detail="to_ms must not be in the future")
+    from_ms = to_ms - payload.days * 86_400_000
+
+    symbol = payload.symbol.strip().upper()
+    try:
+        entry = canonical_expression(payload.entry_expression)
+        exit_ = canonical_expression(payload.exit_expression)
+    except ExpressionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    for label, tree in (("entry", entry), ("exit", exit_)):
+        if symbol not in expression_symbols(tree):
+            raise HTTPException(
+                status_code=422, detail=f"{label} expression must reference {symbol}"
+            )
+
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        closes = await fetch_closes(
+            client,
+            request.app.state.settings,
+            tenant_id=tenant.id,
+            symbol=symbol,
+            interval=payload.interval,
+            from_ms=from_ms,
+            to_ms=to_ms,
+        )
+    if len(closes) < 2:
+        raise HTTPException(status_code=422, detail="no candles in the requested range")
+
+    result = simulate(
+        closes,
+        entry,
+        exit_,
+        symbol=symbol,
+        position_size=payload.position_size,
+    )
+    return StrategyBacktestOut(
+        symbol=symbol,
+        interval=payload.interval,
+        bars=len(closes),
+        final_equity=result.final_equity,
+        total_return_pct=result.total_return_pct,
+        win_rate_pct=result.win_rate_pct,
+        max_drawdown_pct=result.max_drawdown_pct,
+        exposure_pct=result.exposure_pct,
+        fills=[
+            StrategyFillOut(
+                side=fill.side,
+                open_time_ms=fill.open_time_ms,
+                price=fill.price,
+                reason=fill.reason,
+            )
+            for fill in result.fills
+        ],
+        trades=[
+            StrategyTradeOut(
+                entry_time_ms=trade.entry_time_ms,
+                entry_price=trade.entry_price,
+                exit_time_ms=trade.exit_time_ms,
+                exit_price=trade.exit_price,
+                pnl_pct=trade.pnl_pct,
+            )
+            for trade in result.trades
+        ],
+        equity_curve=[
+            StrategyEquityPointOut(open_time_ms=open_time_ms, equity=equity)
+            for open_time_ms, equity in result.equity_curve
+        ],
+    )
 
 
 @router.get("/v1/backtests", response_model=list[BacktestRunOut])

@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     Float,
     ForeignKey,
@@ -177,6 +178,42 @@ class ChartAnalysis(Base):
 
     __table_args__ = (
         Index("ix_chart_analyses_scope_created", "tenant_id", "chart_id", "symbol", "interval", "created_at"),
+    )
+
+
+class Strategy(Base):
+    """Tenant-owned entry/exit rule pair for the strategy lab.
+
+    The two expressions reuse the alert-rule expression contract, so the same
+    canonical tree backs evaluation and the backtest endpoint. ``position_size``
+    is the fraction of equity committed per trade.
+    """
+
+    __tablename__ = "strategies"
+
+    id: Mapped[str] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(
+        UUIDType(), ForeignKey("tenants.id"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    interval: Mapped[str] = mapped_column(String(8), nullable=False, default="1m")
+    entry_expression: Mapped[dict[str, Any]] = mapped_column(
+        JsonDocument(), nullable=False
+    )
+    exit_expression: Mapped[dict[str, Any]] = mapped_column(
+        JsonDocument(), nullable=False
+    )
+    position_size: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "name", name="uq_strategy_tenant_name"),
+        Index("ix_strategy_tenant", "tenant_id"),
     )
 
 

@@ -29,9 +29,9 @@ from cryptoscope_shared.expressions import (
 )
 
 from app.domain import events
-from app.domain.commands import CreateAlertRule, CreateWatchlist, UpdateWatchlist
+from app.domain.commands import CreateAlertRule, CreateStrategy, CreateWatchlist, UpdateWatchlist
 from app.domain.errors import NotFoundError, ValidationError
-from app.domain.models import AlertRule, Watchlist
+from app.domain.models import AlertRule, Strategy, Watchlist
 from app.domain.repository import WriteRepository
 
 
@@ -160,6 +160,66 @@ class CommandService:
         await self._publisher.publish(
             events.alert_rule_deleted(tenant_id, rule.id, rule.symbol)
         )
+
+    async def create_strategy(self, cmd: CreateStrategy) -> str:
+        existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)
+        if existing is not None:
+            return existing
+
+        name = cmd.name.strip()
+        if not name:
+            raise ValidationError("strategy name must not be empty")
+        if cmd.interval not in ALLOWED_INTERVALS:
+            raise ValidationError(
+                f"interval must be one of: {', '.join(sorted(ALLOWED_INTERVALS))}"
+            )
+        if cmd.position_size <= 0 or cmd.position_size > 1:
+            raise ValidationError("position_size must be in (0, 1]")
+        symbol = cmd.symbol.strip().upper()
+        if not symbol:
+            raise ValidationError("symbol is required")
+
+        try:
+            entry = canonical_expression(cmd.entry_expression)
+            exit_ = canonical_expression(cmd.exit_expression)
+        except ExpressionError as exc:
+            raise ValidationError(str(exc)) from exc
+        for label, tree in (("entry", entry), ("exit", exit_)):
+            if symbol not in expression_symbols(tree):
+                raise ValidationError(
+                    f"{label} expression must reference {symbol}"
+                )
+
+        strategy = Strategy(
+            id=str(uuid.uuid4()),
+            tenant_id=cmd.tenant_id,
+            name=name,
+            symbol=symbol,
+            interval=cmd.interval,
+            entry_expression=entry,
+            exit_expression=exit_,
+            position_size=cmd.position_size,
+        )
+        await self._repo.add_strategy(strategy)
+        await self._repo.record_command(cmd.tenant_id, cmd.idempotency_key, strategy.id)
+        await self._repo.commit()
+        return strategy.id
+
+    async def list_strategies(self, tenant_id: str) -> list[Strategy]:
+        return await self._repo.list_strategies(tenant_id)
+
+    async def get_strategy(self, tenant_id: str, strategy_id: str) -> Strategy:
+        strategy = await self._repo.get_strategy(tenant_id, strategy_id)
+        if strategy is None:
+            raise NotFoundError("strategy not found")
+        return strategy
+
+    async def delete_strategy(self, tenant_id: str, strategy_id: str) -> None:
+        strategy = await self._repo.get_strategy(tenant_id, strategy_id)
+        if strategy is None:
+            raise NotFoundError("strategy not found")
+        await self._repo.delete_strategy(strategy)
+        await self._repo.commit()
 
 
 @dataclass(frozen=True)

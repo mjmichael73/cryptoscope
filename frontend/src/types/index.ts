@@ -78,6 +78,40 @@ export interface OrderFlow {
   rows: OrderFlowRow[];
 }
 
+/** A saved entry/exit pair for the strategy lab. */
+export interface Strategy {
+  id: string;
+  name: string;
+  symbol: string;
+  interval: string;
+  entry_expression: RuleExpression;
+  exit_expression: RuleExpression;
+  position_size: number;
+  enabled: boolean;
+  created_at: string;
+}
+
+/** Result of replaying a strategy over stored candles. */
+export interface StrategyBacktest {
+  symbol: string;
+  interval: string;
+  bars: number;
+  final_equity: number;
+  total_return_pct: number;
+  win_rate_pct: number | null;
+  max_drawdown_pct: number;
+  exposure_pct: number;
+  fills: { side: string; open_time_ms: number; price: number; reason: string }[];
+  trades: {
+    entry_time_ms: number;
+    entry_price: number;
+    exit_time_ms: number;
+    exit_price: number;
+    pnl_pct: number;
+  }[];
+  equity_curve: { open_time_ms: number; equity: number }[];
+}
+
 /** A large print aligned to the candle whose window contains it. */
 export interface PrintMarker {
   time_ms: number;

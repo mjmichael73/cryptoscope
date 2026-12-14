@@ -1,0 +1,352 @@
+import { useCallback, useEffect, useState } from "react";
+import { client } from "../api/client";
+import type { Comparator, RuleCondition, Strategy, StrategyBacktest } from "../types";
+
+const INTERVALS = ["1m", "5m", "1h"];
+const ENTRY_COMPARATORS: Comparator[] = ["above", "crosses_above", "rsi_above"];
+const EXIT_COMPARATORS: Comparator[] = ["below", "crosses_below", "rsi_below"];
+const BACKTEST_DAYS = 7;
+/** How many equity points the mini curve draws. */
+export const EQUITY_POINTS = 60;
+
+function condition(
+  symbol: string,
+  comparator: Comparator,
+  threshold: number,
+): RuleCondition {
+  return { type: "condition", symbol, comparator, threshold };
+}
+
+function equityPoints(result: StrategyBacktest): number[] {
+  const curve = result.equity_curve.slice(-EQUITY_POINTS);
+  if (curve.length === 0) return [];
+  const min = Math.min(...curve.map((point) => point.equity));
+  const max = Math.max(...curve.map((point) => point.equity));
+  const span = max - min || 1;
+  return curve.map((point) => ((point.equity - min) / span) * 100);
+}
+
+/**
+ * Strategy Lab: save entry/exit rule pairs, then replay them over history.
+ * Definitions persist through command-service; the backtest runs in
+ * alert-service against stored candles, so the browser only displays results.
+ */
+export default function StrategyLab() {
+  const [symbols, setSymbols] = useState<string[]>([]);
+  const [strategies, setStrategies] = useState<Strategy[]>([]);
+  const [name, setName] = useState("");
+  const [symbol, setSymbol] = useState("");
+  const [interval_, setInterval_] = useState("1m");
+  const [entryComparator, setEntryComparator] = useState<Comparator>("above");
+  const [entryThreshold, setEntryThreshold] = useState(0);
+  const [exitComparator, setExitComparator] = useState<Comparator>("below");
+  const [exitThreshold, setExitThreshold] = useState(0);
+  const [positionSize, setPositionSize] = useState(1);
+  const [results, setResults] = useState<Record<string, StrategyBacktest>>({});
+  const [busyId, setBusyId] = useState("");
+  const [error, setError] = useState("");
+
+  const refresh = useCallback(async () => {
+    try {
+      setStrategies(await client.listStrategies());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load strategies");
+    }
+  }, []);
+
+  useEffect(() => {
+    client
+      .listSymbols()
+      .then(({ symbols }) => {
+        setSymbols(symbols);
+        setSymbol((current) => current || symbols[0] || "");
+      })
+      .catch(() => setError("Could not load symbols"));
+    void refresh();
+  }, [refresh]);
+
+  const create = async () => {
+    setError("");
+    if (!name.trim() || !symbol) {
+      setError("name and symbol are required");
+      return;
+    }
+    try {
+      await client.createStrategy({
+        name: name.trim(),
+        symbol,
+        interval: interval_,
+        entry_expression: condition(symbol, entryComparator, entryThreshold),
+        exit_expression: condition(symbol, exitComparator, exitThreshold),
+        position_size: positionSize,
+      });
+      setName("");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the strategy");
+    }
+  };
+
+  const runBacktest = async (strategy: Strategy) => {
+    setBusyId(strategy.id);
+    setError("");
+    try {
+      const result = await client.runStrategyBacktest({
+        symbol: strategy.symbol,
+        interval: strategy.interval,
+        days: BACKTEST_DAYS,
+        entry_expression: strategy.entry_expression,
+        exit_expression: strategy.exit_expression,
+        position_size: strategy.position_size,
+      });
+      setResults((previous) => ({ ...previous, [strategy.id]: result }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Backtest failed");
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const remove = async (id: string) => {
+    setError("");
+    try {
+      await client.deleteStrategy(id);
+      setResults((previous) => {
+        const next = { ...previous };
+        delete next[id];
+        return next;
+      });
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete the strategy");
+    }
+  };
+
+  return (
+    <div className="space-y-6 max-w-6xl">
+      <div>
+        <h2 className="text-xl font-bold">Strategy Lab</h2>
+        <p className="text-sm text-gray-500 mt-1">
+          Save entry/exit rules and replay them over history
+        </p>
+      </div>
+
+      {error && (
+        <div className="rounded-lg border border-red-800 bg-red-900/20 p-3 text-sm text-red-400">
+          {error}
+        </div>
+      )}
+
+      <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
+        <h3 className="mb-3 text-sm font-medium text-gray-300">New strategy</h3>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="text-xs text-gray-400">
+            Name
+            <input
+              className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-sm"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Breakout"
+            />
+          </label>
+          <label className="text-xs text-gray-400">
+            Symbol
+            <select
+              className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-sm"
+              value={symbol}
+              onChange={(e) => setSymbol(e.target.value)}
+            >
+              {symbols.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="text-xs text-gray-400">
+            Interval
+            <div className="mt-1 flex gap-1">
+              {INTERVALS.map((iv) => (
+                <button
+                  key={iv}
+                  type="button"
+                  onClick={() => setInterval_(iv)}
+                  className={`rounded px-3 py-1.5 text-xs font-medium ${
+                    interval_ === iv
+                      ? "bg-violet-600 text-white"
+                      : "bg-gray-800 text-gray-400 hover:bg-gray-700"
+                  }`}
+                >
+                  {iv}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className="text-xs text-gray-400">
+            Position size (0-1)
+            <input
+              type="number"
+              min={0.05}
+              max={1}
+              step={0.05}
+              className="mt-1 w-full rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-sm"
+              value={positionSize}
+              onChange={(e) => setPositionSize(Number(e.target.value))}
+            />
+          </label>
+          <div className="text-xs text-gray-400">
+            Entry
+            <div className="mt-1 flex gap-1">
+              <select
+                aria-label="Entry comparator"
+                className="rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs"
+                value={entryComparator}
+                onChange={(e) => setEntryComparator(e.target.value as Comparator)}
+              >
+                {ENTRY_COMPARATORS.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <input
+                aria-label="Entry threshold"
+                type="number"
+                className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs"
+                value={entryThreshold}
+                onChange={(e) => setEntryThreshold(Number(e.target.value))}
+              />
+            </div>
+          </div>
+          <div className="text-xs text-gray-400">
+            Exit
+            <div className="mt-1 flex gap-1">
+              <select
+                aria-label="Exit comparator"
+                className="rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs"
+                value={exitComparator}
+                onChange={(e) => setExitComparator(e.target.value as Comparator)}
+              >
+                {EXIT_COMPARATORS.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <input
+                aria-label="Exit threshold"
+                type="number"
+                className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs"
+                value={exitThreshold}
+                onChange={(e) => setExitThreshold(Number(e.target.value))}
+              />
+            </div>
+          </div>
+          <div className="flex items-end">
+            <button
+              type="button"
+              onClick={() => void create()}
+              className="rounded bg-violet-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-violet-500"
+            >
+              Save strategy
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        {strategies.length === 0 && (
+          <p className="text-sm text-gray-500">No strategies saved yet.</p>
+        )}
+        {strategies.map((strategy) => {
+          const result = results[strategy.id];
+          const points = result ? equityPoints(result) : [];
+          return (
+            <div
+              key={strategy.id}
+              className="rounded-lg border border-gray-800 bg-gray-900 p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-medium text-gray-200">{strategy.name}</h3>
+                  <p className="text-xs text-gray-500">
+                    {strategy.symbol} · {strategy.interval} · position{" "}
+                    {(strategy.position_size * 100).toFixed(0)}%
+                  </p>
+                </div>
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void runBacktest(strategy)}
+                    disabled={busyId === strategy.id}
+                    className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-gray-300 hover:bg-gray-700 disabled:opacity-50"
+                  >
+                    {busyId === strategy.id ? "Running…" : "Run backtest"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void remove(strategy.id)}
+                    className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-red-400 hover:bg-gray-700"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+
+              {result && (
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div className="flex flex-wrap gap-4 text-xs">
+                    <span className="text-gray-400">
+                      Return{" "}
+                      <span
+                        className={
+                          result.total_return_pct >= 0 ? "text-emerald-400" : "text-red-400"
+                        }
+                      >
+                        {result.total_return_pct.toFixed(2)}%
+                      </span>
+                    </span>
+                    <span className="text-gray-400">
+                      Final equity{" "}
+                      <span className="font-mono text-gray-300">
+                        {result.final_equity.toFixed(2)}
+                      </span>
+                    </span>
+                    <span className="text-gray-400">
+                      Win rate{" "}
+                      <span className="font-mono text-gray-300">
+                        {result.win_rate_pct === null
+                          ? "n/a"
+                          : `${result.win_rate_pct.toFixed(1)}%`}
+                      </span>
+                    </span>
+                    <span className="text-gray-400">
+                      Max drawdown{" "}
+                      <span className="font-mono text-red-400">
+                        {result.max_drawdown_pct.toFixed(2)}%
+                      </span>
+                    </span>
+                    <span className="text-gray-400">
+                      Trades <span className="font-mono text-gray-300">{result.trades.length}</span>
+                    </span>
+                  </div>
+                  {points.length > 0 && (
+                    <div className="flex h-12 items-end gap-px" aria-label="Equity curve">
+                      {points.map((height, index) => (
+                        <div
+                          key={index}
+                          className="flex-1 rounded-t bg-violet-700"
+                          style={{ height: `${Math.max(4, height)}%` }}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

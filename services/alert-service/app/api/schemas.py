@@ -218,3 +218,49 @@ class DigestOut(BaseModel):
     error: str | None = None
     created_at: datetime
     sent_at: datetime | None = None
+
+
+class StrategyBacktestRequest(BaseModel):
+    """A saved strategy's trees plus the window to replay them over."""
+
+    symbol: str = Field(min_length=1, max_length=32)
+    interval: str = "1m"
+    days: int = Field(default=7, ge=1, le=90)
+    entry_expression: dict[str, Any]
+    exit_expression: dict[str, Any]
+    position_size: float = Field(default=1.0, gt=0, le=1)
+    to_ms: int | None = None
+
+
+class StrategyFillOut(BaseModel):
+    side: str
+    open_time_ms: int
+    price: float
+    reason: str
+
+
+class StrategyTradeOut(BaseModel):
+    entry_time_ms: int
+    entry_price: float
+    exit_time_ms: int
+    exit_price: float
+    pnl_pct: float
+
+
+class StrategyEquityPointOut(BaseModel):
+    open_time_ms: int
+    equity: float
+
+
+class StrategyBacktestOut(BaseModel):
+    symbol: str
+    interval: str
+    bars: int
+    final_equity: float
+    total_return_pct: float
+    win_rate_pct: float | None
+    max_drawdown_pct: float
+    exposure_pct: float
+    fills: list[StrategyFillOut]
+    trades: list[StrategyTradeOut]
+    equity_curve: list[StrategyEquityPointOut]

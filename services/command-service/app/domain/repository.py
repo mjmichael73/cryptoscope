@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from app.domain.models import AlertRule, Watchlist
+from app.domain.models import AlertRule, Strategy, Watchlist
 
 
 class WriteRepository(Protocol):
@@ -39,3 +39,12 @@ class WriteRepository(Protocol):
         ...
 
     async def soft_delete_alert_rule(self, rule: AlertRule) -> None: ...
+
+    async def add_strategy(self, strategy: Strategy) -> None: ...
+
+    async def list_strategies(self, tenant_id: str) -> list[Strategy]: ...
+
+    async def get_strategy(self, tenant_id: str, strategy_id: str) -> Strategy | None:
+        ...
+
+    async def delete_strategy(self, strategy: Strategy) -> None: ...

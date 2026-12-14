@@ -63,6 +63,7 @@ Phase 6 onward. Each phase is independently shippable and gets its own spec and 
   - `alert-service`: a backtest runner on the existing candle read path producing equity curve, drawdown, win rate, and a trade list; a paper-trading loop that opens and closes virtual positions on live candle events and records fills.
   - Frontend: a Strategy Lab page with a condition builder, backtest results (equity curve and trade table), and a paper portfolio dashboard with P&L.
 - **Done when:** a seeded strategy backtests reproducibly for the same range and parameters, and a paper position survives a service restart; migrations and docs are updated.
+- **Remaining (December 14, 2026):** live paper trading (a loop that opens virtual positions on candle events and persists fills) is not implemented. Strategy CRUD, the synchronous close-based backtest with equity curve, and the Strategy Lab page are delivered.
 
 ### Phase 10 — Conversational market copilot
 

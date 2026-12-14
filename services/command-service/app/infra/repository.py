@@ -10,7 +10,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.models import AlertRule, ProcessedCommand, Watchlist
+from app.domain.models import AlertRule, ProcessedCommand, Strategy, Watchlist
 
 
 class SqlAlchemyWriteRepository:
@@ -78,4 +78,28 @@ class SqlAlchemyWriteRepository:
         return result.scalar_one_or_none()
 
     async def soft_delete_alert_rule(self, rule: AlertRule) -> None:
+        await self._session.flush()
+
+    async def add_strategy(self, strategy: Strategy) -> None:
+        self._session.add(strategy)
+        await self._session.flush()
+
+    async def list_strategies(self, tenant_id: str) -> list[Strategy]:
+        result = await self._session.execute(
+            select(Strategy)
+            .where(Strategy.tenant_id == tenant_id)
+            .order_by(Strategy.created_at.desc())
+        )
+        return list(result.scalars().all())
+
+    async def get_strategy(self, tenant_id: str, strategy_id: str) -> Strategy | None:
+        result = await self._session.execute(
+            select(Strategy).where(
+                Strategy.id == strategy_id, Strategy.tenant_id == tenant_id
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def delete_strategy(self, strategy: Strategy) -> None:
+        await self._session.delete(strategy)
         await self._session.flush()

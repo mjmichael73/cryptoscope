@@ -39,3 +39,21 @@ class UpdateWatchlist:
     watchlist_id: str
     name: str
     symbols: list[str]
+
+
+@dataclass(frozen=True)
+class CreateStrategy:
+    """A saved entry/exit pair for the strategy lab.
+
+    Both trees follow the alert-rule expression contract. ``symbol`` is the
+    series the backtest reads; every condition must reference it.
+    """
+
+    tenant_id: str
+    idempotency_key: str
+    name: str
+    symbol: str
+    interval: str
+    entry_expression: dict[str, object]
+    exit_expression: dict[str, object]
+    position_size: float = 1.0

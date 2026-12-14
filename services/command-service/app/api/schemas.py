@@ -84,3 +84,35 @@ class WatchlistOut(BaseModel):
 class UpdateWatchlistRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     symbols: list[str] = Field(default_factory=list)
+
+
+class CreateStrategyRequest(BaseModel):
+    """A saved entry/exit pair; both trees follow the alert expression contract."""
+
+    name: str = Field(min_length=1, max_length=128)
+    symbol: str = Field(min_length=1, max_length=32)
+    interval: str = "1m"
+    entry_expression: dict[str, Any]
+    exit_expression: dict[str, Any]
+    position_size: float = Field(default=1.0, gt=0, le=1)
+
+    @field_validator("interval")
+    @classmethod
+    def interval_must_be_supported(cls, value: str) -> str:
+        if value not in ALLOWED_INTERVALS:
+            raise ValueError(
+                f"interval must be one of: {', '.join(sorted(ALLOWED_INTERVALS))}"
+            )
+        return value
+
+
+class StrategyOut(BaseModel):
+    id: str
+    name: str
+    symbol: str
+    interval: str
+    entry_expression: dict[str, Any]
+    exit_expression: dict[str, Any]
+    position_size: float
+    enabled: bool
+    created_at: datetime

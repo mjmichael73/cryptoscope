@@ -15,7 +15,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.domain import events
-from app.domain.models import AlertRule, Watchlist
+from app.domain.models import AlertRule, Strategy, Watchlist
 from app.main import create_app
 from app.settings import Settings
 
@@ -41,6 +41,7 @@ class FakeRepository:
     def __init__(self) -> None:
         self.watchlists: dict[str, Watchlist] = {}
         self.alert_rules: dict[str, AlertRule] = {}
+        self.strategies: dict[str, Strategy] = {}
         self._ledger: dict[tuple[str, str], str] = {}
         self._pending: list[object] = []
         self._pending_ledger: list[tuple[str, str, str]] = []
@@ -63,6 +64,8 @@ class FakeRepository:
                 self.watchlists[item.id] = item
             elif isinstance(item, AlertRule):
                 self.alert_rules[item.id] = item
+            elif isinstance(item, Strategy):
+                self.strategies[item.id] = item
         for tenant_id, key, resource_id in self._pending_ledger:
             self._ledger[(tenant_id, key)] = resource_id
         self._pending.clear()
@@ -92,6 +95,22 @@ class FakeRepository:
 
     async def soft_delete_alert_rule(self, rule: AlertRule) -> None:
         self.alert_rules[rule.id] = rule
+
+    async def add_strategy(self, strategy: Strategy) -> None:
+        self._pending.append(strategy)
+
+    async def list_strategies(self, tenant_id: str) -> list[Strategy]:
+        mine = [s for s in self.strategies.values() if s.tenant_id == tenant_id]
+        return sorted(mine, key=lambda s: s.created_at, reverse=True)
+
+    async def get_strategy(self, tenant_id: str, strategy_id: str) -> Strategy | None:
+        strategy = self.strategies.get(strategy_id)
+        if strategy is not None and strategy.tenant_id == tenant_id:
+            return strategy
+        return None
+
+    async def delete_strategy(self, strategy: Strategy) -> None:
+        self.strategies.pop(strategy.id, None)
 
 
 @pytest.fixture
