@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from app.domain.models import AlertRule, Strategy, Watchlist
+from app.domain.models import AlertRule, CopilotConversation, CopilotMessage, Strategy, Watchlist
 
 
 class WriteRepository(Protocol):
@@ -48,3 +48,25 @@ class WriteRepository(Protocol):
         ...
 
     async def delete_strategy(self, strategy: Strategy) -> None: ...
+
+    async def add_copilot_conversation(
+        self, conversation: CopilotConversation
+    ) -> None: ...
+
+    async def list_copilot_conversations(
+        self, tenant_id: str, limit: int
+    ) -> list[CopilotConversation]: ...
+
+    async def get_copilot_conversation(
+        self, tenant_id: str, conversation_id: str
+    ) -> CopilotConversation | None: ...
+
+    async def add_copilot_message(self, message: CopilotMessage) -> None: ...
+
+    async def list_copilot_messages(
+        self, tenant_id: str, conversation_id: str, limit: int
+    ) -> list[CopilotMessage]: ...
+
+    async def count_copilot_messages(
+        self, tenant_id: str, conversation_id: str
+    ) -> int: ...

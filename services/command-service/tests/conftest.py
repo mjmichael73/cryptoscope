@@ -15,7 +15,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.domain import events
-from app.domain.models import AlertRule, Strategy, Watchlist
+from app.domain.models import AlertRule, CopilotConversation, CopilotMessage, Strategy, Watchlist
 from app.main import create_app
 from app.settings import Settings
 
@@ -42,6 +42,8 @@ class FakeRepository:
         self.watchlists: dict[str, Watchlist] = {}
         self.alert_rules: dict[str, AlertRule] = {}
         self.strategies: dict[str, Strategy] = {}
+        self.copilot_conversations: dict[str, CopilotConversation] = {}
+        self.copilot_messages: list[CopilotMessage] = []
         self._ledger: dict[tuple[str, str], str] = {}
         self._pending: list[object] = []
         self._pending_ledger: list[tuple[str, str, str]] = []
@@ -66,6 +68,10 @@ class FakeRepository:
                 self.alert_rules[item.id] = item
             elif isinstance(item, Strategy):
                 self.strategies[item.id] = item
+            elif isinstance(item, CopilotConversation):
+                self.copilot_conversations[item.id] = item
+            elif isinstance(item, CopilotMessage):
+                self.copilot_messages.append(item)
         for tenant_id, key, resource_id in self._pending_ledger:
             self._ledger[(tenant_id, key)] = resource_id
         self._pending.clear()
@@ -111,6 +117,41 @@ class FakeRepository:
 
     async def delete_strategy(self, strategy: Strategy) -> None:
         self.strategies.pop(strategy.id, None)
+
+    async def add_copilot_conversation(self, conversation: CopilotConversation) -> None:
+        self._pending.append(conversation)
+
+    async def list_copilot_conversations(self, tenant_id: str, limit: int):
+        mine = [
+            c for c in self.copilot_conversations.values() if c.tenant_id == tenant_id
+        ]
+        return mine[:limit]
+
+    async def get_copilot_conversation(self, tenant_id: str, conversation_id: str):
+        conversation = self.copilot_conversations.get(conversation_id)
+        if conversation is not None and conversation.tenant_id == tenant_id:
+            return conversation
+        return None
+
+    async def add_copilot_message(self, message: CopilotMessage) -> None:
+        self._pending.append(message)
+
+    async def list_copilot_messages(
+        self, tenant_id: str, conversation_id: str, limit: int
+    ):
+        mine = [
+            m
+            for m in self.copilot_messages
+            if m.tenant_id == tenant_id and m.conversation_id == conversation_id
+        ]
+        return mine[:limit]
+
+    async def count_copilot_messages(self, tenant_id: str, conversation_id: str) -> int:
+        return sum(
+            1
+            for m in self.copilot_messages
+            if m.tenant_id == tenant_id and m.conversation_id == conversation_id
+        )
 
 
 @pytest.fixture

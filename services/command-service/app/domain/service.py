@@ -28,10 +28,16 @@ from cryptoscope_shared.expressions import (
     primary_condition,
 )
 
-from app.domain import events
+from app.domain import copilot, events
 from app.domain.commands import CreateAlertRule, CreateStrategy, CreateWatchlist, UpdateWatchlist
 from app.domain.errors import NotFoundError, ValidationError
-from app.domain.models import AlertRule, Strategy, Watchlist
+from app.domain.models import (
+    AlertRule,
+    CopilotConversation,
+    CopilotMessage,
+    Strategy,
+    Watchlist,
+)
 from app.domain.repository import WriteRepository
 
 
@@ -220,6 +226,67 @@ class CommandService:
             raise NotFoundError("strategy not found")
         await self._repo.delete_strategy(strategy)
         await self._repo.commit()
+
+    async def create_copilot_conversation(
+        self, tenant_id: str, title: str = ""
+    ) -> str:
+        conversation = CopilotConversation(
+            id=str(uuid.uuid4()),
+            tenant_id=tenant_id,
+            title=title.strip()[:128],
+        )
+        await self._repo.add_copilot_conversation(conversation)
+        await self._repo.commit()
+        return conversation.id
+
+    async def list_copilot_conversations(
+        self, tenant_id: str, limit: int = 50
+    ) -> list[CopilotConversation]:
+        return await self._repo.list_copilot_conversations(tenant_id, limit)
+
+    async def get_copilot_conversation(
+        self, tenant_id: str, conversation_id: str
+    ) -> CopilotConversation:
+        conversation = await self._repo.get_copilot_conversation(
+            tenant_id, conversation_id
+        )
+        if conversation is None:
+            raise NotFoundError("copilot conversation not found")
+        return conversation
+
+    async def append_copilot_message(
+        self,
+        tenant_id: str,
+        conversation_id: str,
+        role: str,
+        content: str,
+        tool: dict[str, object] | None = None,
+    ) -> CopilotMessage:
+        """Persist one turn, refusing to grow a conversation without bound."""
+        await self.get_copilot_conversation(tenant_id, conversation_id)
+        count = await self._repo.count_copilot_messages(tenant_id, conversation_id)
+        if count >= copilot.MAX_CONVERSATION_MESSAGES:
+            raise ValidationError("conversation is full; start a new one")
+
+        message = CopilotMessage(
+            id=str(uuid.uuid4()),
+            conversation_id=conversation_id,
+            tenant_id=tenant_id,
+            role=role,
+            content=content,
+            tool=tool,
+        )
+        await self._repo.add_copilot_message(message)
+        await self._repo.commit()
+        return message
+
+    async def list_copilot_messages(
+        self, tenant_id: str, conversation_id: str, limit: int = 200
+    ) -> list[CopilotMessage]:
+        await self.get_copilot_conversation(tenant_id, conversation_id)
+        return await self._repo.list_copilot_messages(
+            tenant_id, conversation_id, limit
+        )
 
 
 @dataclass(frozen=True)

@@ -7,10 +7,17 @@ resource row consistent.
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.models import AlertRule, ProcessedCommand, Strategy, Watchlist
+from app.domain.models import (
+    AlertRule,
+    CopilotConversation,
+    CopilotMessage,
+    ProcessedCommand,
+    Strategy,
+    Watchlist,
+)
 
 
 class SqlAlchemyWriteRepository:
@@ -103,3 +110,62 @@ class SqlAlchemyWriteRepository:
     async def delete_strategy(self, strategy: Strategy) -> None:
         await self._session.delete(strategy)
         await self._session.flush()
+
+    async def add_copilot_conversation(
+        self, conversation: CopilotConversation
+    ) -> None:
+        self._session.add(conversation)
+        await self._session.flush()
+
+    async def list_copilot_conversations(
+        self, tenant_id: str, limit: int
+    ) -> list[CopilotConversation]:
+        result = await self._session.execute(
+            select(CopilotConversation)
+            .where(CopilotConversation.tenant_id == tenant_id)
+            .order_by(CopilotConversation.updated_at.desc())
+            .limit(limit)
+        )
+        return list(result.scalars().all())
+
+    async def get_copilot_conversation(
+        self, tenant_id: str, conversation_id: str
+    ) -> CopilotConversation | None:
+        result = await self._session.execute(
+            select(CopilotConversation).where(
+                CopilotConversation.id == conversation_id,
+                CopilotConversation.tenant_id == tenant_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def add_copilot_message(self, message: CopilotMessage) -> None:
+        self._session.add(message)
+        await self._session.flush()
+
+    async def list_copilot_messages(
+        self, tenant_id: str, conversation_id: str, limit: int
+    ) -> list[CopilotMessage]:
+        result = await self._session.execute(
+            select(CopilotMessage)
+            .where(
+                CopilotMessage.tenant_id == tenant_id,
+                CopilotMessage.conversation_id == conversation_id,
+            )
+            .order_by(CopilotMessage.created_at)
+            .limit(limit)
+        )
+        return list(result.scalars().all())
+
+    async def count_copilot_messages(
+        self, tenant_id: str, conversation_id: str
+    ) -> int:
+        result = await self._session.execute(
+            select(func.count())
+            .select_from(CopilotMessage)
+            .where(
+                CopilotMessage.tenant_id == tenant_id,
+                CopilotMessage.conversation_id == conversation_id,
+            )
+        )
+        return int(result.scalar_one())

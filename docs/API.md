@@ -99,6 +99,19 @@ A strategy is a tenant-owned entry/exit pair saved through command-service and r
 
 `interval` is one of `1m`, `5m`, `1h`; `position_size` is the fraction of equity committed per trade in `(0, 1]`. The backtest is long-only and close-based: the entry tree opens a position at the triggering bar's close, the exit tree closes it at its bar's close, an entry while long or an exit while flat is ignored, and a position still open at the end is closed on the last bar (`reason: "end"`). The response carries `final_equity`, `total_return_pct`, `win_rate_pct` (null without trades), `max_drawdown_pct`, `exposure_pct`, every fill and round-trip trade, and the mark-to-market equity curve. The range is capped at the same `MAX_BARS` limit as rule backtests, and the candle read is tenant-scoped through query-service. Paper trading on live candle events is not implemented.
 
+## Market copilot
+
+The copilot answers market-data questions in tenant-owned conversations. Each turn is a two-step LLM loop over the same provider configuration as chart analysis (`LLM_*`): the model first returns a JSON tool request, command-service runs that read-only tool against query-service (candles, indicators, large prints, depth, order flow, screener, or the symbol list) with the caller's tenant and the shared internal token, and a second call turns the summarized result into the answer. A malformed planning reply falls back to keyword intent, so an obvious question still reads real data. Tool set is read-only: there are no write actions to confirm.
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /v1/copilot/conversations` | Create a conversation; body `{ "title"?: string }`; returns `201 {"id": string}` |
+| `GET /v1/copilot/conversations` | List the caller's conversations, most recently updated first |
+| `GET /v1/copilot/conversations/{conversation_id}/messages` | List the conversation's turns; another tenant's conversation is `404` |
+| `POST /v1/copilot/conversations/{conversation_id}/messages` | Send `{ "content": string }`; returns the assistant message plus the `tool` metadata (`tool`, `path`, `params`) it used |
+
+A question is capped at 2,000 characters and a conversation at 200 messages; the tool result is summarized and truncated (6,000 characters) before it reaches the model. The API key stays server-side.
+
 ## Alert rules and triggers
 
 These paths are proxied to alert-service:

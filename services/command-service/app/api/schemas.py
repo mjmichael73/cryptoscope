@@ -116,3 +116,31 @@ class StrategyOut(BaseModel):
     position_size: float
     enabled: bool
     created_at: datetime
+
+
+class CreateCopilotConversationRequest(BaseModel):
+    title: str = Field(default="", max_length=128)
+
+
+class CopilotConversationOut(BaseModel):
+    id: str
+    title: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class CopilotMessageOut(BaseModel):
+    id: str
+    role: str
+    content: str
+    tool: dict[str, Any] | None = None
+    created_at: datetime
+
+
+class CopilotMessageRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class CopilotReplyOut(BaseModel):
+    message: CopilotMessageOut
+    tool: dict[str, Any] | None = None

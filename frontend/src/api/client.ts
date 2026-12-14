@@ -9,6 +9,9 @@ import type {
   BacktestRun,
   Candle,
   ChartAnalysis,
+  CopilotConversation,
+  CopilotMessage,
+  CopilotReply,
   DeliveryAttempt,
   DepthBook,
   IndicatorPoint,
@@ -221,6 +224,28 @@ export const client = {
     return api('/v1/strategy-backtests', {
       method: 'POST',
       body: JSON.stringify(input),
+    });
+  },
+
+  createCopilotConversation(title = ''): Promise<{ id: string }> {
+    return api('/v1/copilot/conversations', {
+      method: 'POST',
+      body: JSON.stringify({ title }),
+    });
+  },
+
+  listCopilotConversations(): Promise<CopilotConversation[]> {
+    return api('/v1/copilot/conversations');
+  },
+
+  listCopilotMessages(conversationId: string): Promise<CopilotMessage[]> {
+    return api(`/v1/copilot/conversations/${encodeURIComponent(conversationId)}/messages`);
+  },
+
+  sendCopilotMessage(conversationId: string, content: string): Promise<CopilotReply> {
+    return api(`/v1/copilot/conversations/${encodeURIComponent(conversationId)}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ content }),
     });
   },
 

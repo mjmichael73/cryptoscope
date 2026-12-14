@@ -217,6 +217,51 @@ class Strategy(Base):
     )
 
 
+class CopilotConversation(Base):
+    """Tenant-owned chat thread for the market copilot."""
+
+    __tablename__ = "copilot_conversations"
+
+    id: Mapped[str] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(
+        UUIDType(), ForeignKey("tenants.id"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+    __table_args__ = (
+        Index("ix_copilot_conversations_tenant", "tenant_id", "updated_at"),
+    )
+
+
+class CopilotMessage(Base):
+    """One turn of a copilot conversation.
+
+    ``tool`` records the executed tool call (name, path, parameters) so an
+    answer can be audited against the data it cited; it is null for user turns
+    and for answers that used no tool.
+    """
+
+    __tablename__ = "copilot_messages"
+
+    id: Mapped[str] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
+    conversation_id: Mapped[str] = mapped_column(
+        UUIDType(), ForeignKey("copilot_conversations.id"), nullable=False
+    )
+    tenant_id: Mapped[str] = mapped_column(UUIDType(), nullable=False)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    tool: Mapped[dict[str, Any] | None] = mapped_column(JsonDocument(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    __table_args__ = (
+        Index("ix_copilot_messages_conversation", "conversation_id", "created_at"),
+    )
+
+
 class ProcessedCommand(Base):
     """Idempotency ledger.
 

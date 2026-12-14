@@ -112,6 +112,28 @@ export interface StrategyBacktest {
   equity_curve: { open_time_ms: number; equity: number }[];
 }
 
+/** One copilot chat thread. */
+export interface CopilotConversation {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One copilot turn; ``tool`` records the read the answer used. */
+export interface CopilotMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  tool: { tool: string; path: string; params: Record<string, string> } | null;
+  created_at: string;
+}
+
+export interface CopilotReply {
+  message: CopilotMessage;
+  tool: { tool: string; path: string; params: Record<string, string> } | null;
+}
+
 /** A large print aligned to the candle whose window contains it. */
 export interface PrintMarker {
   time_ms: number;

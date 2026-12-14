@@ -33,9 +33,13 @@ _DEFAULT_AUTH_HEADERS = {
 _BEARER_FORMATS = {"openai", "openai_responses"}
 
 
-def analyze(settings: Settings, prompt: str) -> str:
-    """Send one chart-analysis prompt and return the assistant's text."""
-    url, body, headers = _request_spec(settings, prompt)
+def analyze(settings: Settings, prompt: str, *, system: str | None = None) -> str:
+    """Send one prompt and return the assistant's text.
+
+    ``system`` overrides the chart-analysis system prompt; the copilot uses it
+    for its planning and answering steps.
+    """
+    url, body, headers = _request_spec(settings, prompt, system or _SYSTEM_PROMPT)
     request = urllib.request.Request(
         url, data=json.dumps(body).encode(), headers=headers
     )
@@ -62,7 +66,7 @@ def _open(request: urllib.request.Request, timeout: int):
 
 
 def _request_spec(
-    settings: Settings, prompt: str
+    settings: Settings, prompt: str, system: str = _SYSTEM_PROMPT
 ) -> tuple[str, dict[str, Any], dict[str, str]]:
     """The URL, JSON body, and headers for one provider format."""
     api_format = settings.llm_api_format.strip().lower()
@@ -80,7 +84,7 @@ def _request_spec(
     if api_format == "google":
         url = _google_url(base_url, settings.llm_model)
         body = {
-            "systemInstruction": {"parts": [{"text": _SYSTEM_PROMPT}]},
+            "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {
                 "temperature": 0.3,
@@ -92,7 +96,7 @@ def _request_spec(
         body = {
             "model": settings.llm_model,
             "max_tokens": settings.llm_max_tokens,
-            "system": _SYSTEM_PROMPT,
+            "system": system,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.3,
         }
@@ -100,7 +104,7 @@ def _request_spec(
         url = _openai_responses_url(base_url)
         body = {
             "model": settings.llm_model,
-            "instructions": _SYSTEM_PROMPT,
+            "instructions": system,
             "input": prompt,
             "max_output_tokens": settings.llm_max_tokens,
         }
@@ -109,7 +113,7 @@ def _request_spec(
         body = {
             "model": settings.llm_model,
             "messages": [
-                {"role": "system", "content": _SYSTEM_PROMPT},
+                {"role": "system", "content": system},
                 {"role": "user", "content": prompt},
             ],
             "temperature": 0.3,

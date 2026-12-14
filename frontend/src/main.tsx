@@ -8,6 +8,7 @@ import AlertRules from './pages/AlertRules';
 import Notifications from './pages/Notifications';
 import AlertTriggers from './pages/AlertTriggers';
 import Callback from './pages/Callback';
+import Copilot from './pages/Copilot';
 import Dashboard from './pages/Dashboard';
 import Health from './pages/Health';
 import Login from './pages/Login';
@@ -31,6 +32,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/screener" element={<Screener />} />
             <Route path="/replay" element={<Replay />} />
             <Route path="/strategy-lab" element={<StrategyLab />} />
+            <Route path="/copilot" element={<Copilot />} />
             <Route path="/watchlists" element={<Watchlists />} />
             <Route path="/alert-rules" element={<AlertRules />} />
             <Route path="/notifications" element={<Notifications />} />

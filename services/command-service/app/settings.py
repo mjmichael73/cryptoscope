@@ -25,6 +25,11 @@ class Settings(BaseServiceSettings):
     events_topic: str = Field(default="domain.events", alias="KAFKA_TOPIC_EVENTS")
 
     http_port: int = Field(default=8002, alias="COMMAND_SERVICE_HTTP_PORT")
+    # Read side the copilot calls for market data. It uses the shared internal
+    # token, like alert-service's backfill and backtest reads.
+    query_service_url: str = Field(
+        default="http://query-service:8001", alias="QUERY_SERVICE_URL"
+    )
     llm_api_key: str = Field(default="", alias="LLM_API_KEY")
     llm_base_url: str = Field(default="https://api.openai.com/v1", alias="LLM_BASE_URL")
     llm_model: str = Field(default="gpt-4o-mini", alias="LLM_MODEL")

@@ -8,6 +8,7 @@ const links = [
   { to: '/screener', label: 'Screener', icon: '⌗' },
   { to: '/replay', label: 'Replay', icon: '⟲' },
   { to: '/strategy-lab', label: 'Strategy Lab', icon: '⚗' },
+  { to: '/copilot', label: 'Copilot', icon: '✦' },
   { to: '/watchlists', label: 'Watchlists', icon: '☰' },
   { to: '/alert-rules', label: 'Alert Rules', icon: '⚑' },
   { to: '/notifications', label: 'Notifications', icon: '✉' },

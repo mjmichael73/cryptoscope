@@ -10,8 +10,9 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
+import httpx
 from cryptoscope_shared.tenant import TenantIdentity
 from fastapi import APIRouter, Depends, Query, Request, status
 from pydantic import BaseModel, Field
@@ -21,16 +22,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_idempotency_key, require_tenant
 from app.api.schemas import (
     AlertTemplateOut,
+    CopilotConversationOut,
+    CopilotMessageOut,
+    CopilotMessageRequest,
+    CopilotReplyOut,
     CreateAlertRuleRequest,
     CreatedResponse,
+    CreateCopilotConversationRequest,
     CreateStrategyRequest,
     CreateWatchlistRequest,
     StrategyOut,
     UpdateWatchlistRequest,
     WatchlistOut,
 )
+from app.domain import copilot
 from app.domain.commands import CreateAlertRule, CreateStrategy, CreateWatchlist, UpdateWatchlist
-from app.domain.models import ChartAnalysis, Strategy
+from app.domain.models import ChartAnalysis, CopilotMessage, Strategy
 from app.domain.service import CommandService
 from app.domain.templates import ALERT_TEMPLATES
 from app.infra import llm
@@ -325,3 +332,132 @@ async def delete_strategy(
     service: Annotated[CommandService, Depends(get_service)],
 ) -> None:
     await service.delete_strategy(tenant.id, strategy_id)
+
+
+def _copilot_message_out(message: CopilotMessage) -> CopilotMessageOut:
+    return CopilotMessageOut(
+        id=message.id,
+        role=message.role,
+        content=message.content,
+        tool=message.tool,
+        created_at=message.created_at,
+    )
+
+
+async def _execute_copilot_tool(
+    settings: Any, tenant_id: str, call: copilot.ToolCall
+) -> tuple[dict[str, Any], str]:
+    """Run one read-only tool against query-service and summarize the result.
+
+    A failed tool is reported to the model as context instead of failing the
+    chat: the answer can still say what it could not check.
+    """
+    path, params = copilot.tool_path(call)
+    meta: dict[str, Any] = {"tool": call.tool, "path": path, "params": params}
+    headers = {"X-Tenant-Id": tenant_id}
+    if settings.internal_auth_token:
+        headers["X-Internal-Auth"] = settings.internal_auth_token
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(
+                settings.query_service_url.rstrip("/") + path,
+                params=params,
+                headers=headers,
+            )
+            response.raise_for_status()
+            payload = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        return meta, f"The {call.tool} tool failed: {exc.__class__.__name__}."
+
+    if isinstance(payload, dict) and "candles" in payload and call.tool == "candles":
+        payload = payload["candles"]
+    return meta, copilot.summarize(call.tool, payload)
+
+
+@router.post(
+    "/copilot/conversations",
+    response_model=CreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_copilot_conversation(
+    body: CreateCopilotConversationRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CreatedResponse:
+    conversation_id = await service.create_copilot_conversation(tenant.id, body.title)
+    return CreatedResponse(id=conversation_id)
+
+
+@router.get("/copilot/conversations", response_model=list[CopilotConversationOut])
+async def list_copilot_conversations(
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> list[CopilotConversationOut]:
+    conversations = await service.list_copilot_conversations(tenant.id)
+    return [
+        CopilotConversationOut(
+            id=conversation.id,
+            title=conversation.title,
+            created_at=conversation.created_at,
+            updated_at=conversation.updated_at,
+        )
+        for conversation in conversations
+    ]
+
+
+@router.get(
+    "/copilot/conversations/{conversation_id}/messages",
+    response_model=list[CopilotMessageOut],
+)
+async def list_copilot_messages(
+    conversation_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> list[CopilotMessageOut]:
+    messages = await service.list_copilot_messages(tenant.id, conversation_id)
+    return [_copilot_message_out(message) for message in messages]
+
+
+@router.post(
+    "/copilot/conversations/{conversation_id}/messages",
+    response_model=CopilotReplyOut,
+)
+async def post_copilot_message(
+    conversation_id: str,
+    body: CopilotMessageRequest,
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CopilotReplyOut:
+    """One copilot turn: plan a tool, run it, answer, and persist both sides.
+
+    Planning is a model call that returns a JSON tool request; a malformed
+    reply falls back to keyword intent so an obvious question still reads real
+    data. The tool set is read-only, so there is nothing to confirm before it
+    runs.
+    """
+    settings = request.app.state.settings
+    question = body.content.strip()
+    await service.append_copilot_message(tenant.id, conversation_id, "user", question)
+
+    plan = llm.analyze(
+        settings,
+        copilot.planning_prompt(question),
+        system=copilot.PLANNING_SYSTEM,
+    )
+    call = copilot.parse_tool_request(plan) or copilot.fallback_tool(question)
+
+    tool_meta: dict[str, Any] | None = None
+    context: str | None = None
+    if call is not None:
+        tool_meta, context = await _execute_copilot_tool(settings, tenant.id, call)
+
+    answer = llm.analyze(
+        settings,
+        copilot.answer_prompt(question, call, context),
+        system=copilot.ANSWER_SYSTEM,
+    )
+    message = await service.append_copilot_message(
+        tenant.id, conversation_id, "assistant", answer, tool=tool_meta
+    )
+    return CopilotReplyOut(message=_copilot_message_out(message), tool=tool_meta)

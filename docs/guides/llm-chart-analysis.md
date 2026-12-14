@@ -107,3 +107,11 @@ a production key in the frontend or commit it to `.env`.
 The `POST /v1/chart-analyses` route stores successful responses by tenant,
 chart, symbol, and interval. See the [API reference](../API.md#market-data) for
 the request and history endpoints.
+
+The market copilot (`POST /v1/copilot/conversations/{id}/messages`, see the
+[API reference](../API.md#market-copilot)) uses the same `LLM_*` provider
+configuration in a two-step loop: the first call plans a read-only tool request
+and the second answers from the tool result. `QUERY_SERVICE_URL` tells
+command-service where to run that tool, and it presents `INTERNAL_AUTH_TOKEN`
+just like the gateway does. Both steps use the configured model and
+`LLM_MAX_TOKENS`; there is no separate copilot model setting yet.
