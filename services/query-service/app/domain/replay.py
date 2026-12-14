@@ -24,19 +24,25 @@ MAX_GAP_MS = 5_000
 # 1x" from becoming an hours-long open connection.
 MAX_REPLAY_EVENTS = 10_000
 
+# One replay may carry this many alert-trigger markers. A rule over a long
+# window normally fires a handful of times, so the cap only stops a client from
+# stuffing the URL with thousands of timestamps.
+MAX_REPLAY_TRIGGERS = 500
+
 
 @dataclass(frozen=True)
 class ReplayEvent:
     """One event on the replay timeline.
 
-    ``kind`` is ``candle`` or ``print``; ``delay_ms`` is the real-time wait
-    before the event is emitted at the requested speed.
+    ``kind`` is ``candle``, ``print``, or ``trigger``; ``delay_ms`` is the
+    real-time wait before the event is emitted at the requested speed. A
+    trigger's ``data`` is its Unix-millisecond timestamp.
     """
 
     kind: str
     at_ms: int
     delay_ms: int
-    data: Candle | LargePrint
+    data: Candle | LargePrint | int
 
 
 def checked_speed(speed: int) -> int:
@@ -49,19 +55,28 @@ def plan(
     candles: list[Candle],
     prints: list[LargePrint],
     speed: int,
+    trigger_ms: list[int] | None = None,
 ) -> list[ReplayEvent]:
-    """Merge candles and prints into one time-ordered, speed-scaled timeline.
+    """Merge candles, prints, and trigger markers into one time-ordered,
+    speed-scaled timeline.
 
     Candles come first at equal timestamps: a print inside a candle's second is
-    shown after the bar it belongs to. Delays are the gap since the previous
-    event divided by the speed, capped at :data:`MAX_GAP_MS`.
+    shown after the bar it belongs to, and a trigger fires after the bar that
+    produced it. Delays are the gap since the previous event divided by the
+    speed, capped at :data:`MAX_GAP_MS`.
     """
     speed = checked_speed(speed)
-    timeline: list[tuple[int, int, str, Candle | LargePrint]] = []
+    trigger_times = sorted({ts for ts in (trigger_ms or []) if ts >= 0})
+    if len(trigger_times) > MAX_REPLAY_TRIGGERS:
+        raise ValueError(f"at most {MAX_REPLAY_TRIGGERS} trigger markers are allowed")
+
+    timeline: list[tuple[int, int, str, Candle | LargePrint | int]] = []
     for candle in candles:
         timeline.append((candle.open_time_ms, 0, "candle", candle))
     for print_ in prints:
         timeline.append((print_.ts_ms, 1, "print", print_))
+    for ts in trigger_times:
+        timeline.append((ts, 2, "trigger", ts))
     timeline.sort(key=lambda item: (item[0], item[1]))
 
     events: list[ReplayEvent] = []

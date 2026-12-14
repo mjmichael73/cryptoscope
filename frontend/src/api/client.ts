@@ -32,6 +32,7 @@ import type {
   OrderFlow,
   PatternReport,
   RiskReport,
+  ReplayTriggers,
   RuleExpression,
   SeasonalityReport,
   ScreenerSnapshot,
@@ -587,6 +588,17 @@ export const client = {
     return alertApi(`/v1/alert-rules/${encodeURIComponent(ruleId)}/backtests`, {
       method: 'POST',
       body: JSON.stringify({ days }),
+    });
+  },
+
+  getReplayTriggers(
+    ruleId: string,
+    fromMs: number,
+    toMs: number,
+  ): Promise<ReplayTriggers> {
+    return alertApi(`/v1/alert-rules/${encodeURIComponent(ruleId)}/replay-triggers`, {
+      method: 'POST',
+      body: JSON.stringify({ from_ms: fromMs, to_ms: toMs }),
     });
   },
 

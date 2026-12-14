@@ -23,17 +23,6 @@ This page lists only what is open. The dated narrative of everything delivered (
 
 Phase 6 onward. Each phase is independently shippable and gets its own spec and plan under `docs/superpowers/` before implementation.
 
-### Phase 7 — Market replay ("time machine")
-
-- **Goal:** Step through any historical window as if it were live: candles, large prints, and alert triggers replay at 1x-1000x speed with play, pause, and step.
-- **Scope:**
-  - `query-service`: a replay-session endpoint that slices candles and large prints from ClickHouse (falling back to MongoDB raw ticks for sub-candle detail), paced by a server-side cursor and streamed over SSE.
-  - `alert-service`: evaluate a chosen rule against replayed closes and emit trigger markers by reusing the existing backtest machinery.
-  - Frontend: a replay workspace with timeline scrubber, speed control, symbol picker, and a trigger log beside the chart.
-  - Optional: paper-trade from the replay cursor, which also exercises Phase 9.
-- **Done when:** a 24-hour BTCUSDT replay streams end-to-end at 60x without exceeding the pacing tolerance; tests and docs cover session lifecycle, cancellation, and cleanup.
-- **Remaining (December 14, 2026):** alert-rule evaluation during replay (trigger markers in the stream); the replay workspace and paced SSE endpoint are delivered.
-
 ### Phase 8 — Order-flow footprint and cumulative delta
 
 - **Goal:** Turn the `volume`, taker-buy split, `trade_count`, and large prints already stored into a trader-grade order-flow view.

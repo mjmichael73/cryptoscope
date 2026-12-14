@@ -22,6 +22,7 @@ from app.api.schemas import (
     BacktestMetricsOut,
     BacktestRequest,
     BacktestRunOut,
+    BacktestTriggerOut,
     DeliveryAttemptOut,
     DeliveryOut,
     DigestOut,
@@ -34,6 +35,8 @@ from app.api.schemas import (
     RuleChannelsIn,
     RuleChannelsOut,
     RuleInsightOut,
+    ReplayTriggersOut,
+    ReplayTriggersRequest,
     StrategyBacktestOut,
     StrategyBacktestRequest,
     StrategyEquityPointOut,
@@ -59,6 +62,7 @@ from app.infra.backfill_store import (
     retry_job,
 )
 from app.infra.backtest_store import cancel_run, create_run, get_run, list_runs, retry_run
+from app.infra.backtest_worker import evaluate_rule
 from app.infra.db import (
     AlertRuleModel,
     AlertTriggerModel,
@@ -363,6 +367,83 @@ async def create_backtest_run(
         symbol_b=rule.symbol_b,
     )
     return _run_out(run)
+
+
+@router.post(
+    "/v1/alert-rules/{rule_id}/replay-triggers",
+    response_model=ReplayTriggersOut,
+)
+async def replay_rule_triggers(
+    rule_id: str,
+    payload: ReplayTriggersRequest,
+    request: Request,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> ReplayTriggersOut:
+    """Evaluate one tenant-owned rule over a window and return its triggers.
+
+    Synchronous so the replay page can fetch markers before opening the paced
+    stream. It reuses the backtest machinery: the same tenant-scoped candle
+    fetch from query-service, the same replay engine, and the same cooldown
+    semantics. Scope comes from the gateway-forwarded tenant, so another
+    tenant's rule is a 404.
+    """
+    if payload.to_ms <= payload.from_ms:
+        raise HTTPException(status_code=422, detail="to_ms must be after from_ms")
+    now_ms = int(time.time() * 1000)
+    if payload.to_ms > now_ms + 60_000:
+        raise HTTPException(status_code=422, detail="to_ms must not be in the future")
+
+    async with session_factory() as session:
+        result = await session.execute(
+            select(AlertRuleModel).where(
+                AlertRuleModel.id == rule_id,
+                AlertRuleModel.tenant_id == tenant.id,
+            )
+        )
+        rule = result.scalar_one_or_none()
+    if rule is None:
+        raise HTTPException(status_code=404, detail="alert rule not found")
+
+    interval_ms = INTERVAL_MS.get(rule.interval)
+    if interval_ms is None:
+        raise HTTPException(status_code=422, detail="rule has an unsupported interval")
+    bars = (payload.to_ms - payload.from_ms) // interval_ms
+    if bars > MAX_BARS:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"replay range covers {bars} bars at {rule.interval}, more than "
+                f"the {MAX_BARS}-bar limit; narrow the window or use a larger interval"
+            ),
+        )
+
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        evaluation = await evaluate_rule(
+            client=client,
+            settings=request.app.state.settings,
+            tenant_id=tenant.id,
+            symbol=rule.symbol,
+            interval=rule.interval,
+            from_ms=payload.from_ms,
+            to_ms=payload.to_ms,
+            comparator=rule.comparator,
+            threshold=rule.threshold,
+            window_seconds=rule.window_seconds,
+            cooldown_seconds=rule.cooldown_seconds,
+            expression=rule.expression,
+            symbol_b=rule.symbol_b,
+        )
+    return ReplayTriggersOut(
+        rule_id=rule.id,
+        symbol=rule.symbol,
+        interval=rule.interval,
+        from_ms=payload.from_ms,
+        to_ms=payload.to_ms,
+        bars=evaluation["bars"],
+        trigger_count=evaluation["trigger_count"],
+        triggers=[BacktestTriggerOut(**trigger) for trigger in evaluation["triggers"]],
+    )
 
 
 @router.post("/v1/strategy-backtests", response_model=StrategyBacktestOut)

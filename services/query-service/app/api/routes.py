@@ -551,16 +551,34 @@ async def replay_market_data(
     from_ms: FromMsParam = 0,
     to_ms: ToMsParam = 2**63 - 1,
     speed: int = Query(default=60, ge=1, le=1000),
+    triggers: str = Query(default="", max_length=8192),
 ) -> StreamingResponse:
     """Replay a historical window as paced SSE events.
 
     Candles and large prints arrive in time order, each after the gap since
     the previous event divided by ``speed`` (capped so an idle window does not
-    stall). ``replay_started`` and ``replay_finished`` bracket the stream so a
-    client can tell a completed replay from a dropped connection.
+    stall). ``triggers`` is an optional comma-separated list of Unix
+    millisecond timestamps (from alert-service's rule evaluation); each is
+    interleaved as a ``trigger`` event after the candle at that time.
+    ``replay_started`` and ``replay_finished`` bracket the stream so a client
+    can tell a completed replay from a dropped connection.
     """
+    trigger_ms: list[int] = []
+    if triggers.strip():
+        try:
+            trigger_ms = sorted({int(part) for part in triggers.split(",") if part.strip()})
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail="triggers must be comma-separated Unix millisecond timestamps",
+            ) from exc
+        if any(ts < 0 for ts in trigger_ms):
+            raise HTTPException(
+                status_code=422, detail="triggers must not be negative"
+            )
+
     events = await _service(request).replay(
-        tenant.id, symbol, interval, from_ms, to_ms, speed
+        tenant.id, symbol, interval, from_ms, to_ms, speed, trigger_ms
     )
 
     def sse(event: str, data: dict[str, object]) -> str:
@@ -605,6 +623,8 @@ async def replay_market_data(
                         "notional": print_.notional,
                     },
                 )
+            elif event.kind == "trigger":
+                yield sse("trigger", {"open_time_ms": event.at_ms})
         yield sse("replay_finished", {"events": len(events)})
 
     return StreamingResponse(

@@ -181,6 +181,10 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	// 202 and the client polls the run instead of waiting for the replay.
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
 		Post("/v1/alert-rules/{rule_id}/backtests", g.proxyToAlert)
+	// Replay triggers evaluate a rule synchronously so the replay page can
+	// interleave the markers with its paced stream.
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
+		Post("/v1/alert-rules/{rule_id}/replay-triggers", g.proxyToAlert)
 	// Notification routing (HP-7): channel management, per-rule routing,
 	// quiet hours/digest settings and delivery history all live in the alert
 	// service, scoped by the verified tenant header.

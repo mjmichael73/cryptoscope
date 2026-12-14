@@ -700,3 +700,85 @@ async def test_alert_rule_response_includes_the_composite_expression(
     body = resp.json()[0]
     assert body["expression"] == expression
     assert body["schema_version"] == 1
+
+
+class TestReplayTriggers:
+    """Synchronous rule evaluation that feeds the replay timeline."""
+
+    def _settings(self) -> SimpleNamespace:
+        return SimpleNamespace(
+            query_service_url="http://query-service:8000",
+            internal_auth_token="shared",
+            price_history_maxlen=480,
+            price_history_retention_maxlen=10_080,
+        )
+
+    @staticmethod
+    def _window() -> tuple[int, int]:
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        return now_ms - 3 * 60_000, now_ms
+
+    async def test_returns_trigger_markers(
+        self, app: FastAPI, store: Any, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from_ms, to_ms = self._window()
+        store(rules=[_rule(threshold=50_000.0, cooldown_seconds=300)])
+        app.state.settings = self._settings()
+        calls: dict[str, Any] = {}
+
+        async def fake_fetch(cl: Any, settings: Any, **kwargs: Any) -> list[tuple[int, float]]:
+            calls.update(kwargs)
+            return [
+                (from_ms, 49_000.0),
+                (from_ms + 60_000, 51_000.0),
+                (from_ms + 120_000, 52_000.0),
+            ]
+
+        monkeypatch.setattr("app.infra.backtest_worker.fetch_closes", fake_fetch)
+        resp = await client.post(
+            "/v1/alert-rules/rule-1/replay-triggers",
+            json={"from_ms": from_ms, "to_ms": to_ms},
+        )
+
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["rule_id"] == "rule-1"
+        assert body["symbol"] == "BTCUSDT"
+        assert body["bars"] == 3
+        # The cooldown suppresses the third bar, matching live evaluation.
+        assert body["trigger_count"] == 1
+        assert body["triggers"][0]["open_time_ms"] == from_ms + 60_000
+        assert body["triggers"][0]["close"] == 51_000.0
+        assert calls["tenant_id"] == TENANT_A
+        assert calls["symbol"] == "BTCUSDT"
+
+    async def test_is_tenant_scoped(
+        self, app: FastAPI, store: Any, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from_ms, to_ms = self._window()
+        store(rules=[_rule(tenant_id=TENANT_B)])
+        app.state.settings = self._settings()
+        monkeypatch.setattr(
+            "app.infra.backtest_worker.fetch_closes",
+            lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not fetch")),
+        )
+
+        resp = await client.post(
+            "/v1/alert-rules/rule-1/replay-triggers",
+            json={"from_ms": from_ms, "to_ms": to_ms},
+        )
+
+        assert resp.status_code == 404
+
+    async def test_rejects_a_reversed_window(
+        self, app: FastAPI, store: Any, client: AsyncClient
+    ) -> None:
+        store(rules=[_rule()])
+        app.state.settings = self._settings()
+
+        resp = await client.post(
+            "/v1/alert-rules/rule-1/replay-triggers",
+            json={"from_ms": 2_000, "to_ms": 1_000},
+        )
+
+        assert resp.status_code == 422

@@ -401,8 +401,10 @@ class QueryService:
         from_ms: int,
         to_ms: int,
         speed: int = 60,
+        trigger_ms: list[int] | None = None,
     ) -> list[replay.ReplayEvent]:
-        """Plan a paced replay of candles and large prints over one window.
+        """Plan a paced replay of candles, large prints, and trigger markers
+        over one window.
 
         The route streams the returned timeline; this method only reads and
         orders it, so the pacing rules stay testable without a server.
@@ -430,7 +432,10 @@ class QueryService:
             raise ValidationError(
                 "range has too many events for one replay; narrow the window"
             )
-        return replay.plan(candles, prints, speed)
+        try:
+            return replay.plan(candles, prints, speed, trigger_ms)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
 
     async def order_flow(
         self,

@@ -79,57 +79,19 @@ class BacktestWorker:
 
     async def _execute(self, run: BacktestRunModel, client: httpx.AsyncClient) -> None:
         try:
-            series = None
-            closes_b = None
-            if run.expression is not None:
-                # A composite run needs every series its tree reads. Each fetch
-                # stays tenant-scoped through query-service.
-                series = {}
-                for symbol in expression_symbols(run.expression):
-                    series[symbol] = await fetch_closes(
-                        client,
-                        self._settings,
-                        tenant_id=run.tenant_id,
-                        symbol=symbol,
-                        interval=run.interval,
-                        from_ms=run.from_ms,
-                        to_ms=run.to_ms,
-                    )
-                closes = series.get(run.symbol) or []
-            else:
-                closes = await fetch_closes(
-                    client,
-                    self._settings,
-                    tenant_id=run.tenant_id,
-                    symbol=run.symbol,
-                    interval=run.interval,
-                    from_ms=run.from_ms,
-                    to_ms=run.to_ms,
-                )
-                if run.symbol_b:
-                    # A flat spread rule replays against both legs over the
-                    # same range; alignment happens in the replay itself.
-                    closes_b = await fetch_closes(
-                        client,
-                        self._settings,
-                        tenant_id=run.tenant_id,
-                        symbol=run.symbol_b,
-                        interval=run.interval,
-                        from_ms=run.from_ms,
-                        to_ms=run.to_ms,
-                    )
-            result = run_backtest(
+            result = await evaluate_rule(
+                client=client,
+                settings=self._settings,
+                tenant_id=run.tenant_id,
+                symbol=run.symbol,
+                interval=run.interval,
+                from_ms=run.from_ms,
+                to_ms=run.to_ms,
                 comparator=run.comparator,
                 threshold=run.threshold,
                 window_seconds=run.window_seconds,
                 cooldown_seconds=run.cooldown_seconds,
-                closes=closes,
-                interval=run.interval,
-                history_maxlen=self._settings.price_history_maxlen,
                 expression=run.expression,
-                series=series,
-                closes_b=closes_b,
-                baseline_maxlen=self._settings.price_history_retention_maxlen,
                 symbol_b=run.symbol_b,
             )
             await mark_succeeded(
@@ -154,3 +116,79 @@ class BacktestWorker:
                 self._logger.exception(
                     "could not mark backtest run failed", run_id=run.id
                 )
+
+
+async def evaluate_rule(
+    *,
+    client: httpx.AsyncClient,
+    settings: Settings,
+    tenant_id: str,
+    symbol: str,
+    interval: str,
+    from_ms: int,
+    to_ms: int,
+    comparator: str,
+    threshold: float,
+    window_seconds: int | None,
+    cooldown_seconds: int,
+    expression: dict[str, Any] | None,
+    symbol_b: str | None,
+) -> dict[str, Any]:
+    """Fetch a rule's series and replay it over the window.
+
+    Shared by the queued backtest worker and the synchronous replay-trigger
+    route so both evaluate a rule exactly the same way. Every candle read goes
+    through query-service with the caller's tenant.
+    """
+    series = None
+    closes_b = None
+    if expression is not None:
+        # A composite run needs every series its tree reads.
+        series = {}
+        for expr_symbol in expression_symbols(expression):
+            series[expr_symbol] = await fetch_closes(
+                client,
+                settings,
+                tenant_id=tenant_id,
+                symbol=expr_symbol,
+                interval=interval,
+                from_ms=from_ms,
+                to_ms=to_ms,
+            )
+        closes = series.get(symbol) or []
+    else:
+        closes = await fetch_closes(
+            client,
+            settings,
+            tenant_id=tenant_id,
+            symbol=symbol,
+            interval=interval,
+            from_ms=from_ms,
+            to_ms=to_ms,
+        )
+        if symbol_b:
+            # A flat spread rule replays against both legs over the same
+            # range; alignment happens in the replay itself.
+            closes_b = await fetch_closes(
+                client,
+                settings,
+                tenant_id=tenant_id,
+                symbol=symbol_b,
+                interval=interval,
+                from_ms=from_ms,
+                to_ms=to_ms,
+            )
+    return run_backtest(
+        comparator=comparator,
+        threshold=threshold,
+        window_seconds=window_seconds,
+        cooldown_seconds=cooldown_seconds,
+        closes=closes,
+        interval=interval,
+        history_maxlen=settings.price_history_maxlen,
+        expression=expression,
+        series=series,
+        closes_b=closes_b,
+        baseline_maxlen=settings.price_history_retention_maxlen,
+        symbol_b=symbol_b,
+    )

@@ -460,6 +460,18 @@ export interface BacktestTrigger {
   value: number;
 }
 
+/** Synchronous rule evaluation for the replay timeline. */
+export interface ReplayTriggers {
+  rule_id: string;
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  trigger_count: number;
+  triggers: BacktestTrigger[];
+}
+
 export interface ForwardReturn {
   mean_pct: number | null;
   win_rate_pct: number | null;

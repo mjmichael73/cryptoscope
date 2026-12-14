@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { client } from "../api/client";
 import CandleChart from "../components/CandleChart";
-import type { Candle, LargePrint } from "../types";
+import type { AlertRule, BacktestTrigger, Candle, LargePrint } from "../types";
 
 const GATEWAY = "/api";
 const INTERVALS = ["1m", "5m", "1h", "1d"];
@@ -25,12 +25,18 @@ export default function Replay() {
   const [interval_, setInterval_] = useState("1m");
   const [windowHours, setWindowHours] = useState(24);
   const [speed, setSpeed] = useState(60);
+  const [rules, setRules] = useState<AlertRule[]>([]);
+  const [ruleId, setRuleId] = useState("");
+  const [activeTriggers, setActiveTriggers] = useState<BacktestTrigger[]>([]);
   const [candles, setCandles] = useState<Candle[]>([]);
   const [prints, setPrints] = useState<LargePrint[]>([]);
   const [total, setTotal] = useState(0);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
   const sourceRef = useRef<EventSource | null>(null);
+  // The markers fetched before the stream starts, so a trigger event can be
+  // expanded with the rule's evaluated close and value as it arrives.
+  const triggerByTimeRef = useRef(new Map<number, BacktestTrigger>());
 
   useEffect(() => {
     client
@@ -40,6 +46,10 @@ export default function Replay() {
         setSymbol((current) => current || symbols[0] || "");
       })
       .catch(() => setError("Could not load symbols"));
+    client
+      .listAlertRules()
+      .then(setRules)
+      .catch(() => setError("Could not load alert rules"));
     return () => {
       sourceRef.current?.close();
     };
@@ -55,13 +65,26 @@ export default function Replay() {
     stop();
     setCandles([]);
     setPrints([]);
+    setActiveTriggers([]);
     setTotal(0);
     setError("");
     setRunning(true);
     try {
-      const { token } = await client.createStreamToken([symbol], interval_);
       const to = Date.now();
       const from = to - windowHours * 3_600_000;
+
+      // Evaluate the chosen rule before opening the stream so its markers can
+      // be interleaved with the replayed bars by timestamp.
+      const markerByTime = new Map<number, BacktestTrigger>();
+      if (ruleId) {
+        const evaluation = await client.getReplayTriggers(ruleId, from, to);
+        for (const trigger of evaluation.triggers) {
+          markerByTime.set(trigger.open_time_ms, trigger);
+        }
+      }
+      triggerByTimeRef.current = markerByTime;
+
+      const { token } = await client.createStreamToken([symbol], interval_);
       const params = new URLSearchParams({
         token,
         symbol,
@@ -70,6 +93,14 @@ export default function Replay() {
         to_ms: String(to),
         speed: String(speed),
       });
+      if (markerByTime.size > 0) {
+        params.set(
+          "triggers",
+          [...markerByTime.keys()]
+            .sort((a, b) => a - b)
+            .join(","),
+        );
+      }
       const source = new EventSource(`${GATEWAY}/v1/replay?${params}`);
       sourceRef.current = source;
 
@@ -90,6 +121,19 @@ export default function Replay() {
       source.addEventListener("print", (event: MessageEvent) => {
         try {
           setPrints((previous) => [...previous, JSON.parse(event.data)]);
+        } catch {
+          // Ignore malformed events.
+        }
+      });
+      source.addEventListener("trigger", (event: MessageEvent) => {
+        try {
+          const { open_time_ms } = JSON.parse(event.data);
+          const marker = triggerByTimeRef.current.get(open_time_ms) ?? {
+            open_time_ms,
+            close: 0,
+            value: 0,
+          };
+          setActiveTriggers((previous) => [...previous, marker]);
         } catch {
           // Ignore malformed events.
         }
@@ -134,6 +178,24 @@ export default function Replay() {
             {symbols.map((s) => (
               <option key={s} value={s}>
                 {s}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-xs text-gray-500 mb-1" htmlFor="replay-rule">
+            Alert rule
+          </label>
+          <select
+            id="replay-rule"
+            className="bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm"
+            value={ruleId}
+            onChange={(e) => setRuleId(e.target.value)}
+          >
+            <option value="">None</option>
+            {rules.map((rule) => (
+              <option key={rule.id} value={rule.id}>
+                {rule.symbol} · {rule.comparator} {rule.threshold}
               </option>
             ))}
           </select>
@@ -219,23 +281,51 @@ export default function Replay() {
         </div>
       )}
 
-      <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-medium text-gray-300">
-            Replay — {symbol} ({interval_})
-          </h3>
-          <span className="text-xs text-gray-500">
-            {candles.length} candles · {prints.length} prints
-            {total > 0 ? ` · ${candles.length + prints.length}/${total} events` : ""}
-          </span>
-        </div>
-        {candles.length === 0 ? (
-          <div className="flex h-64 items-center justify-center text-gray-500">
-            {running ? "Waiting for the first event…" : "Start a replay to see history unfold"}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
+        <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-medium text-gray-300">
+              Replay — {symbol} ({interval_})
+            </h3>
+            <span className="text-xs text-gray-500">
+              {candles.length} candles · {prints.length} prints
+              {total > 0 ? ` · ${candles.length + prints.length}/${total} events` : ""}
+            </span>
           </div>
-        ) : (
-          <CandleChart candles={candles} prints={prints} />
-        )}
+          {candles.length === 0 ? (
+            <div className="flex h-64 items-center justify-center text-gray-500">
+              {running ? "Waiting for the first event…" : "Start a replay to see history unfold"}
+            </div>
+          ) : (
+            <CandleChart candles={candles} prints={prints} markers={activeTriggers} />
+          )}
+        </div>
+
+        <aside className="rounded-lg border border-gray-800 bg-gray-900 p-4">
+          <h3 className="mb-3 text-sm font-medium text-gray-300">Trigger log</h3>
+          {activeTriggers.length === 0 ? (
+            <p className="text-xs text-gray-500">
+              {ruleId
+                ? "No triggers reached yet."
+                : "Choose an alert rule to mark its triggers."}
+            </p>
+          ) : (
+            <ul className="space-y-2 text-xs">
+              {activeTriggers.map((trigger, index) => (
+                <li
+                  key={`${trigger.open_time_ms}-${index}`}
+                  className="rounded bg-gray-800/40 px-2 py-1"
+                >
+                  <span className="font-mono text-gray-400">
+                    {new Date(trigger.open_time_ms).toLocaleTimeString()}
+                  </span>
+                  <span className="ml-2 text-gray-300">close {trigger.close.toFixed(2)}</span>
+                  <span className="ml-2 text-violet-400">value {trigger.value.toFixed(2)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </aside>
       </div>
 
       <p className="text-xs text-gray-500">

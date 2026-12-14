@@ -98,6 +98,26 @@ class BacktestTriggerOut(BaseModel):
     matched_symbol: str | None = None
 
 
+class ReplayTriggersRequest(BaseModel):
+    """A window to evaluate one rule over for replay markers."""
+
+    from_ms: int = Field(gt=0)
+    to_ms: int = Field(gt=0)
+
+
+class ReplayTriggersOut(BaseModel):
+    """Synchronous rule evaluation for the replay timeline."""
+
+    rule_id: str
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    trigger_count: int
+    triggers: list[BacktestTriggerOut] = Field(default_factory=list)
+
+
 class ForwardReturnOut(BaseModel):
     mean_pct: float | None = None
     win_rate_pct: float | None = None

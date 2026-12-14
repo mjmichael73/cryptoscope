@@ -65,6 +65,37 @@ class TestReplayPlan:
         with pytest.raises(ValueError, match="speed"):
             replay.plan([], [], speed=replay.MAX_SPEED + 1)
 
+    def test_interleaves_trigger_after_its_candle(self) -> None:
+        events = replay.plan(
+            [candle(START_MS), candle(START_MS + 60_000)],
+            [],
+            speed=1,
+            trigger_ms=[START_MS, START_MS + 60_000],
+        )
+        assert [event.kind for event in events] == [
+            "candle",
+            "trigger",
+            "candle",
+            "trigger",
+        ]
+        assert [event.at_ms for event in events] == [
+            START_MS,
+            START_MS,
+            START_MS + 60_000,
+            START_MS + 60_000,
+        ]
+
+    def test_dedupes_and_sorts_trigger_markers(self) -> None:
+        events = replay.plan(
+            [], [], speed=1, trigger_ms=[START_MS + 10, START_MS, START_MS + 10]
+        )
+        assert [event.at_ms for event in events] == [START_MS, START_MS + 10]
+
+    def test_rejects_too_many_trigger_markers(self) -> None:
+        too_many = list(range(replay.MAX_REPLAY_TRIGGERS + 1))
+        with pytest.raises(ValueError, match="trigger"):
+            replay.plan([], [], speed=1, trigger_ms=too_many)
+
 
 class TestReplayService:
     async def test_reads_the_caller_tenant_window(self) -> None:
@@ -98,6 +129,14 @@ class TestReplayService:
         service = QueryService(FakeReadRepository())
         with pytest.raises(ValidationError, match="interval"):
             await service.replay(TENANT_ID, "BTCUSDT", "2m", 0, 1)
+
+    async def test_passes_trigger_markers_into_the_timeline(self) -> None:
+        repo = FakeReadRepository(candles=[candle(START_MS)])
+        service = QueryService(repo)
+        events = await service.replay(
+            TENANT_ID, "BTCUSDT", "1m", START_MS, START_MS + 60_000, 10, [START_MS]
+        )
+        assert [event.kind for event in events] == ["candle", "trigger"]
 
 
 @pytest.fixture
@@ -152,3 +191,40 @@ class TestReplayRoute:
         ) as client:
             resp = await client.get("/v1/replay", params={"symbol": "BTCUSDT"})
         assert resp.status_code == 401
+
+    async def test_streams_trigger_markers(self, headers) -> None:
+        app = self._app()
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            async with client.stream(
+                "GET",
+                "/v1/replay",
+                params={
+                    "symbol": "BTCUSDT",
+                    "interval": "1m",
+                    "from_ms": START_MS,
+                    "to_ms": START_MS + 120_000,
+                    "speed": 1000,
+                    "triggers": f"{START_MS},{START_MS + 60_000}",
+                },
+                headers=headers,
+            ) as response:
+                assert response.status_code == 200
+                body = "".join([chunk async for chunk in response.aiter_text()])
+
+        assert body.count("event: trigger") == 2
+        # A trigger follows the candle it was derived from.
+        assert body.index("event: candle") < body.index("event: trigger")
+
+    async def test_rejects_malformed_trigger_markers(self, headers) -> None:
+        app = self._app()
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            resp = await client.get(
+                "/v1/replay",
+                params={"symbol": "BTCUSDT", "triggers": "abc,10"},
+                headers=headers,
+            )
+        assert resp.status_code == 422

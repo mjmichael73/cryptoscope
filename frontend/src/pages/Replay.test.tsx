@@ -3,21 +3,34 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Replay from './Replay';
 
-const { listSymbols, createStreamToken } = vi.hoisted(() => ({
-  listSymbols: vi.fn(),
-  createStreamToken: vi.fn(),
-}));
+const { listSymbols, createStreamToken, listAlertRules, getReplayTriggers } = vi.hoisted(
+  () => ({
+    listSymbols: vi.fn(),
+    createStreamToken: vi.fn(),
+    listAlertRules: vi.fn(),
+    getReplayTriggers: vi.fn(),
+  }),
+);
 
 vi.mock('../api/client', () => ({
-  client: { listSymbols, createStreamToken },
+  client: { listSymbols, createStreamToken, listAlertRules, getReplayTriggers },
 }));
 
 vi.mock('../components/CandleChart', () => ({
-  default: ({ candles, prints }: { candles: unknown[]; prints?: unknown[] }) => (
+  default: ({
+    candles,
+    prints,
+    markers,
+  }: {
+    candles: unknown[];
+    prints?: unknown[];
+    markers?: unknown[];
+  }) => (
     <div
       data-testid="candle-chart"
       data-candles={String(candles.length)}
       data-prints={String(prints?.length ?? 0)}
+      data-markers={String(markers?.length ?? 0)}
     />
   ),
 }));
@@ -43,6 +56,19 @@ beforeEach(() => {
   vi.stubGlobal('EventSource', FakeEventSource);
   listSymbols.mockReset().mockResolvedValue({ symbols: ['BTCUSDT', 'ETHUSDT'] });
   createStreamToken.mockReset().mockResolvedValue({ token: 'stream-token', expires_in: 60 });
+  listAlertRules.mockReset().mockResolvedValue([
+    { id: 'rule-1', symbol: 'BTCUSDT', comparator: 'above', threshold: 100 },
+  ]);
+  getReplayTriggers.mockReset().mockResolvedValue({
+    rule_id: 'rule-1',
+    symbol: 'BTCUSDT',
+    interval: '1m',
+    from_ms: 0,
+    to_ms: 0,
+    bars: 10,
+    trigger_count: 1,
+    triggers: [{ open_time_ms: 1000, close: 2, value: 1.5 }],
+  });
 });
 
 afterEach(() => {
@@ -131,5 +157,40 @@ describe('Replay page', () => {
 
     expect(await screen.findByText('auth expired')).toBeInTheDocument();
     expect(FakeEventSource.instances).toHaveLength(0);
+  });
+
+  it('marks triggers from the chosen rule as the replay reaches them', async () => {
+    const user = userEvent.setup();
+    render(<Replay />);
+    await screen.findByLabelText('Symbol');
+
+    await user.selectOptions(screen.getByLabelText('Alert rule'), 'rule-1');
+    await user.click(screen.getByRole('button', { name: 'Start replay' }));
+    await flush();
+
+    expect(getReplayTriggers).toHaveBeenCalledWith(
+      'rule-1',
+      expect.any(Number),
+      expect.any(Number),
+    );
+    const source = FakeEventSource.instances[0];
+    const url = new URL(source.url, 'http://localhost');
+    expect(url.searchParams.get('triggers')).toBe('1000');
+
+    await act(async () => {
+      source.emit('candle', {
+        open_time_ms: 1000,
+        open: 1,
+        high: 2,
+        low: 1,
+        close: 2,
+        volume: 5,
+      });
+      source.emit('trigger', { open_time_ms: 1000 });
+    });
+
+    expect(screen.getByTestId('candle-chart')).toHaveAttribute('data-markers', '1');
+    expect(screen.getByText(/close 2\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/value 1\.50/)).toBeInTheDocument();
   });
 });
