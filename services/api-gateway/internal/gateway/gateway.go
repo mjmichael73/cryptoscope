@@ -201,6 +201,10 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 
 	g.sseLimiter = NewSSEConnectionLimiter(5, limiter, logger)
 	g.mux.With(g.streamAuthMiddleware(authMW), g.sseLimiter.Middleware).Get("/v1/candles/stream", g.handleSSE)
+	// Replay is a long-lived SSE read, so it shares the stream authorization
+	// (short-lived token in the query string) and the connection limiter, and
+	// forwards to query-service's paced endpoint.
+	g.mux.With(g.streamAuthMiddleware(authMW), g.sseLimiter.Middleware).Get("/v1/replay", g.proxyToQuery)
 
 	g.streamHub = NewStreamHub(g, logger)
 

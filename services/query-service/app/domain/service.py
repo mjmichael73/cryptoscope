@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from app.domain import indicators, screening
+from app.domain import indicators, replay, screening
 from app.domain.errors import ValidationError
 from app.domain.models import Candle, DepthSnapshot, IndicatorPoint, LargePrint, SymbolSummary
 from app.domain.repository import ReadRepository
@@ -188,6 +188,45 @@ class QueryService:
                 f"limit must be between 1 and {MAX_DEPTH_SNAPSHOTS}"
             )
         return await self._repo.depth(tenant_id, symbol.strip().upper(), limit)
+
+    async def replay(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        speed: int = 60,
+    ) -> list[replay.ReplayEvent]:
+        """Plan a paced replay of candles and large prints over one window.
+
+        The route streams the returned timeline; this method only reads and
+        orders it, so the pacing rules stay testable without a server.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        try:
+            replay.checked_speed(speed)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+
+        normalized = symbol.strip().upper()
+        candles = await self._repo.candles(
+            tenant_id, normalized, interval, from_ms, to_ms
+        )
+        prints = await self._repo.large_prints(
+            tenant_id, normalized, from_ms, to_ms, 0.0, MAX_LARGE_PRINTS
+        )
+        if len(candles) + len(prints) > replay.MAX_REPLAY_EVENTS:
+            raise ValidationError(
+                "range has too many events for one replay; narrow the window"
+            )
+        return replay.plan(candles, prints, speed)
 
     async def list_symbols(self, tenant_id: str) -> list[str]:
         return await self._repo.symbols(tenant_id)

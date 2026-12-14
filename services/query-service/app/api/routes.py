@@ -6,17 +6,21 @@ result for the wire. Query parameter validation errors map to 422.
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import json
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Annotated
 
 import httpx
 from cryptoscope_shared.tenant import TenantIdentity
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import StreamingResponse
 
 from app.api.deps import require_tenant
+from app.domain.models import Candle, LargePrint
 from app.api.schemas import (
     AssetSearchOut,
     CandleOut,
@@ -223,6 +227,78 @@ async def get_depth(
             )
             for snapshot in snapshots
         ],
+    )
+
+
+@router.get("/replay")
+async def replay_market_data(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    speed: int = Query(default=60, ge=1, le=1000),
+) -> StreamingResponse:
+    """Replay a historical window as paced SSE events.
+
+    Candles and large prints arrive in time order, each after the gap since
+    the previous event divided by ``speed`` (capped so an idle window does not
+    stall). ``replay_started`` and ``replay_finished`` bracket the stream so a
+    client can tell a completed replay from a dropped connection.
+    """
+    events = await _service(request).replay(
+        tenant.id, symbol, interval, from_ms, to_ms, speed
+    )
+
+    def sse(event: str, data: dict[str, object]) -> str:
+        return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+    async def stream() -> AsyncIterator[str]:
+        yield sse(
+            "replay_started",
+            {
+                "symbol": symbol.upper(),
+                "interval": interval,
+                "speed": speed,
+                "events": len(events),
+            },
+        )
+        for event in events:
+            if event.delay_ms > 0:
+                await asyncio.sleep(event.delay_ms / 1000)
+            if event.kind == "candle" and isinstance(event.data, Candle):
+                candle = event.data
+                yield sse(
+                    "candle",
+                    {
+                        "open_time_ms": candle.open_time_ms,
+                        "open": candle.open,
+                        "high": candle.high,
+                        "low": candle.low,
+                        "close": candle.close,
+                        "volume": candle.volume,
+                        "buy_volume": candle.buy_volume,
+                    },
+                )
+            elif event.kind == "print" and isinstance(event.data, LargePrint):
+                print_ = event.data
+                yield sse(
+                    "print",
+                    {
+                        "ts_ms": print_.ts_ms,
+                        "price": print_.price,
+                        "size": print_.size,
+                        "buy": print_.buy,
+                        "notional": print_.notional,
+                    },
+                )
+        yield sse("replay_finished", {"events": len(events)})
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 

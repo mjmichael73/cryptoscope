@@ -6,6 +6,7 @@ const links = [
   { to: '/', label: 'Dashboard', icon: '◉' },
   { to: '/market-data', label: 'Market Data', icon: '▤' },
   { to: '/screener', label: 'Screener', icon: '⌗' },
+  { to: '/replay', label: 'Replay', icon: '⟲' },
   { to: '/watchlists', label: 'Watchlists', icon: '☰' },
   { to: '/alert-rules', label: 'Alert Rules', icon: '⚑' },
   { to: '/notifications', label: 'Notifications', icon: '✉' },

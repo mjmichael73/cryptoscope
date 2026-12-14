@@ -1,0 +1,135 @@
+import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import Replay from './Replay';
+
+const { listSymbols, createStreamToken } = vi.hoisted(() => ({
+  listSymbols: vi.fn(),
+  createStreamToken: vi.fn(),
+}));
+
+vi.mock('../api/client', () => ({
+  client: { listSymbols, createStreamToken },
+}));
+
+vi.mock('../components/CandleChart', () => ({
+  default: ({ candles, prints }: { candles: unknown[]; prints?: unknown[] }) => (
+    <div
+      data-testid="candle-chart"
+      data-candles={String(candles.length)}
+      data-prints={String(prints?.length ?? 0)}
+    />
+  ),
+}));
+
+class FakeEventSource extends EventTarget {
+  static instances: FakeEventSource[] = [];
+  onerror: ((event: Event) => void) | null = null;
+  closed = false;
+  constructor(readonly url: string) {
+    super();
+    FakeEventSource.instances.push(this);
+  }
+  close() {
+    this.closed = true;
+  }
+  emit(type: string, payload: unknown) {
+    this.dispatchEvent(new MessageEvent(type, { data: JSON.stringify(payload) }));
+  }
+}
+
+beforeEach(() => {
+  FakeEventSource.instances = [];
+  vi.stubGlobal('EventSource', FakeEventSource);
+  listSymbols.mockReset().mockResolvedValue({ symbols: ['BTCUSDT', 'ETHUSDT'] });
+  createStreamToken.mockReset().mockResolvedValue({ token: 'stream-token', expires_in: 60 });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const flush = async () => {
+  await act(async () => {
+    await Promise.resolve();
+  });
+};
+
+describe('Replay page', () => {
+  it('loads symbols and selects the first one', async () => {
+    render(<Replay />);
+    expect(await screen.findByLabelText('Symbol')).toHaveValue('BTCUSDT');
+  });
+
+  it('opens a paced replay stream and renders events as they arrive', async () => {
+    const user = userEvent.setup();
+    render(<Replay />);
+    await screen.findByLabelText('Symbol');
+
+    await user.click(screen.getByRole('button', { name: 'Start replay' }));
+    await flush();
+
+    expect(createStreamToken).toHaveBeenCalledWith(['BTCUSDT'], '1m');
+    expect(FakeEventSource.instances).toHaveLength(1);
+    const source = FakeEventSource.instances[0];
+    const url = new URL(source.url, 'http://localhost');
+    expect(url.pathname).toBe('/api/v1/replay');
+    expect(url.searchParams.get('token')).toBe('stream-token');
+    expect(url.searchParams.get('symbol')).toBe('BTCUSDT');
+    expect(url.searchParams.get('interval')).toBe('1m');
+    expect(url.searchParams.get('speed')).toBe('60');
+    expect(Number(url.searchParams.get('to_ms'))).toBeGreaterThan(
+      Number(url.searchParams.get('from_ms')),
+    );
+
+    await act(async () => {
+      source.emit('replay_started', { events: 3 });
+      source.emit('candle', {
+        open_time_ms: 1000,
+        open: 1,
+        high: 2,
+        low: 1,
+        close: 2,
+        volume: 5,
+      });
+      source.emit('print', { ts_ms: 1500, price: 2, size: 1, buy: true, notional: 2 });
+    });
+
+    expect(screen.getByTestId('candle-chart')).toHaveAttribute('data-candles', '1');
+    expect(screen.getByTestId('candle-chart')).toHaveAttribute('data-prints', '1');
+    expect(screen.getByText(/1 candles · 1 prints · 2\/3 events/)).toBeInTheDocument();
+
+    await act(async () => {
+      source.emit('replay_finished', { events: 3 });
+    });
+    expect(source.closed).toBe(true);
+    expect(screen.getByRole('button', { name: 'Start replay' })).toBeEnabled();
+  });
+
+  it('stops the stream on demand', async () => {
+    const user = userEvent.setup();
+    render(<Replay />);
+    await screen.findByLabelText('Symbol');
+
+    await user.click(screen.getByRole('button', { name: 'Start replay' }));
+    await flush();
+    const source = FakeEventSource.instances[0];
+
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(source.closed).toBe(true);
+  });
+
+  it('reports a token failure', async () => {
+    const user = userEvent.setup();
+    createStreamToken.mockRejectedValue(new Error('auth expired'));
+    render(<Replay />);
+    await screen.findByLabelText('Symbol');
+
+    await user.click(screen.getByRole('button', { name: 'Start replay' }));
+    await flush();
+
+    expect(await screen.findByText('auth expired')).toBeInTheDocument();
+    expect(FakeEventSource.instances).toHaveLength(0);
+  });
+});

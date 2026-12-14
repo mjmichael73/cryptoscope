@@ -12,6 +12,7 @@ import Dashboard from './pages/Dashboard';
 import Health from './pages/Health';
 import Login from './pages/Login';
 import MarketData from './pages/MarketData';
+import Replay from './pages/Replay';
 import Screener from './pages/Screener';
 import Watchlists from './pages/Watchlists';
 import './index.css';
@@ -27,6 +28,7 @@ createRoot(document.getElementById('root')!).render(
             <Route index element={<Dashboard />} />
             <Route path="/market-data" element={<MarketData />} />
             <Route path="/screener" element={<Screener />} />
+            <Route path="/replay" element={<Replay />} />
             <Route path="/watchlists" element={<Watchlists />} />
             <Route path="/alert-rules" element={<AlertRules />} />
             <Route path="/notifications" element={<Notifications />} />
