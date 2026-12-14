@@ -76,6 +76,51 @@ Phase 6 onward. Each phase is independently shippable and gets its own spec and 
 - **Done when:** the copilot answers multi-step questions (for example "compare 1h BTCUSDT last week with ETHUSDT on RSI") using real tool calls; tests cover tool selection, tenant isolation, and confirmation gates; the [LLM chart analysis guide](guides/llm-chart-analysis.md) is extended.
 - **Remaining (December 14, 2026):** streamed SSE responses (the reply is returned as one JSON response), per-tenant token/cost caps, and confirmation-gated draft writes (the tool set is read-only, so there is nothing to confirm yet). Conversations, the two-step tool loop with keyword fallback, tenant scoping, and the Copilot page are delivered.
 
+### Phase 11 — Volume profile and value area
+
+- **Goal:** Show where traded volume concentrated across price for any candle window, with a point of control and a 70% value area, so a trader can see acceptance and rejection zones instead of only time-ordered bars.
+- **Scope:**
+  - `query-service`: `GET /v1/volume-profile` bins each candle's volume across its high-low range, keeps the taker buy/sell split, and derives the point of control plus value-area high and low.
+  - `api-gateway`: proxy the read with the shared internal token.
+  - Frontend: a volume-profile panel under the Market Data chart with POC and value-area markers.
+- **Done when:** profile volume reconciles with summed candle volume for the same window; tests cover single-price bars, empty windows, and value-area expansion; the route is documented in [API](API.md).
+
+### Phase 12 — Correlation and relative-strength matrix
+
+- **Goal:** Compare every tracked symbol against every other over one window, and against a benchmark, to surface pairs that move together and leaders that outrun the market.
+- **Scope:**
+  - `query-service`: `GET /v1/correlation` aligns per-symbol candles on open time, computes log-return Pearson correlation with a minimum overlap, and reports each symbol's excess return versus a benchmark.
+  - `api-gateway`: proxy the read.
+  - Frontend: a correlation matrix and relative-strength ranking on the Screener page.
+- **Done when:** tests pin `+1` on identical series, `-1` on inverted series, and `null` on thin overlap or flat prices; the matrix is symmetric with a unit diagonal; the route is documented.
+
+### Phase 13 — Support and resistance levels
+
+- **Goal:** Detect swing-pivot price levels from candles, cluster nearby pivots, and draw the strongest levels on the chart so support and resistance are visible without manual drawing.
+- **Scope:**
+  - `query-service`: `GET /v1/levels` finds swing highs and lows with a configurable fractal lookback, clusters them within a relative tolerance, scores clusters by touches and recency, and classifies each against the latest close.
+  - `api-gateway`: proxy the read.
+  - Frontend: horizontal level lines on the Market Data candle chart.
+- **Done when:** tests cover pivot detection at window edges, clustering, support/resistance classification, and empty data; the route and chart behavior are documented.
+
+### Phase 14 — Alert insights
+
+- **Goal:** Summarize trigger history so noisy rules, busy hours, and the symbols generating the most alerts are visible at a glance.
+- **Scope:**
+  - `alert-service`: `GET /v1/alert-insights` aggregates the tenant's triggers over a day window into per-rule counts, median gap, last fire time, a 24-hour histogram, and symbol totals.
+  - `api-gateway`: proxy the read.
+  - Frontend: summary cards on the Alert Triggers page.
+- **Done when:** aggregation tests cover empty history, even and odd medians, and multi-rule data; tenant scoping is tested; the route is documented.
+
+### Phase 15 — Saved chart workspaces
+
+- **Goal:** Save a Market Data view (symbol, interval, selected indicators) per tenant and restore it in one click.
+- **Scope:**
+  - `command-service`: a `chart_workspaces` table (migration), idempotent create, list, get, update, and delete routes, all tenant-scoped.
+  - `api-gateway`: proxy the command routes.
+  - Frontend: save the current view and apply a saved workspace from the Market Data page.
+- **Done when:** CRUD tests cover validation, cross-tenant `404`s, and idempotent create; the migration and the routes are documented.
+
 ## Conventions
 
 - Record completed work in the [history file](archive/roadmap-history.md), not here.
