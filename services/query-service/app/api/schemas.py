@@ -168,6 +168,29 @@ class LevelsOut(BaseModel):
     levels: list[LevelOut]
 
 
+class AnchoredVwapPointOut(BaseModel):
+    """One bar of the anchored VWAP series."""
+
+    open_time_ms: int
+    vwap: float
+    # One entry per band, narrowest first.
+    upper: list[float]
+    lower: list[float]
+    cumulative_volume: float
+
+
+class AnchoredVwapOut(BaseModel):
+    """Anchored VWAP and its standard-deviation bands for one window."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    anchor_ms: int
+    bands: int
+    points: list[AnchoredVwapPointOut]
+
+
 class CorrelationPairOut(BaseModel):
     """One pair of the correlation matrix, upper triangle only."""
 

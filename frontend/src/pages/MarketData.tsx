@@ -11,7 +11,9 @@ import IndicatorChart, {
 import SpreadChart from "../components/SpreadChart";
 import { downloadBlob, useCandleStream } from "../hooks/useCandleStream";
 import { MIN_BASELINE_POINTS, spreadStats, type SpreadStats } from "../lib/spread";
+import { anchoredVwapOverlays } from "../lib/anchoredVwap";
 import type {
+  AnchoredVwapSeries,
   Candle,
   ChartWorkspace,
   IndicatorPoint,
@@ -120,6 +122,8 @@ export default function MarketData() {
   const [loadingIndicators, setLoadingIndicators] = useState(false);
   const [prints, setPrints] = useState<LargePrint[]>([]);
   const [priceLevels, setPriceLevels] = useState<PriceLevel[]>([]);
+  const [anchoredVwap, setAnchoredVwap] = useState<AnchoredVwapSeries | null>(null);
+  const [showAnchoredVwap, setShowAnchoredVwap] = useState(false);
   const [showPrints, setShowPrints] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeDescription, setActiveDescription] = useState<{ title: string; text: string } | null>(null);
@@ -206,6 +210,23 @@ export default function MarketData() {
       // Keep the previous levels rather than blanking the chart on one failure.
     }
   }, [symbol, interval_]);
+
+  // Anchored VWAP is an extra read on the same candles; it is fetched only
+  // while the overlay is enabled, and a failure keeps the previous series.
+  const loadAnchoredVwap = useCallback(async () => {
+    try {
+      setAnchoredVwap(await client.getAnchoredVwap(symbol, interval_));
+    } catch {
+      // Keep the previous bands rather than blanking the chart on one failure.
+    }
+  }, [symbol, interval_]);
+
+  useEffect(() => {
+    if (!showAnchoredVwap || !symbol) return;
+    void loadAnchoredVwap();
+    const timer = window.setInterval(() => void loadAnchoredVwap(), 60_000);
+    return () => window.clearInterval(timer);
+  }, [showAnchoredVwap, loadAnchoredVwap, symbol]);
 
   // Saved views are tenant configuration; a failed list keeps the previous
   // options instead of clearing the picker.
@@ -554,6 +575,16 @@ export default function MarketData() {
             />
             Large prints
           </label>
+          <label className="flex items-center gap-2 text-xs text-gray-400">
+            <input
+              type="checkbox"
+              aria-label="Anchored VWAP"
+              checked={showAnchoredVwap}
+              onChange={() => setShowAnchoredVwap((previous) => !previous)}
+              className="accent-violet-500"
+            />
+            Anchored VWAP
+          </label>
           <span
             aria-live="polite"
             className={`rounded-full px-2.5 py-1 text-xs ${
@@ -574,7 +605,10 @@ export default function MarketData() {
         ) : (
           <CandleChart
             candles={candles}
-            overlays={overlaySeries}
+            overlays={[
+              ...overlaySeries,
+              ...(showAnchoredVwap ? anchoredVwapOverlays(anchoredVwap) : []),
+            ]}
             prints={showPrints ? prints : []}
             levels={priceLevels}
           />

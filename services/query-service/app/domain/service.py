@@ -10,7 +10,16 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from app.domain import correlation, indicators, levels, orderflow, replay, screening, volume_profile
+from app.domain import (
+    anchored_vwap,
+    correlation,
+    indicators,
+    levels,
+    orderflow,
+    replay,
+    screening,
+    volume_profile,
+)
 from app.domain.errors import ValidationError
 from app.domain.models import Candle, DepthSnapshot, IndicatorPoint, LargePrint, SymbolSummary
 from app.domain.repository import ReadRepository
@@ -228,6 +237,38 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return levels.build(candles, lookback, tolerance_pct, max_levels, min_touches)
+
+    async def get_anchored_vwap(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        anchor_ms: int | None = None,
+        bands: int = anchored_vwap.DEFAULT_BANDS,
+    ) -> anchored_vwap.AnchoredVwapSeries:
+        """Volume-weighted mean and deviation bands from one anchor bar.
+
+        The anchor defaults to the window start; when given it must fall
+        inside the window so the series always describes the candles the
+        caller asked for. Band count is bounded because each band is another
+        drawn line.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        if anchor_ms is not None and not from_ms <= anchor_ms <= to_ms:
+            raise ValidationError("anchor_ms must be inside the requested window")
+        bands = anchored_vwap.checked_bands(bands)
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return anchored_vwap.build(candles, anchor_ms, bands)
 
     async def get_large_prints(
         self,

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MarketData from './MarketData';
 
-const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace } = vi.hoisted(() => ({
+const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
   getCandles: vi.fn(),
   getIndicators: vi.fn(),
@@ -11,6 +11,7 @@ const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrd
   getDepth: vi.fn(),
   getOrderFlow: vi.fn(),
   getLevels: vi.fn(),
+  getAnchoredVwap: vi.fn(),
   getVolumeProfile: vi.fn(),
   listChartWorkspaces: vi.fn(),
   createChartWorkspace: vi.fn(),
@@ -18,7 +19,7 @@ const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrd
 }));
 
 vi.mock('../api/client', () => ({
-  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace },
+  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace },
 }));
 
 vi.mock('../hooks/useCandleStream', () => ({
@@ -74,6 +75,15 @@ beforeEach(() => {
     close: 0,
     pivot_count: 0,
     levels: [],
+  });
+  getAnchoredVwap.mockReset().mockResolvedValue({
+    symbol: 'BTCUSDT',
+    interval: '1m',
+    from_ms: 0,
+    to_ms: 0,
+    anchor_ms: 0,
+    bands: 2,
+    points: [],
   });
   getVolumeProfile.mockReset().mockResolvedValue({
     symbol: 'BTCUSDT',
@@ -211,6 +221,34 @@ describe('MarketData page', () => {
     const chart = await screen.findByTestId('candle-chart');
     await waitFor(() => expect(chart).toHaveAttribute('data-levels', '2'));
     expect(getLevels).toHaveBeenCalledWith('BTCUSDT', '1m');
+  });
+
+  it('overlays anchored VWAP and its bands only while enabled', async () => {
+    const user = userEvent.setup();
+    getAnchoredVwap.mockResolvedValue({
+      symbol: 'BTCUSDT',
+      interval: '1m',
+      from_ms: 0,
+      to_ms: 60_000,
+      anchor_ms: 0,
+      bands: 2,
+      points: [
+        { open_time_ms: 0, vwap: 100, upper: [101, 102], lower: [99, 98], cumulative_volume: 1 },
+        { open_time_ms: 60_000, vwap: 105, upper: [107, 109], lower: [103, 101], cumulative_volume: 3 },
+      ],
+    });
+    render(<MarketData />);
+
+    const chart = await screen.findByTestId('candle-chart');
+    expect(chart).toHaveAttribute('data-overlays', '0');
+    expect(getAnchoredVwap).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Anchored VWAP' }));
+    await waitFor(() => expect(chart).toHaveAttribute('data-overlays', '5'));
+    expect(getAnchoredVwap).toHaveBeenCalledWith('BTCUSDT', '1m');
+
+    await user.click(screen.getByRole('checkbox', { name: 'Anchored VWAP' }));
+    expect(chart).toHaveAttribute('data-overlays', '0');
   });
 
   it('saves the current view, applies a saved workspace, and deletes it', async () => {

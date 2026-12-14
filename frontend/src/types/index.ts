@@ -98,6 +98,27 @@ export interface LevelsSnapshot {
   levels: PriceLevel[];
 }
 
+/** One bar of the anchored VWAP series. */
+export interface AnchoredVwapPoint {
+  open_time_ms: number;
+  vwap: number;
+  /** One entry per band, narrowest first. */
+  upper: number[];
+  lower: number[];
+  cumulative_volume: number;
+}
+
+/** Anchored VWAP and its standard-deviation bands for one window. */
+export interface AnchoredVwapSeries {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  anchor_ms: number;
+  bands: number;
+  points: AnchoredVwapPoint[];
+}
+
 /** One rule's share of the trigger history. */
 export interface RuleInsight {
   rule_id: string;

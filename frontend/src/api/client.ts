@@ -3,6 +3,7 @@ import { oidcConfigFromEnv, refreshToken } from '../auth/oidc';
 import type {
   AlertRule,
   AlertInsights,
+  AnchoredVwapSeries,
   AlertTemplate,
   AlertTrigger,
   AssetSearchCoin,
@@ -223,6 +224,22 @@ export const client = {
     if (fromMs) p.set('from_ms', String(fromMs));
     if (toMs) p.set('to_ms', String(toMs));
     return api(`/v1/levels?${p}`);
+  },
+
+  getAnchoredVwap(
+    symbol: string,
+    interval: string,
+    fromMs?: number,
+    toMs?: number,
+    anchorMs?: number,
+    bands?: number,
+  ): Promise<AnchoredVwapSeries> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (fromMs) p.set('from_ms', String(fromMs));
+    if (toMs) p.set('to_ms', String(toMs));
+    if (anchorMs !== undefined) p.set('anchor_ms', String(anchorMs));
+    if (bands !== undefined) p.set('bands', String(bands));
+    return api(`/v1/anchored-vwap?${p}`);
   },
 
   createStrategy(input: {

@@ -22,6 +22,8 @@ from fastapi.responses import StreamingResponse
 from app.api.deps import require_tenant
 from app.domain.models import Candle, LargePrint
 from app.api.schemas import (
+    AnchoredVwapOut,
+    AnchoredVwapPointOut,
     AssetSearchOut,
     CandleOut,
     CorrelationOut,
@@ -47,7 +49,7 @@ from app.api.schemas import (
     VolumeBinOut,
     VolumeProfileOut,
 )
-from app.domain import correlation, levels, screening, volume_profile
+from app.domain import anchored_vwap, correlation, levels, screening, volume_profile
 from app.domain.service import QueryService
 from app.infra.asset_search import search_assets, search_market_pairs
 
@@ -265,6 +267,46 @@ async def get_levels(
                 last_touch_ms=level.last_touch_ms,
             )
             for level in result.levels
+        ],
+    )
+
+
+@router.get("/anchored-vwap", response_model=AnchoredVwapOut)
+async def get_anchored_vwap(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    anchor_ms: int | None = Query(default=None),
+    bands: int = Query(default=anchored_vwap.DEFAULT_BANDS),
+) -> AnchoredVwapOut:
+    """Anchored VWAP with standard-deviation bands from one bar onward.
+
+    ``anchor_ms`` defaults to the window start and must fall inside the
+    requested window when given; ``bands`` is how many deviation pairs to
+    return (1-3).
+    """
+    result = await _service(request).get_anchored_vwap(
+        tenant.id, symbol, interval, from_ms, to_ms, anchor_ms, bands
+    )
+    return AnchoredVwapOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        anchor_ms=result.anchor_ms,
+        bands=result.bands,
+        points=[
+            AnchoredVwapPointOut(
+                open_time_ms=point.open_time_ms,
+                vwap=point.vwap,
+                upper=list(point.upper),
+                lower=list(point.lower),
+                cumulative_volume=point.cumulative_volume,
+            )
+            for point in result.points
         ],
     )
 
