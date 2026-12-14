@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MarketData from './MarketData';
 
-const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace } = vi.hoisted(() => ({
+const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getSeasonality, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
   getCandles: vi.fn(),
   getIndicators: vi.fn(),
@@ -14,6 +14,7 @@ const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrd
   getAnchoredVwap: vi.fn(),
   getPatterns: vi.fn(),
   getRisk: vi.fn(),
+  getSeasonality: vi.fn(),
   getVolumeProfile: vi.fn(),
   listChartWorkspaces: vi.fn(),
   createChartWorkspace: vi.fn(),
@@ -21,7 +22,7 @@ const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrd
 }));
 
 vi.mock('../api/client', () => ({
-  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace },
+  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getSeasonality, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace },
 }));
 
 vi.mock('../hooks/useCandleStream', () => ({
@@ -94,6 +95,19 @@ beforeEach(() => {
     from_ms: 0,
     to_ms: 0,
     patterns: [],
+  });
+  getSeasonality.mockReset().mockResolvedValue({
+    symbol: 'BTCUSDT',
+    interval: '1m',
+    from_ms: 0,
+    to_ms: 0,
+    bars: 0,
+    returns: 0,
+    hours: [],
+    weekdays: [],
+    cells: [],
+    best_cell: null,
+    worst_cell: null,
   });
   getRisk.mockReset().mockResolvedValue({
     symbol: 'BTCUSDT',

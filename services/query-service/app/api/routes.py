@@ -46,6 +46,9 @@ from app.api.schemas import (
     RelativeStrengthOut,
     RiskOut,
     ScreenerOut,
+    SeasonBucketOut,
+    SeasonCellOut,
+    SeasonalityOut,
     ScreenerRowOut,
     SymbolSearchOut,
     SymbolsOut,
@@ -60,6 +63,7 @@ from app.domain import (
     patterns,
     risk,
     screening,
+    seasonality,
     volume_profile,
 )
 from app.domain.service import QueryService
@@ -394,6 +398,84 @@ async def get_patterns(
             )
             for hit in hits
         ],
+    )
+
+
+@router.get("/seasonality", response_model=SeasonalityOut)
+async def get_seasonality(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+) -> SeasonalityOut:
+    """Weekday-hour return grid with pooled hour and weekday summaries."""
+    result = await _service(request).get_seasonality(
+        tenant.id, symbol, interval, from_ms, to_ms
+    )
+    return SeasonalityOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        returns=result.returns,
+        hours=[
+            SeasonBucketOut(
+                key=bucket.key,
+                samples=bucket.samples,
+                mean_return_pct=bucket.mean_return_pct,
+                median_return_pct=bucket.median_return_pct,
+                hit_rate_pct=bucket.hit_rate_pct,
+            )
+            for bucket in result.hours
+        ],
+        weekdays=[
+            SeasonBucketOut(
+                key=bucket.key,
+                samples=bucket.samples,
+                mean_return_pct=bucket.mean_return_pct,
+                median_return_pct=bucket.median_return_pct,
+                hit_rate_pct=bucket.hit_rate_pct,
+            )
+            for bucket in result.weekdays
+        ],
+        cells=[
+            SeasonCellOut(
+                weekday=cell.weekday,
+                hour=cell.hour,
+                samples=cell.samples,
+                mean_return_pct=cell.mean_return_pct,
+                median_return_pct=cell.median_return_pct,
+                hit_rate_pct=cell.hit_rate_pct,
+            )
+            for cell in result.cells
+        ],
+        best_cell=(
+            SeasonCellOut(
+                weekday=result.best_cell.weekday,
+                hour=result.best_cell.hour,
+                samples=result.best_cell.samples,
+                mean_return_pct=result.best_cell.mean_return_pct,
+                median_return_pct=result.best_cell.median_return_pct,
+                hit_rate_pct=result.best_cell.hit_rate_pct,
+            )
+            if result.best_cell
+            else None
+        ),
+        worst_cell=(
+            SeasonCellOut(
+                weekday=result.worst_cell.weekday,
+                hour=result.worst_cell.hour,
+                samples=result.worst_cell.samples,
+                mean_return_pct=result.worst_cell.mean_return_pct,
+                median_return_pct=result.worst_cell.median_return_pct,
+                hit_rate_pct=result.worst_cell.hit_rate_pct,
+            )
+            if result.worst_cell
+            else None
+        ),
     )
 
 

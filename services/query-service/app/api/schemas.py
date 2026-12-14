@@ -244,6 +244,43 @@ class PatternsOut(BaseModel):
     patterns: list[CandlePatternOut]
 
 
+class SeasonBucketOut(BaseModel):
+    """One pooled hour or weekday summary."""
+
+    key: int
+    samples: int
+    mean_return_pct: float | None
+    median_return_pct: float | None
+    hit_rate_pct: float | None
+
+
+class SeasonCellOut(BaseModel):
+    """One weekday-hour intersection."""
+
+    weekday: int
+    hour: int
+    samples: int
+    mean_return_pct: float | None
+    median_return_pct: float | None
+    hit_rate_pct: float | None
+
+
+class SeasonalityOut(BaseModel):
+    """The 7x24 return grid plus pooled summaries and the extremes."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    returns: int
+    hours: list[SeasonBucketOut]
+    weekdays: list[SeasonBucketOut]
+    cells: list[SeasonCellOut]
+    best_cell: SeasonCellOut | None
+    worst_cell: SeasonCellOut | None
+
+
 class CorrelationPairOut(BaseModel):
     """One pair of the correlation matrix, upper triangle only."""
 

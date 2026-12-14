@@ -32,6 +32,7 @@ import type {
   PatternReport,
   RiskReport,
   RuleExpression,
+  SeasonalityReport,
   ScreenerSnapshot,
   Strategy,
   StrategyBacktest,
@@ -254,6 +255,18 @@ export const client = {
     if (fromMs) p.set('from_ms', String(fromMs));
     if (toMs) p.set('to_ms', String(toMs));
     return api(`/v1/patterns?${p}`);
+  },
+
+  getSeasonality(
+    symbol: string,
+    interval: string,
+    fromMs?: number,
+    toMs?: number,
+  ): Promise<SeasonalityReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (fromMs) p.set('from_ms', String(fromMs));
+    if (toMs) p.set('to_ms', String(toMs));
+    return api(`/v1/seasonality?${p}`);
   },
 
   getRisk(

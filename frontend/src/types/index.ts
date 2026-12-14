@@ -136,6 +136,40 @@ export interface PatternReport {
   patterns: CandlePattern[];
 }
 
+/** One pooled hour or weekday seasonality summary. */
+export interface SeasonBucket {
+  key: number;
+  samples: number;
+  mean_return_pct: number | null;
+  median_return_pct: number | null;
+  hit_rate_pct: number | null;
+}
+
+/** One weekday-hour intersection of the seasonality grid. */
+export interface SeasonCell {
+  weekday: number;
+  hour: number;
+  samples: number;
+  mean_return_pct: number | null;
+  median_return_pct: number | null;
+  hit_rate_pct: number | null;
+}
+
+/** The 7x24 return grid plus pooled summaries and the extremes. */
+export interface SeasonalityReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  returns: number;
+  hours: SeasonBucket[];
+  weekdays: SeasonBucket[];
+  cells: SeasonCell[];
+  best_cell: SeasonCell | null;
+  worst_cell: SeasonCell | null;
+}
+
 /** One fall from a peak to a trough, and the bar that recovered it. */
 export interface DrawdownEpisode {
   peak_ms: number;

@@ -20,6 +20,7 @@ from app.domain import (
     replay,
     risk,
     screening,
+    seasonality,
     volume_profile,
 )
 from app.domain.errors import ValidationError
@@ -321,6 +322,31 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return patterns.detect(candles)
+
+    async def get_seasonality(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+    ) -> seasonality.SeasonalityReport:
+        """Return the weekday-hour return grid and its pooled summaries.
+
+        Each return belongs to the bar that closed it, bucketed by UTC time,
+        so the grid is deterministic for a fixed window.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return seasonality.build(candles)
 
     async def get_large_prints(
         self,
