@@ -11,6 +11,7 @@ import type {
   BacktestRun,
   Candle,
   ChartAnalysis,
+  ChartNote,
   ChartWorkspace,
   CopilotConversation,
   CopilotMessage,
@@ -279,6 +280,36 @@ export const client = {
     if (fromMs) p.set('from_ms', String(fromMs));
     if (toMs) p.set('to_ms', String(toMs));
     return api(`/v1/risk?${p}`);
+  },
+
+  createChartNote(input: {
+    symbol: string;
+    interval: string;
+    open_time_ms: number;
+    price: number;
+    note: string;
+    tag?: string;
+  }): Promise<{ id: string }> {
+    return api('/v1/chart-notes', { method: 'POST', body: JSON.stringify(input) });
+  },
+
+  listChartNotes(symbol?: string, interval?: string): Promise<ChartNote[]> {
+    const p = new URLSearchParams();
+    if (symbol) p.set('symbol', symbol);
+    if (interval) p.set('interval', interval);
+    const query = p.toString();
+    return api(`/v1/chart-notes${query ? `?${query}` : ''}`);
+  },
+
+  updateChartNote(id: string, input: { note: string; tag?: string }): Promise<ChartNote> {
+    return api(`/v1/chart-notes/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteChartNote(id: string): Promise<void> {
+    return api(`/v1/chart-notes/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
   createStrategy(input: {

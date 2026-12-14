@@ -3,6 +3,7 @@ import { client } from "../api/client";
 import CandleChart from "../components/CandleChart";
 import ChartDescription from "../components/ChartDescription";
 import DepthPanel from "../components/DepthPanel";
+import NotesPanel from "../components/NotesPanel";
 import OrderFlowPanel from "../components/OrderFlowPanel";
 import RiskPanel from "../components/RiskPanel";
 import SeasonalityPanel from "../components/SeasonalityPanel";
@@ -18,6 +19,7 @@ import type {
   AnchoredVwapSeries,
   Candle,
   CandlePattern,
+  ChartNote,
   ChartWorkspace,
   IndicatorPoint,
   IndicatorSeries,
@@ -129,6 +131,7 @@ export default function MarketData() {
   const [showAnchoredVwap, setShowAnchoredVwap] = useState(false);
   const [candlePatterns, setCandlePatterns] = useState<CandlePattern[]>([]);
   const [showPatterns, setShowPatterns] = useState(true);
+  const [chartNotes, setChartNotes] = useState<ChartNote[]>([]);
   const [showPrints, setShowPrints] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeDescription, setActiveDescription] = useState<{ title: string; text: string } | null>(null);
@@ -227,6 +230,16 @@ export default function MarketData() {
     }
   }, [symbol, interval_]);
 
+  // Journal notes are tenant configuration for this series; a failure keeps
+  // the previous list instead of clearing the markers.
+  const loadNotes = useCallback(async () => {
+    try {
+      setChartNotes(await client.listChartNotes(symbol, interval_));
+    } catch {
+      // Keep the previous notes.
+    }
+  }, [symbol, interval_]);
+
   // Anchored VWAP is an extra read on the same candles; it is fetched only
   // while the overlay is enabled, and a failure keeps the previous series.
   const loadAnchoredVwap = useCallback(async () => {
@@ -289,12 +302,13 @@ export default function MarketData() {
       void loadPrints();
       void loadLevels();
       void loadPatterns();
+      void loadNotes();
     };
 
     refresh();
     const timer = window.setInterval(refresh, 60_000);
     return () => window.clearInterval(timer);
-  }, [loadCandles, loadIndicators, loadPrints, loadLevels, loadPatterns, symbol, interval_]);
+  }, [loadCandles, loadIndicators, loadPrints, loadLevels, loadPatterns, loadNotes, symbol, interval_]);
 
   useEffect(() => {
     if (!symbol) return;
@@ -402,6 +416,7 @@ export default function MarketData() {
       .filter((serie): serie is IndicatorChartSeries => (serie.points?.length ?? 0) > 0);
 
   const overlaySeries = selectedSeries("price");
+  const latestCandle = candles[candles.length - 1] ?? null;
   const visiblePanes = PANES.map((pane) => ({
     ...pane,
     series: selectedSeries(pane.id),
@@ -639,6 +654,7 @@ export default function MarketData() {
             prints={showPrints ? prints : []}
             levels={priceLevels}
             patterns={showPatterns ? candlePatterns : []}
+            notes={chartNotes}
           />
         )}
         {showPatterns && candlePatterns.length > 0 && (
@@ -665,6 +681,20 @@ export default function MarketData() {
       <OrderFlowPanel symbol={symbol} interval={interval_} />
       <RiskPanel symbol={symbol} interval={interval_} />
       <SeasonalityPanel symbol={symbol} interval={interval_} />
+      <NotesPanel
+        symbol={symbol}
+        interval={interval_}
+        notes={chartNotes}
+        anchor={
+          latestCandle
+            ? {
+                open_time_ms: latestCandle.open_time_ms,
+                price: latestCandle.close,
+              }
+            : null
+        }
+        onChanged={loadNotes}
+      />
 
       <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

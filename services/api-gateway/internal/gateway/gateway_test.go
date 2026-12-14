@@ -633,6 +633,11 @@ func TestNewManagementRoutesProxyToServices(t *testing.T) {
 		{http.MethodPut, "/v1/watchlists/wl-1"},
 		{http.MethodDelete, "/v1/watchlists/wl-1"},
 		{http.MethodDelete, "/v1/alert-rules/rule-1"},
+		{http.MethodPost, "/v1/chart-notes"},
+		{http.MethodGet, "/v1/chart-notes"},
+		{http.MethodGet, "/v1/chart-notes/note-1"},
+		{http.MethodPut, "/v1/chart-notes/note-1"},
+		{http.MethodDelete, "/v1/chart-notes/note-1"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {

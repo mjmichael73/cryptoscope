@@ -15,7 +15,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.domain import events
-from app.domain.models import AlertRule, ChartWorkspace, CopilotConversation, CopilotMessage, Strategy, Watchlist
+from app.domain.models import AlertRule, ChartNote, ChartWorkspace, CopilotConversation, CopilotMessage, Strategy, Watchlist
 from app.main import create_app
 from app.settings import Settings
 
@@ -43,6 +43,7 @@ class FakeRepository:
         self.alert_rules: dict[str, AlertRule] = {}
         self.strategies: dict[str, Strategy] = {}
         self.chart_workspaces: dict[str, ChartWorkspace] = {}
+        self.chart_notes: dict[str, ChartNote] = {}
         self.copilot_conversations: dict[str, CopilotConversation] = {}
         self.copilot_messages: list[CopilotMessage] = []
         self._ledger: dict[tuple[str, str], str] = {}
@@ -71,6 +72,8 @@ class FakeRepository:
                 self.strategies[item.id] = item
             elif isinstance(item, ChartWorkspace):
                 self.chart_workspaces[item.id] = item
+            elif isinstance(item, ChartNote):
+                self.chart_notes[item.id] = item
             elif isinstance(item, CopilotConversation):
                 self.copilot_conversations[item.id] = item
             elif isinstance(item, CopilotMessage):
@@ -143,6 +146,33 @@ class FakeRepository:
 
     async def delete_chart_workspace(self, workspace: ChartWorkspace) -> None:
         self.chart_workspaces.pop(workspace.id, None)
+
+    async def add_chart_note(self, note: ChartNote) -> None:
+        self._pending.append(note)
+
+    async def list_chart_notes(
+        self, tenant_id: str, symbol: str | None, interval: str | None
+    ) -> list[ChartNote]:
+        mine = [
+            note
+            for note in self.chart_notes.values()
+            if note.tenant_id == tenant_id
+            and (symbol is None or note.symbol == symbol)
+            and (interval is None or note.interval == interval)
+        ]
+        return sorted(mine, key=lambda note: (note.open_time_ms, note.created_at))
+
+    async def get_chart_note(self, tenant_id: str, note_id: str) -> ChartNote | None:
+        note = self.chart_notes.get(note_id)
+        if note is not None and note.tenant_id == tenant_id:
+            return note
+        return None
+
+    async def update_chart_note(self, note: ChartNote) -> None:
+        self.chart_notes[note.id] = note
+
+    async def delete_chart_note(self, note: ChartNote) -> None:
+        self.chart_notes.pop(note.id, None)
 
     async def add_copilot_conversation(self, conversation: CopilotConversation) -> None:
         self._pending.append(conversation)

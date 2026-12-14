@@ -138,6 +138,37 @@ class ChartWorkspaceOut(BaseModel):
     updated_at: datetime
 
 
+class ChartNoteRequest(BaseModel):
+    """A note anchored to one candle of a chart series."""
+
+    symbol: str = Field(min_length=1, max_length=32)
+    interval: str = Field(default="1m", max_length=8)
+    open_time_ms: int = Field(ge=0)
+    price: float = Field(ge=0)
+    note: str = Field(min_length=1, max_length=1000)
+    tag: str = Field(default="", max_length=32)
+
+
+class ChartNoteUpdateRequest(BaseModel):
+    """Editable parts of a note; its anchor stays fixed."""
+
+    note: str = Field(min_length=1, max_length=1000)
+    tag: str = Field(default="", max_length=32)
+
+
+class ChartNoteOut(BaseModel):
+    id: str
+    tenant_id: str
+    symbol: str
+    interval: str
+    open_time_ms: int
+    price: float
+    note: str
+    tag: str
+    created_at: datetime
+    updated_at: datetime
+
+
 class CreateCopilotConversationRequest(BaseModel):
     title: str = Field(default="", max_length=128)
 

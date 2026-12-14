@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     Float,
@@ -243,6 +244,39 @@ class ChartWorkspace(Base):
     __table_args__ = (
         UniqueConstraint("tenant_id", "name", name="uq_chart_workspace_tenant_name"),
         Index("ix_chart_workspace_tenant", "tenant_id"),
+    )
+
+
+class ChartNote(Base):
+    """A trade-journal note anchored to a candle time and price.
+
+    Notes are tenant-owned client records: nothing downstream consumes them,
+    so they carry no domain events. The series index matches the read path,
+    which always filters by tenant, symbol, and interval before ordering by
+    the anchor time.
+    """
+
+    __tablename__ = "chart_notes"
+
+    id: Mapped[str] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(
+        UUIDType(), ForeignKey("tenants.id"), nullable=False
+    )
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    interval: Mapped[str] = mapped_column(String(8), nullable=False, default="1m")
+    # The candle the note is anchored to, and the price drawn with it.
+    open_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    price: Mapped[float] = mapped_column(Float, nullable=False)
+    note: Mapped[str] = mapped_column(String(1000), nullable=False)
+    # Free-form label such as "setup", "mistake", or "alert"; "" when untagged.
+    tag: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+    __table_args__ = (
+        Index("ix_chart_notes_tenant_series", "tenant_id", "symbol", "interval"),
     )
 
 

@@ -22,6 +22,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_idempotency_key, require_tenant
 from app.api.schemas import (
     AlertTemplateOut,
+    ChartNoteOut,
+    ChartNoteRequest,
+    ChartNoteUpdateRequest,
     ChartWorkspaceOut,
     ChartWorkspaceRequest,
     CopilotConversationOut,
@@ -40,13 +43,21 @@ from app.api.schemas import (
 from app.domain import copilot
 from app.domain.commands import (
     CreateAlertRule,
+    CreateChartNote,
     CreateChartWorkspace,
     CreateStrategy,
     CreateWatchlist,
+    UpdateChartNote,
     UpdateChartWorkspace,
     UpdateWatchlist,
 )
-from app.domain.models import ChartAnalysis, ChartWorkspace, CopilotMessage, Strategy
+from app.domain.models import (
+    ChartAnalysis,
+    ChartNote,
+    ChartWorkspace,
+    CopilotMessage,
+    Strategy,
+)
 from app.domain.service import CommandService
 from app.domain.templates import ALERT_TEMPLATES
 from app.infra import llm
@@ -427,6 +438,94 @@ async def delete_chart_workspace(
     service: Annotated[CommandService, Depends(get_service)],
 ) -> None:
     await service.delete_chart_workspace(tenant.id, workspace_id)
+
+
+def _note_out(note: ChartNote) -> ChartNoteOut:
+    return ChartNoteOut(
+        id=note.id,
+        tenant_id=note.tenant_id,
+        symbol=note.symbol,
+        interval=note.interval,
+        open_time_ms=note.open_time_ms,
+        price=note.price,
+        note=note.note,
+        tag=note.tag,
+        created_at=note.created_at,
+        updated_at=note.updated_at,
+    )
+
+
+@router.post(
+    "/chart-notes",
+    response_model=CreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_chart_note(
+    body: ChartNoteRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CreatedResponse:
+    note_id = await service.create_chart_note(
+        CreateChartNote(
+            tenant_id=tenant.id,
+            idempotency_key=idempotency_key,
+            symbol=body.symbol,
+            interval=body.interval,
+            open_time_ms=body.open_time_ms,
+            price=body.price,
+            note=body.note,
+            tag=body.tag,
+        )
+    )
+    return CreatedResponse(id=note_id)
+
+
+@router.get("/chart-notes", response_model=list[ChartNoteOut])
+async def list_chart_notes(
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+    symbol: str | None = Query(default=None),
+    interval: str | None = Query(default=None),
+) -> list[ChartNoteOut]:
+    notes = await service.list_chart_notes(tenant.id, symbol, interval)
+    return [_note_out(note) for note in notes]
+
+
+@router.get("/chart-notes/{note_id}", response_model=ChartNoteOut)
+async def get_chart_note(
+    note_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> ChartNoteOut:
+    return _note_out(await service.get_chart_note(tenant.id, note_id))
+
+
+@router.put("/chart-notes/{note_id}", response_model=ChartNoteOut)
+async def update_chart_note(
+    note_id: str,
+    body: ChartNoteUpdateRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> ChartNoteOut:
+    note = await service.update_chart_note(
+        UpdateChartNote(
+            tenant_id=tenant.id,
+            note_id=note_id,
+            note=body.note,
+            tag=body.tag,
+        )
+    )
+    return _note_out(note)
+
+
+@router.delete("/chart-notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_chart_note(
+    note_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> None:
+    await service.delete_chart_note(tenant.id, note_id)
 
 
 def _copilot_message_out(message: CopilotMessage) -> CopilotMessageOut:

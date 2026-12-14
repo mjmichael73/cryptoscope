@@ -15,6 +15,7 @@ import type {
   BacktestTrigger,
   Candle,
   CandlePattern,
+  ChartNote,
   IndicatorPoint,
   LargePrint,
   PriceLevel,
@@ -40,6 +41,8 @@ interface Props {
   levels?: PriceLevel[];
   /** Candlestick pattern hits drawn as markers on their bar. */
   patterns?: CandlePattern[];
+  /** Trade-journal notes drawn at their anchor price. */
+  notes?: ChartNote[];
 }
 
 function formatTime(ms: number): string {
@@ -54,6 +57,7 @@ export default function CandleChart({
   prints = [],
   levels = [],
   patterns = [],
+  notes = [],
 }: Props) {
   // Recharts draws one point per row and series, so a bar with several prints
   // shows its largest buy and largest sell; the count is stated in the page.
@@ -80,6 +84,11 @@ export default function CandleChart({
     if (row[hit.direction] === undefined) row[hit.direction] = hit.price;
     patternByOpen.set(hit.open_time_ms, row);
   }
+  // Notes are anchored to a candle time; when several share one, the newest
+  // drawn marker is the first in the list, which the panel returns oldest first.
+  const notePriceByOpen = new Map(
+    notes.map((note) => [note.open_time_ms, note.price]),
+  );
   const data = candles.map((c) => {
     const row: Record<string, string | number | undefined> = {
       ...c,
@@ -91,6 +100,7 @@ export default function CandleChart({
       pattern_bullish: patternByOpen.get(c.open_time_ms)?.bullish,
       pattern_bearish: patternByOpen.get(c.open_time_ms)?.bearish,
       pattern_neutral: patternByOpen.get(c.open_time_ms)?.neutral,
+      note_price: notePriceByOpen.get(c.open_time_ms),
     };
     for (const overlay of overlayValues) {
       row[overlay.key] = overlay.values.get(c.open_time_ms);
@@ -219,6 +229,17 @@ export default function CandleChart({
             name="Neutral pattern"
             fill="#fbbf24"
             shape="cross"
+            isAnimationActive={false}
+          />
+        )}
+        {notes.length > 0 && (
+          <Scatter
+            dataKey="note_price"
+            name="Chart note"
+            fill="#f59e0b"
+            stroke="#0f172a"
+            strokeWidth={1}
+            shape="star"
             isAnimationActive={false}
           />
         )}

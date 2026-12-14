@@ -31,15 +31,18 @@ from cryptoscope_shared.expressions import (
 from app.domain import copilot, events
 from app.domain.commands import (
     CreateAlertRule,
+    CreateChartNote,
     CreateChartWorkspace,
     CreateStrategy,
     CreateWatchlist,
+    UpdateChartNote,
     UpdateChartWorkspace,
     UpdateWatchlist,
 )
 from app.domain.errors import NotFoundError, ValidationError
 from app.domain.models import (
     AlertRule,
+    ChartNote,
     ChartWorkspace,
     CopilotConversation,
     CopilotMessage,
@@ -297,6 +300,61 @@ class CommandService:
             if workspace.name == name and workspace.id != exclude_id:
                 raise ValidationError("a workspace with that name already exists")
 
+    async def create_chart_note(self, cmd: CreateChartNote) -> str:
+        """Record a note at a candle anchor, returning the original id on retry."""
+        existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)
+        if existing is not None:
+            return existing
+
+        symbol, interval, open_time_ms, price, note, tag = _validated_note(
+            cmd.symbol, cmd.interval, cmd.open_time_ms, cmd.price, cmd.note, cmd.tag
+        )
+        row = ChartNote(
+            id=str(uuid.uuid4()),
+            tenant_id=cmd.tenant_id,
+            symbol=symbol,
+            interval=interval,
+            open_time_ms=open_time_ms,
+            price=price,
+            note=note,
+            tag=tag,
+        )
+        await self._repo.add_chart_note(row)
+        await self._repo.record_command(cmd.tenant_id, cmd.idempotency_key, row.id)
+        await self._repo.commit()
+        return row.id
+
+    async def list_chart_notes(
+        self, tenant_id: str, symbol: str | None = None, interval: str | None = None
+    ) -> list[ChartNote]:
+        """Notes for a tenant, optionally narrowed to one chart series."""
+        clean_symbol = symbol.strip().upper() if symbol and symbol.strip() else None
+        if interval is not None and interval not in ALLOWED_INTERVALS:
+            raise ValidationError(
+                f"interval must be one of: {', '.join(sorted(ALLOWED_INTERVALS))}"
+            )
+        return await self._repo.list_chart_notes(tenant_id, clean_symbol, interval)
+
+    async def get_chart_note(self, tenant_id: str, note_id: str) -> ChartNote:
+        note = await self._repo.get_chart_note(tenant_id, note_id)
+        if note is None:
+            raise NotFoundError("chart note not found")
+        return note
+
+    async def update_chart_note(self, cmd: UpdateChartNote) -> ChartNote:
+        note = await self.get_chart_note(cmd.tenant_id, cmd.note_id)
+        text, tag = _validated_note_text(cmd.note, cmd.tag)
+        note.note = text
+        note.tag = tag
+        await self._repo.update_chart_note(note)
+        await self._repo.commit()
+        return note
+
+    async def delete_chart_note(self, tenant_id: str, note_id: str) -> None:
+        note = await self.get_chart_note(tenant_id, note_id)
+        await self._repo.delete_chart_note(note)
+        await self._repo.commit()
+
     async def create_copilot_conversation(
         self, tenant_id: str, title: str = ""
     ) -> str:
@@ -495,3 +553,49 @@ def _validated_workspace(
             f"at most {MAX_WORKSPACE_INDICATORS} indicators per workspace"
         )
     return clean_name, clean_symbol, interval, cleaned
+
+
+# A note is a short journal entry, not a document; the bound keeps one row
+# small enough to return with a whole chart series.
+MAX_NOTE_LENGTH = 1000
+MAX_NOTE_TAG_LENGTH = 32
+
+
+def _validated_note(
+    symbol: str,
+    interval: str,
+    open_time_ms: int,
+    price: float,
+    note: str,
+    tag: str,
+) -> tuple[str, str, int, float, str, str]:
+    """Normalize a note and its anchor before it is stored."""
+    clean_symbol = symbol.strip().upper()
+    if not clean_symbol:
+        raise ValidationError("symbol is required")
+    if len(clean_symbol) > 32:
+        raise ValidationError("symbol must be at most 32 characters")
+    if interval not in ALLOWED_INTERVALS:
+        raise ValidationError(
+            f"interval must be one of: {', '.join(sorted(ALLOWED_INTERVALS))}"
+        )
+    if open_time_ms < 0:
+        raise ValidationError("open_time_ms must not be negative")
+    if price < 0:
+        raise ValidationError("price must not be negative")
+    text, clean_tag = _validated_note_text(note, tag)
+    return clean_symbol, interval, open_time_ms, price, text, clean_tag
+
+
+def _validated_note_text(note: str, tag: str) -> tuple[str, str]:
+    text = note.strip()
+    if not text:
+        raise ValidationError("note must not be empty")
+    if len(text) > MAX_NOTE_LENGTH:
+        raise ValidationError(f"note must be at most {MAX_NOTE_LENGTH} characters")
+    clean_tag = tag.strip().lower()
+    if len(clean_tag) > MAX_NOTE_TAG_LENGTH:
+        raise ValidationError(
+            f"tag must be at most {MAX_NOTE_TAG_LENGTH} characters"
+        )
+    return text, clean_tag

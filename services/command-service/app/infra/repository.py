@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.models import (
     AlertRule,
+    ChartNote,
     ChartWorkspace,
     CopilotConversation,
     CopilotMessage,
@@ -140,6 +141,41 @@ class SqlAlchemyWriteRepository:
 
     async def delete_chart_workspace(self, workspace: ChartWorkspace) -> None:
         await self._session.delete(workspace)
+        await self._session.flush()
+
+    async def add_chart_note(self, note: ChartNote) -> None:
+        self._session.add(note)
+        await self._session.flush()
+
+    async def list_chart_notes(
+        self, tenant_id: str, symbol: str | None, interval: str | None
+    ) -> list[ChartNote]:
+        query = select(ChartNote).where(ChartNote.tenant_id == tenant_id)
+        if symbol is not None:
+            query = query.where(ChartNote.symbol == symbol)
+        if interval is not None:
+            query = query.where(ChartNote.interval == interval)
+        result = await self._session.execute(
+            query.order_by(ChartNote.open_time_ms, ChartNote.created_at)
+        )
+        return list(result.scalars().all())
+
+    async def get_chart_note(
+        self, tenant_id: str, note_id: str
+    ) -> ChartNote | None:
+        result = await self._session.execute(
+            select(ChartNote).where(
+                ChartNote.id == note_id,
+                ChartNote.tenant_id == tenant_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def update_chart_note(self, note: ChartNote) -> None:
+        await self._session.flush()
+
+    async def delete_chart_note(self, note: ChartNote) -> None:
+        await self._session.delete(note)
         await self._session.flush()
 
     async def add_copilot_conversation(

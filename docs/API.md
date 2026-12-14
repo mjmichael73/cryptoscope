@@ -91,6 +91,11 @@ Command-service routes are proxied by the gateway. The Admin page searches activ
 | `GET /v1/chart-workspaces/{workspace_id}` | Fetch one; another tenant's view is `404` |
 | `PUT /v1/chart-workspaces/{workspace_id}` | Replace the view's name, symbol, interval, and indicators |
 | `DELETE /v1/chart-workspaces/{workspace_id}` | Delete one of the caller's views; `204` on success |
+| `POST /v1/chart-notes` | Create a trade-journal note; requires `Idempotency-Key`; body `{ "symbol", "interval", "open_time_ms", "price", "note", "tag"? }`; returns `201 {"id": string}` |
+| `GET /v1/chart-notes` | List the caller's notes, oldest anchor first; optional `symbol` and `interval` filters |
+| `GET /v1/chart-notes/{note_id}` | Fetch one; another tenant's note is `404` |
+| `PUT /v1/chart-notes/{note_id}` | Replace the note text and tag; the candle anchor and price stay fixed |
+| `DELETE /v1/chart-notes/{note_id}` | Delete one of the caller's notes; `204` on success |
 | `POST /v1/alert-rules` | Create an alert rule; requires `Idempotency-Key`; returns `201 {"id": string}` |
 | `DELETE /v1/alert-rules/{rule_id}` | Soft-delete an alert rule |
 | `GET /v1/alert-templates` | List built-in rule templates |
@@ -104,6 +109,8 @@ Instead of the flat trio, a create request may carry a composite `expression`; t
 Watchlist names must contain 1–128 characters. The response includes `id`, `tenant_id`, `name`, `symbols`, and `created_at`. Command-service is the owner of these writes.
 
 A chart workspace is a saved Market Data view rather than market data: `name` is 1–64 characters and unique per tenant, `symbol` is stored uppercase, `interval` is one of `1m`, `5m`, `1h`, `1d`, and `indicators` are the visible series keys, trimmed, de-duplicated in order, and capped at 20. Create is idempotent per `Idempotency-Key`; reads, updates, and deletes are tenant-scoped, so another tenant's workspace is `404`. The Market Data page saves the current symbol, interval, and visible indicators and applies a saved view back to the chart.
+
+A chart note is a trade-journal entry anchored to a candle: `symbol` is stored uppercase, `interval` is one of the supported candle intervals, `open_time_ms` is the candle it belongs to, `price` is the level drawn with it, `note` is trimmed and capped at 1,000 characters, and `tag` is trimmed, lowercased, and capped at 32. Create is idempotent per `Idempotency-Key`; update only changes the text and tag, and every read, update, and delete is tenant-scoped. The Market Data page lists the current series' notes, adds one at the latest candle, and marks them on the chart.
 
 ## Strategy lab
 

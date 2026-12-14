@@ -119,6 +119,20 @@ export interface AnchoredVwapSeries {
   points: AnchoredVwapPoint[];
 }
 
+/** A trade-journal note anchored to one candle of a chart series. */
+export interface ChartNote {
+  id: string;
+  tenant_id: string;
+  symbol: string;
+  interval: string;
+  open_time_ms: number;
+  price: number;
+  note: string;
+  tag: string;
+  created_at: string;
+  updated_at: string;
+}
+
 /** One detected candlestick pattern on one bar. */
 export interface CandlePattern {
   open_time_ms: number;

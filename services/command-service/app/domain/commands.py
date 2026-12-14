@@ -64,6 +64,30 @@ class UpdateChartWorkspace:
 
 
 @dataclass(frozen=True)
+class CreateChartNote:
+    """A trade-journal note anchored to one candle."""
+
+    tenant_id: str
+    idempotency_key: str
+    symbol: str
+    interval: str
+    open_time_ms: int
+    price: float
+    note: str
+    tag: str = ""
+
+
+@dataclass(frozen=True)
+class UpdateChartNote:
+    """Editable parts of a note; its anchor stays fixed."""
+
+    tenant_id: str
+    note_id: str
+    note: str
+    tag: str = ""
+
+
+@dataclass(frozen=True)
 class CreateStrategy:
     """A saved entry/exit pair for the strategy lab.
 

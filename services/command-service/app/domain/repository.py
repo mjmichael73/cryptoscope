@@ -11,6 +11,7 @@ from typing import Protocol
 
 from app.domain.models import (
     AlertRule,
+    ChartNote,
     ChartWorkspace,
     CopilotConversation,
     CopilotMessage,
@@ -67,6 +68,20 @@ class WriteRepository(Protocol):
     async def update_chart_workspace(self, workspace: ChartWorkspace) -> None: ...
 
     async def delete_chart_workspace(self, workspace: ChartWorkspace) -> None: ...
+
+    async def add_chart_note(self, note: ChartNote) -> None: ...
+
+    async def list_chart_notes(
+        self, tenant_id: str, symbol: str | None, interval: str | None
+    ) -> list[ChartNote]: ...
+
+    async def get_chart_note(
+        self, tenant_id: str, note_id: str
+    ) -> ChartNote | None: ...
+
+    async def update_chart_note(self, note: ChartNote) -> None: ...
+
+    async def delete_chart_note(self, note: ChartNote) -> None: ...
 
     async def add_copilot_conversation(
         self, conversation: CopilotConversation

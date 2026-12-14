@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MarketData from './MarketData';
 
-const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getSeasonality, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace } = vi.hoisted(() => ({
+const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getSeasonality, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace, listChartNotes, createChartNote, deleteChartNote } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
   getCandles: vi.fn(),
   getIndicators: vi.fn(),
@@ -19,10 +19,13 @@ const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrd
   listChartWorkspaces: vi.fn(),
   createChartWorkspace: vi.fn(),
   deleteChartWorkspace: vi.fn(),
+  listChartNotes: vi.fn(),
+  createChartNote: vi.fn(),
+  deleteChartNote: vi.fn(),
 }));
 
 vi.mock('../api/client', () => ({
-  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getSeasonality, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace },
+  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getSeasonality, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace, listChartNotes, createChartNote, deleteChartNote },
 }));
 
 vi.mock('../hooks/useCandleStream', () => ({
@@ -32,13 +35,14 @@ vi.mock('../hooks/useCandleStream', () => ({
 
 // Charts need layout measurements; record the series each one receives.
 vi.mock('../components/CandleChart', () => ({
-  default: ({ overlays, prints, levels, patterns }: { overlays?: unknown[]; prints?: unknown[]; levels?: unknown[]; patterns?: unknown[] }) => (
+  default: ({ overlays, prints, levels, patterns, notes }: { overlays?: unknown[]; prints?: unknown[]; levels?: unknown[]; patterns?: unknown[]; notes?: unknown[] }) => (
     <div
       data-testid="candle-chart"
       data-overlays={String(overlays?.length ?? 0)}
       data-prints={String(prints?.length ?? 0)}
       data-levels={String(levels?.length ?? 0)}
       data-patterns={String(patterns?.length ?? 0)}
+      data-notes={String(notes?.length ?? 0)}
     />
   ),
 }));
@@ -146,6 +150,9 @@ beforeEach(() => {
   listChartWorkspaces.mockReset().mockResolvedValue([]);
   createChartWorkspace.mockReset().mockResolvedValue({ id: 'ws-new' });
   deleteChartWorkspace.mockReset().mockResolvedValue(undefined);
+  listChartNotes.mockReset().mockResolvedValue([]);
+  createChartNote.mockReset().mockResolvedValue({ id: 'note-new' });
+  deleteChartNote.mockReset().mockResolvedValue(undefined);
   getOrderFlow.mockReset().mockResolvedValue({
     symbol: 'BTCUSDT',
     total_delta: 0,
@@ -269,6 +276,29 @@ describe('MarketData page', () => {
 
     await user.click(screen.getByRole('checkbox', { name: 'Candlestick patterns' }));
     expect(chart).toHaveAttribute('data-patterns', '0');
+  });
+
+  it('marks saved chart notes on the candle chart', async () => {
+    listChartNotes.mockResolvedValue([
+      {
+        id: 'note-1',
+        tenant_id: 'tenant-1',
+        symbol: 'BTCUSDT',
+        interval: '1m',
+        open_time_ms: 0,
+        price: 100,
+        note: 'Retest held',
+        tag: 'setup',
+        created_at: '2026-12-15T00:00:00Z',
+        updated_at: '2026-12-15T00:00:00Z',
+      },
+    ]);
+    render(<MarketData />);
+
+    const chart = await screen.findByTestId('candle-chart');
+    await waitFor(() => expect(chart).toHaveAttribute('data-notes', '1'));
+    expect(listChartNotes).toHaveBeenCalledWith('BTCUSDT', '1m');
+    expect(await screen.findByText('Retest held')).toBeInTheDocument();
   });
 
   it('draws support and resistance levels on the candle chart', async () => {
