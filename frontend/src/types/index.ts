@@ -98,6 +98,35 @@ export interface LevelsSnapshot {
   levels: PriceLevel[];
 }
 
+/** One rule's share of the trigger history. */
+export interface RuleInsight {
+  rule_id: string;
+  symbol: string;
+  triggers: number;
+  share_pct: number;
+  last_trigger_ms: number;
+  /** Median seconds between fires; null with fewer than two fires. */
+  median_gap_seconds: number | null;
+}
+
+export interface SymbolInsight {
+  symbol: string;
+  triggers: number;
+}
+
+/** Trigger history rolled up over a day window. */
+export interface AlertInsights {
+  days: number;
+  from_ms: number;
+  to_ms: number;
+  total: number;
+  busiest_rule_id: string | null;
+  rules: RuleInsight[];
+  symbols: SymbolInsight[];
+  /** 24 counts indexed by UTC hour. */
+  hours: number[];
+}
+
 /** One bar of the order-flow view with its taker split and divergence mark. */
 export interface OrderFlowRow {
   open_time_ms: number;

@@ -2,6 +2,7 @@ import { clearSession, loadSession, saveSession } from '../auth/storage';
 import { oidcConfigFromEnv, refreshToken } from '../auth/oidc';
 import type {
   AlertRule,
+  AlertInsights,
   AlertTemplate,
   AlertTrigger,
   AssetSearchCoin,
@@ -505,6 +506,10 @@ export const client = {
 
   ackTrigger(triggerId: string): Promise<AlertTrigger> {
     return alertApi(`/v1/triggers/${encodeURIComponent(triggerId)}/ack`, { method: 'POST' });
+  },
+
+  getAlertInsights(days = 30): Promise<AlertInsights> {
+    return alertApi(`/v1/alert-insights?days=${days}`);
   },
 
   createBackfillJob(input: {

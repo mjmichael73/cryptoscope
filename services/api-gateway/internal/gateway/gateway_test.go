@@ -902,6 +902,35 @@ func TestVolumeProfileProxiesToQueryService(t *testing.T) {
 	}
 }
 
+func TestAlertInsightsProxiesToAlertService(t *testing.T) {
+	received := make(chan string, 1)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received <- r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("X-Tenant-Id")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"total":0,"rules":[]}`))
+	}))
+	defer backend.Close()
+
+	gw := New(nil, &config.Config{
+		DevMode:     true,
+		CommandHTTP: "http://localhost:18002",
+		AlertHTTP:   backend.URL,
+	}, newSlog(&strings.Builder{}), nil, nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/alert-insights?days=30", nil)
+	req.Header.Set("X-Tenant-Id", "tenant-test")
+	w := httptest.NewRecorder()
+	gw.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected alert proxy 200, got %d: %s", w.Code, w.Body.String())
+	}
+	want := "GET /v1/alert-insights?days=30 tenant-test"
+	if got := <-received; got != want {
+		t.Fatalf("alert service received %q, want %q", got, want)
+	}
+}
+
 func TestNotificationRoutesProxyToAlertService(t *testing.T) {
 	requests := make(chan string, 12)
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

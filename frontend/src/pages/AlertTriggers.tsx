@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { client } from "../api/client";
+import AlertInsightsPanel from "../components/AlertInsightsPanel";
 import type { AlertTrigger } from "../types";
 
 type Filter = "all" | "unacked";
@@ -109,6 +110,8 @@ export default function AlertTriggers() {
           History of triggered alert events — acknowledge events once handled
         </p>
       </div>
+
+      <AlertInsightsPanel days={30} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">

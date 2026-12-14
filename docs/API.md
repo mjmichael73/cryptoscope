@@ -132,6 +132,7 @@ These paths are proxied to alert-service:
 | `GET /v1/alert-rules/{rule_id}/channels` | List the notification channels one of the caller's rules routes to |
 | `PUT /v1/alert-rules/{rule_id}/channels` | Replace that rule's routing set; a rule that is not the caller's is `404` |
 | `GET /v1/triggers` | List the caller's triggers; accepts `limit` (default 50) |
+| `GET /v1/alert-insights` | Roll the caller's triggers up over a window; `days` optional (1–90, default 30) |
 | `POST /v1/triggers/{trigger_id}/ack` | Acknowledge one of the caller's triggers; another tenant's trigger is `404` |
 | `DELETE /v1/triggers?acknowledged_only=true` | Delete the caller's triggers, or acknowledged ones only |
 | `POST /v1/alert-rules/{rule_id}/backtests` | Queue a replay of one of the caller's rules over stored candles; returns `202` with the run |
@@ -141,6 +142,8 @@ These paths are proxied to alert-service:
 | `POST /v1/backtests/{run_id}/retry` | Re-queue a failed run (`202`); any other status is `409` |
 
 Scope comes from the identity the gateway forwards, never from a request parameter; a `tenant_id` query parameter is ignored. Alert-service routes return `401` when the forwarded tenant identity is missing or not a UUID. Rules and triggers expose the optional second leg as `symbol_b`.
+
+`GET /v1/alert-insights` reads only the caller's triggers inside the requested window and returns `{"days","from_ms","to_ms","total","busiest_rule_id","rules":[{"rule_id","symbol","triggers","share_pct","last_trigger_ms","median_gap_seconds"}],"symbols":[{"symbol","triggers"}],"hours":[24 counts]}`. Rules rank by trigger count (ties by id) and symbols by count (ties by name); `share_pct` is a rule's percentage of the window total, `median_gap_seconds` is the median gap between fires (`null` with fewer than two), and `hours` is a UTC hour-of-day histogram. The Alert Triggers page shows the summary above the history list.
 
 A backtest request body is optional: `{ "days": 1-90, "to_ms": int }`, defaulting to 7 days ending now. The run snapshots the rule's symbol, comparator, threshold, window, and cooldown at queue time, so editing or deleting the rule later does not change a stored result. Cross-venue spread rules snapshot `symbol_b` too (the run response carries it): the worker fetches both legs over the same range and replays only bars where both legs have a candle with the same open time, with the spread baseline capped at the retained-history bound. The result then includes `symbol_b` and `aligned_bars`, and forward returns are measured on the primary (`symbol`) leg. A range that would cover more than 5,000 candles (for example 90 days of `1m` bars) is rejected with `422`; reduce `days` or use a larger interval. Runs move from `pending` to `running` and then `succeeded`, `failed`, or `cancelled`; a running run whose worker disappears fails after a 15-minute lease.
 

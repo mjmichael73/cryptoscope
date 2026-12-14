@@ -44,6 +44,37 @@ class HealthResponse(BaseModel):
     status: str
 
 
+class RuleInsightOut(BaseModel):
+    """One rule's share of the trigger history."""
+
+    rule_id: str
+    symbol: str
+    triggers: int
+    share_pct: float
+    last_trigger_ms: int
+    # Median seconds between fires; None with fewer than two fires.
+    median_gap_seconds: float | None
+
+
+class SymbolInsightOut(BaseModel):
+    symbol: str
+    triggers: int
+
+
+class AlertInsightsOut(BaseModel):
+    """The tenant's triggers rolled up over a day window."""
+
+    days: int
+    from_ms: int
+    to_ms: int
+    total: int
+    busiest_rule_id: str | None
+    rules: list[RuleInsightOut]
+    symbols: list[SymbolInsightOut]
+    # 24 counts indexed by UTC hour.
+    hours: list[int]
+
+
 class BackfillRequest(BaseModel):
     """An admin's request to rebuild one series' persisted closes."""
 

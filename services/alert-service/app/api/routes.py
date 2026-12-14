@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import httpx
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.deps import require_tenant
 from app.api.schemas import (
+    AlertInsightsOut,
     AlertRuleOut,
     AlertTriggerOut,
     BackfillJobOut,
@@ -31,12 +33,15 @@ from app.api.schemas import (
     NotificationSettingsOut,
     RuleChannelsIn,
     RuleChannelsOut,
+    RuleInsightOut,
     StrategyBacktestOut,
     StrategyBacktestRequest,
     StrategyEquityPointOut,
     StrategyFillOut,
     StrategyTradeOut,
+    SymbolInsightOut,
 )
+from app.domain import insights
 from app.domain.backtest import MAX_BARS, bar_count
 from app.domain.strategy import simulate
 from app.domain.notifications import (
@@ -610,6 +615,65 @@ async def get_alert_rule(
         if not rule:
             raise HTTPException(status_code=404, detail="alert rule not found")
         return _rule_out(rule)
+
+
+@router.get("/v1/alert-insights", response_model=AlertInsightsOut)
+async def alert_insights(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    days: int = Query(default=insights.DEFAULT_DAYS, ge=1, le=insights.MAX_DAYS),
+) -> AlertInsightsOut:
+    """Roll the tenant's trigger history up over a day window.
+
+    Reads the tenant's triggers since the window start and aggregates them in
+    ``app.domain.insights``: per-rule counts, shares, median gaps and last fire,
+    symbol totals, and a 24-hour UTC histogram. Trigger rows are bounded by the
+    window, so this stays a single tenant-scoped query.
+    """
+    now = datetime.now(UTC)
+    from_dt = now - timedelta(days=days)
+    async with session_factory() as session:
+        result = await session.execute(
+            select(AlertTriggerModel)
+            .where(
+                AlertTriggerModel.tenant_id == tenant.id,
+                AlertTriggerModel.triggered_at >= from_dt,
+            )
+            .order_by(AlertTriggerModel.triggered_at)
+        )
+        rows = [
+            (
+                trigger.rule_id,
+                trigger.symbol,
+                int(trigger.triggered_at.timestamp() * 1000),
+            )
+            for trigger in result.scalars().all()
+        ]
+
+    report = insights.aggregate(rows)
+    return AlertInsightsOut(
+        days=days,
+        from_ms=int(from_dt.timestamp() * 1000),
+        to_ms=int(now.timestamp() * 1000),
+        total=report.total,
+        busiest_rule_id=report.busiest_rule_id,
+        rules=[
+            RuleInsightOut(
+                rule_id=rule.rule_id,
+                symbol=rule.symbol,
+                triggers=rule.triggers,
+                share_pct=rule.share_pct,
+                last_trigger_ms=rule.last_trigger_ms,
+                median_gap_seconds=rule.median_gap_seconds,
+            )
+            for rule in report.rules
+        ],
+        symbols=[
+            SymbolInsightOut(symbol=symbol.symbol, triggers=symbol.triggers)
+            for symbol in report.symbols
+        ],
+        hours=list(report.hours),
+    )
 
 
 @router.get("/v1/triggers", response_model=list[AlertTriggerOut])
