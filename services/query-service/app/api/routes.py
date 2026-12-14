@@ -32,6 +32,8 @@ from app.api.schemas import (
     LargePrintListOut,
     LargePrintOut,
     MarketPairSearchOut,
+    OrderFlowOut,
+    OrderFlowRowOut,
     ScreenerOut,
     ScreenerRowOut,
     SymbolSearchOut,
@@ -299,6 +301,51 @@ async def replay_market_data(
         stream(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/orderflow", response_model=OrderFlowOut)
+async def get_order_flow(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    lookback: int = Query(default=5, ge=1, le=100),
+) -> OrderFlowOut:
+    """Order flow for one candle range: delta, cumulative delta, divergences.
+
+    Each row splits the bar into taker buy and sell volume. ``divergence`` marks
+    a bearish bar (price higher while cumulative delta is lower) or a bullish
+    one (price lower while cumulative delta is higher) against the bar
+    ``lookback`` positions earlier; consecutive same-type markers collapse to
+    their newest bar.
+    """
+    summary = await _service(request).order_flow(
+        tenant.id, symbol, interval, from_ms, to_ms, lookback
+    )
+    return OrderFlowOut(
+        symbol=symbol.upper(),
+        total_delta=summary.total_delta,
+        buy_volume=summary.buy_volume,
+        sell_volume=summary.sell_volume,
+        bullish_divergences=summary.bullish_divergences,
+        bearish_divergences=summary.bearish_divergences,
+        rows=[
+            OrderFlowRowOut(
+                open_time_ms=row.open_time_ms,
+                close=row.close,
+                volume=row.volume,
+                buy_volume=row.buy_volume,
+                sell_volume=row.sell_volume,
+                delta=row.delta,
+                cumulative_delta=row.cumulative_delta,
+                buy_ratio=row.buy_ratio,
+                divergence=row.divergence,
+            )
+            for row in summary.rows
+        ],
     )
 
 

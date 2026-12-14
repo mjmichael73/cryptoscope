@@ -49,6 +49,30 @@ class DepthOut(BaseModel):
     snapshots: list[DepthSnapshotOut]
 
 
+class OrderFlowRowOut(BaseModel):
+    open_time_ms: int
+    close: float
+    volume: float
+    buy_volume: float
+    sell_volume: float
+    delta: float
+    cumulative_delta: float
+    buy_ratio: float | None
+    divergence: str | None
+
+
+class OrderFlowOut(BaseModel):
+    """Order-flow rows plus the window summary the panel headlines."""
+
+    symbol: str
+    total_delta: float
+    buy_volume: float
+    sell_volume: float
+    bullish_divergences: int
+    bearish_divergences: int
+    rows: list[OrderFlowRowOut]
+
+
 class IndicatorPointOut(BaseModel):
     time_ms: int
     value: float

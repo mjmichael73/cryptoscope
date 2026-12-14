@@ -3,16 +3,17 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MarketData from './MarketData';
 
-const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth } = vi.hoisted(() => ({
+const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
   getCandles: vi.fn(),
   getIndicators: vi.fn(),
   getLargePrints: vi.fn(),
   getDepth: vi.fn(),
+  getOrderFlow: vi.fn(),
 }));
 
 vi.mock('../api/client', () => ({
-  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth },
+  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow },
 }));
 
 vi.mock('../hooks/useCandleStream', () => ({
@@ -59,6 +60,15 @@ beforeEach(() => {
   getIndicators.mockReset().mockResolvedValue({ series: {} });
   getLargePrints.mockReset().mockResolvedValue({ prints: [] });
   getDepth.mockReset().mockResolvedValue({ symbol: 'BTCUSDT', snapshots: [] });
+  getOrderFlow.mockReset().mockResolvedValue({
+    symbol: 'BTCUSDT',
+    total_delta: 0,
+    buy_volume: 0,
+    sell_volume: 0,
+    bullish_divergences: 0,
+    bearish_divergences: 0,
+    rows: [],
+  });
 });
 
 describe('MarketData page', () => {

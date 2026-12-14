@@ -32,6 +32,7 @@ Phase 6 onward. Each phase is independently shippable and gets its own spec and 
   - `query-service`: expose depth ranges and imbalance series over REST and gRPC; extend `proto/cryptoscope/v1/` and regenerate bindings with `make proto`.
   - `api-gateway` and frontend: proxy the read API, stream live depth over SSE, and add a heatmap panel to the Market Data page with a depth crosshair and cumulative-size side panel.
 - **Done when:** a recorded depth stream round-trips from ingest to the heatmap; the ClickHouse table and proto changes are documented in [API](API.md) and [architecture](architecture.md); tests cover snapshot resync and stream-gap handling.
+- **Remaining (December 14, 2026):** Coinbase level2 capture (Binance partial depth is delivered), the gRPC depth contract, and live depth over SSE (the panel polls `GET /v1/depth`).
 
 ### Phase 7 — Market replay ("time machine")
 
@@ -42,6 +43,7 @@ Phase 6 onward. Each phase is independently shippable and gets its own spec and 
   - Frontend: a replay workspace with timeline scrubber, speed control, symbol picker, and a trigger log beside the chart.
   - Optional: paper-trade from the replay cursor, which also exercises Phase 9.
 - **Done when:** a 24-hour BTCUSDT replay streams end-to-end at 60x without exceeding the pacing tolerance; tests and docs cover session lifecycle, cancellation, and cleanup.
+- **Remaining (December 14, 2026):** alert-rule evaluation during replay (trigger markers in the stream); the replay workspace and paced SSE endpoint are delivered.
 
 ### Phase 8 — Order-flow footprint and cumulative delta
 
@@ -51,6 +53,7 @@ Phase 6 onward. Each phase is independently shippable and gets its own spec and 
   - `alert-service`: new `delta_divergence` and `absorption` rule types evaluated on those series.
   - Frontend: a footprint chart mode beside the candlestick chart, a cumulative-delta overlay, and a summary panel (delta, buy/sell ratio, largest print).
 - **Done when:** footprint totals reconcile with candle `volume` and `buy_volume` for the same window; tests cover the new rule types; the view is documented in [API](API.md).
+- **Remaining (December 14, 2026):** the alert-service `delta_divergence` and `absorption` rule types (rule evaluation only carries close prices today), and a per-price-bucket footprint read from raw ticks. The delta/CVD view and divergence markers are delivered as `GET /v1/orderflow` plus the Market Data panel.
 
 ### Phase 9 — Strategy lab and paper trading
 

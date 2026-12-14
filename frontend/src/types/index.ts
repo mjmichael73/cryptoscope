@@ -55,6 +55,29 @@ export interface DepthBook {
   snapshots: DepthSnapshot[];
 }
 
+/** One bar of the order-flow view with its taker split and divergence mark. */
+export interface OrderFlowRow {
+  open_time_ms: number;
+  close: number;
+  volume: number;
+  buy_volume: number;
+  sell_volume: number;
+  delta: number;
+  cumulative_delta: number;
+  buy_ratio: number | null;
+  divergence: 'bullish' | 'bearish' | null;
+}
+
+export interface OrderFlow {
+  symbol: string;
+  total_delta: number;
+  buy_volume: number;
+  sell_volume: number;
+  bullish_divergences: number;
+  bearish_divergences: number;
+  rows: OrderFlowRow[];
+}
+
 /** A large print aligned to the candle whose window contains it. */
 export interface PrintMarker {
   time_ms: number;

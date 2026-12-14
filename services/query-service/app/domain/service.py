@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from app.domain import indicators, replay, screening
+from app.domain import indicators, orderflow, replay, screening
 from app.domain.errors import ValidationError
 from app.domain.models import Candle, DepthSnapshot, IndicatorPoint, LargePrint, SymbolSummary
 from app.domain.repository import ReadRepository
@@ -227,6 +227,33 @@ class QueryService:
                 "range has too many events for one replay; narrow the window"
             )
         return replay.plan(candles, prints, speed)
+
+    async def order_flow(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        lookback: int = orderflow.DEFAULT_LOOKBACK,
+    ) -> orderflow.OrderFlowSummary:
+        """Per-bar taker delta, cumulative delta, and momentum divergences.
+
+        The candle store already holds the taker split, so this is one read
+        folded through the pure order-flow module -- the same numbers the
+        frontend panel and any future rule evaluation should share.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        if lookback < 1 or lookback > 100:
+            raise ValidationError("lookback must be between 1 and 100")
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return orderflow.compute(candles, lookback)
 
     async def list_symbols(self, tenant_id: str) -> list[str]:
         return await self._repo.symbols(tenant_id)

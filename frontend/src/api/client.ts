@@ -20,6 +20,7 @@ import type {
   NotificationDelivery,
   NotificationDigest,
   NotificationSettings,
+  OrderFlow,
   RuleExpression,
   ScreenerSnapshot,
   SymbolSummary,
@@ -172,6 +173,20 @@ export const client = {
     const p = new URLSearchParams({ symbol });
     if (limit) p.set('limit', String(limit));
     return api(`/v1/depth?${p}`);
+  },
+
+  getOrderFlow(
+    symbol: string,
+    interval: string,
+    fromMs?: number,
+    toMs?: number,
+    lookback?: number,
+  ): Promise<OrderFlow> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (fromMs) p.set('from_ms', String(fromMs));
+    if (toMs) p.set('to_ms', String(toMs));
+    if (lookback) p.set('lookback', String(lookback));
+    return api(`/v1/orderflow?${p}`);
   },
 
   createChartAnalysis(input: {
