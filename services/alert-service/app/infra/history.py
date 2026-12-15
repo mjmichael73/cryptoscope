@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Iterable
 
-from app.domain.evaluation import Close
+from app.domain.evaluation import Bar, Close
 
 DEFAULT_MAXLEN = 480
 
@@ -37,7 +37,7 @@ class PriceHistory:
         """
         self._maxlen = maxlen
         self._eval_maxlen = maxlen if eval_maxlen is None else min(eval_maxlen, maxlen)
-        self._series: dict[SeriesKey, deque[Close]] = {}
+        self._series: dict[SeriesKey, deque[Bar]] = {}
 
     @property
     def maxlen(self) -> int:
@@ -59,17 +59,25 @@ class PriceHistory:
         interval: str,
         open_time_ms: int,
         close: float,
+        buy_volume: float = 0.0,
+        volume: float = 0.0,
     ) -> None:
         key = (tenant_id, symbol, interval)
         if key not in self._series:
             self._series[key] = deque(maxlen=self._maxlen)
         series = self._series[key]
+        bar = Bar(
+            open_time_ms=open_time_ms,
+            close=close,
+            buy_volume=buy_volume,
+            volume=volume,
+        )
         # Candle events are at-least-once; replace a repeated candle instead of
         # counting the same close twice.
-        if series and series[-1][0] == open_time_ms:
-            series[-1] = (open_time_ms, close)
+        if series and series[-1].open_time_ms == open_time_ms:
+            series[-1] = bar
             return
-        series.append((open_time_ms, close))
+        series.append(bar)
 
     def closes(
         self, tenant_id: str, symbol: str, interval: str, *, full: bool = False
@@ -80,6 +88,14 @@ class PriceHistory:
         closes) the single-series comparators have always read. ``full=True``
         returns the whole retained series for spread baselines.
         """
+        return [(bar.open_time_ms, bar.close) for bar in self.bars(
+            tenant_id, symbol, interval, full=full
+        )]
+
+    def bars(
+        self, tenant_id: str, symbol: str, interval: str, *, full: bool = False
+    ) -> list[Bar]:
+        """Snapshot of the bars behind :meth:`closes`, oldest first."""
         series = list(self._series.get((tenant_id, symbol, interval), ()))
         if full or len(series) <= self._eval_maxlen:
             return series
@@ -100,6 +116,8 @@ class PriceHistory:
         closes: Iterable[Close],
     ) -> None:
         """Replace one series, for example after an admin backfill."""
-        series: deque[Close] = deque(maxlen=self._maxlen)
-        series.extend(closes)
+        series: deque[Bar] = deque(maxlen=self._maxlen)
+        series.extend(
+            Bar(open_time_ms=open_time_ms, close=close) for open_time_ms, close in closes
+        )
         self._series[(tenant_id, symbol, interval)] = series

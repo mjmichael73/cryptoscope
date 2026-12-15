@@ -23,16 +23,6 @@ This page lists only what is open. The dated narrative of everything delivered (
 
 Phase 6 onward. Each phase is independently shippable and gets its own spec and plan under `docs/superpowers/` before implementation.
 
-### Phase 8 — Order-flow footprint and cumulative delta
-
-- **Goal:** Turn the `volume`, taker-buy split, `trade_count`, and large prints already stored into a trader-grade order-flow view.
-- **Scope:**
-  - `query-service`: per-candle footprint aggregation (buy/sell volume by price bucket from raw ticks and `large_prints`), cumulative delta, and imbalance/absorption markers; new proto messages and REST endpoints.
-  - `alert-service`: new `delta_divergence` and `absorption` rule types evaluated on those series.
-  - Frontend: a footprint chart mode beside the candlestick chart, a cumulative-delta overlay, and a summary panel (delta, buy/sell ratio, largest print).
-- **Done when:** footprint totals reconcile with candle `volume` and `buy_volume` for the same window; tests cover the new rule types; the view is documented in [API](API.md).
-- **Remaining (December 14, 2026):** the alert-service `delta_divergence` and `absorption` rule types (rule evaluation only carries close prices today), and a per-price-bucket footprint read from raw ticks. The delta/CVD view and divergence markers are delivered as `GET /v1/orderflow` plus the Market Data panel.
-
 ### Phase 9 — Strategy lab and paper trading
 
 - **Goal:** Compose indicator-based strategies without code, backtest them on history, then paper-trade them live against a virtual portfolio.

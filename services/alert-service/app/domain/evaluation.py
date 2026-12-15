@@ -14,13 +14,42 @@ series contain. A missing leg is not interpolated and never produces a trigger.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
+from cryptoscope_shared.comparators import ORDERFLOW_COMPARATORS
 from cryptoscope_shared.indicators import rsi
 
 # A close observation: (candle open time in ms, close price).
 Close = tuple[int, float]
 
 RSI_PERIOD = 14
+
+# A divergence compares the newest bar against the bar this many positions
+# earlier, matching the order-flow read (`GET /v1/orderflow`). Five bars spans a
+# short pullback without lagging behind a fresh move.
+DIVERGENCE_LOOKBACK = 5
+# Absorption needs a baseline to call a bar "heavy": the prior bars' mean
+# volume and mean absolute move.
+ABSORPTION_BASELINE_BARS = 5
+
+
+@dataclass(frozen=True)
+class Bar:
+    """One closed candle with the fields order-flow rules read."""
+
+    open_time_ms: int
+    close: float
+    buy_volume: float = 0.0
+    volume: float = 0.0
+
+    @property
+    def sell_volume(self) -> float:
+        return max(self.volume - max(self.buy_volume, 0.0), 0.0)
+
+    @property
+    def delta(self) -> float:
+        """Taker-buy minus taker-sell volume for this bar."""
+        return max(self.buy_volume, 0.0) - self.sell_volume
 
 # A percentile rule compares the newest spread against the pair's own aligned
 # history; below this many aligned pairs the rank is mostly the newest point
@@ -33,13 +62,20 @@ def evaluate(
     threshold: float,
     window_seconds: int | None,
     closes: list[Close],
+    bars: list[Bar] | None = None,
 ) -> tuple[bool, float]:
     """Evaluate one rule against the close series.
 
     Returns ``(triggered, current_value)`` where ``current_value`` is the
-    number that was compared (close price, percent change, or RSI) — it goes
-    into the trigger record and notifications.
+    number that was compared (close price, percent change, RSI, or an
+    order-flow measure) — it goes into the trigger record and notifications.
+
+    ``bars`` carries the volume and taker split for order-flow comparators;
+    without them those rules stay untriggered.
     """
+    if comparator in ORDERFLOW_COMPARATORS:
+        return _evaluate_orderflow(comparator, threshold, bars or [])
+
     if not closes:
         return False, 0.0
 
@@ -71,6 +107,55 @@ def evaluate(
 
     # Unknown comparator: never fire rather than crash the engine.
     return False, closes[-1][1]
+
+
+def _evaluate_orderflow(
+    comparator: str, threshold: float, bars: list[Bar]
+) -> tuple[bool, float]:
+    """Evaluate a delta-based comparator over the bar history.
+
+    Both measures are relative to the newest bar: divergence compares against
+    ``DIVERGENCE_LOOKBACK`` bars earlier, absorption against the prior
+    ``ABSORPTION_BASELINE_BARS`` bars. Insufficient history stays untriggered.
+    """
+    if comparator == "delta_divergence":
+        if len(bars) <= DIVERGENCE_LOOKBACK:
+            return False, 0.0
+        cumulative = 0.0
+        cumulative_at: list[float] = []
+        for bar in bars:
+            cumulative += bar.delta
+            cumulative_at.append(cumulative)
+        current = bars[-1]
+        earlier = bars[-1 - DIVERGENCE_LOOKBACK]
+        current_cum = cumulative_at[-1]
+        earlier_cum = cumulative_at[-1 - DIVERGENCE_LOOKBACK]
+        # A higher price high against a lower delta high is distribution
+        # (bearish); a lower price low against a higher delta low is
+        # accumulation (bullish). The value keeps the sign.
+        if current.close > earlier.close and current_cum < earlier_cum:
+            return abs(current_cum - earlier_cum) >= threshold, current_cum - earlier_cum
+        if current.close < earlier.close and current_cum > earlier_cum:
+            return abs(current_cum - earlier_cum) >= threshold, current_cum - earlier_cum
+        return False, current_cum - earlier_cum
+
+    if comparator == "absorption":
+        if len(bars) <= ABSORPTION_BASELINE_BARS:
+            return False, 0.0
+        window = bars[-1 - ABSORPTION_BASELINE_BARS : -1]
+        mean_volume = sum(bar.volume for bar in window) / len(window)
+        if mean_volume <= 0:
+            return False, 0.0
+        multiple = bars[-1].volume / mean_volume
+        moves = [
+            abs(bars[i].close - bars[i - 1].close)
+            for i in range(len(bars) - len(window), len(bars))
+        ]
+        mean_move = sum(moves) / len(moves) if moves else 0.0
+        move = abs(bars[-1].close - bars[-2].close)
+        return multiple >= threshold and move <= mean_move, multiple
+
+    return False, 0.0
 
 
 def evaluate_spread(
@@ -236,16 +321,19 @@ class _Outcome:
 
 
 def evaluate_expression(
-    tree: dict[str, Any], series: dict[str, list[Close]]
+    tree: dict[str, Any],
+    series: dict[str, list[Close]],
+    bars: dict[str, list[Bar]] | None = None,
 ) -> ExpressionResult:
     """Evaluate a composite rule tree over per-symbol close series.
 
     ``and`` requires every child to be true, ``or`` any child, and ``not``
     inverts a single child. A child that cannot be evaluated yet makes the
     result unknown instead of false, so ``not`` of a warming-up condition stays
-    untriggered rather than firing on missing data.
+    untriggered rather than firing on missing data. ``bars`` carries the
+    volume/taker split for order-flow conditions.
     """
-    outcome = _evaluate_node(tree, series)
+    outcome = _evaluate_node(tree, series, bars)
     return ExpressionResult(
         triggered=outcome.state is True,
         value=round(outcome.value, 6) if outcome.state is not None else 0.0,
@@ -274,24 +362,38 @@ def spread_symbols(tree: dict[str, Any]) -> set[str]:
     return symbols
 
 
-def _evaluate_node(node: dict[str, Any], series: dict[str, list[Close]]) -> _Outcome:
+def expression_uses_orderflow(tree: dict[str, Any]) -> bool:
+    """Whether any condition in ``tree`` reads volume or the taker split."""
+    if tree.get("type") == "condition":
+        return str(tree.get("comparator", "")) in ORDERFLOW_COMPARATORS
+    return any(expression_uses_orderflow(child) for child in tree.get("children", []))
+
+
+def _evaluate_node(
+    node: dict[str, Any],
+    series: dict[str, list[Close]],
+    bars: dict[str, list[Bar]] | None = None,
+) -> _Outcome:
     node_type = node.get("type")
     if node_type == "condition":
-        return _evaluate_leaf(node, series)
+        return _evaluate_leaf(node, series, bars)
     if node_type == "not":
-        child = _evaluate_node(node["children"][0], series)
+        child = _evaluate_node(node["children"][0], series, bars)
         if child.state is None:
             return child
         return _Outcome(not child.state, child.value, child.symbol)
     if node_type in ("and", "or"):
-        return _evaluate_logic(node_type, node["children"], series)
+        return _evaluate_logic(node_type, node["children"], series, bars)
     return _Outcome(None, 0.0, None)
 
 
 def _evaluate_logic(
-    node_type: str, children: list[dict[str, Any]], series: dict[str, list[Close]]
+    node_type: str,
+    children: list[dict[str, Any]],
+    series: dict[str, list[Close]],
+    bars: dict[str, list[Bar]] | None = None,
 ) -> _Outcome:
-    outcomes = [_evaluate_node(child, series) for child in children]
+    outcomes = [_evaluate_node(child, series, bars) for child in children]
     decided = [outcome for outcome in outcomes if outcome.state is not None]
 
     if node_type == "and":
@@ -314,15 +416,22 @@ def _evaluate_logic(
     return _Outcome(False, last.value, last.symbol)
 
 
-def _evaluate_leaf(node: dict[str, Any], series: dict[str, list[Close]]) -> _Outcome:
+def _evaluate_leaf(
+    node: dict[str, Any],
+    series: dict[str, list[Close]],
+    bars: dict[str, list[Bar]] | None = None,
+) -> _Outcome:
     comparator = node["comparator"]
     symbol = node["symbol"]
     threshold = float(node["threshold"])
     closes = series.get(symbol, [])
+    symbol_bars = (bars or {}).get(symbol, [])
     symbol_b = node.get("symbol_b")
     closes_b = series.get(symbol_b, []) if symbol_b else []
 
-    ready = _leaf_ready(comparator, node.get("window_seconds"), closes, closes_b)
+    ready = _leaf_ready(
+        comparator, node.get("window_seconds"), closes, closes_b, symbol_bars
+    )
     if not ready:
         return _Outcome(None, 0.0, symbol)
 
@@ -330,7 +439,7 @@ def _evaluate_leaf(node: dict[str, Any], series: dict[str, list[Close]]) -> _Out
         triggered, value = evaluate_spread(comparator, threshold, closes, closes_b)
     else:
         triggered, value = evaluate(
-            comparator, threshold, node.get("window_seconds"), closes
+            comparator, threshold, node.get("window_seconds"), closes, symbol_bars
         )
     return _Outcome(triggered, value, symbol)
 
@@ -340,10 +449,16 @@ def _leaf_ready(
     window_seconds: int | None,
     closes: list[Close],
     closes_b: list[Close],
+    bars: list[Bar] | None = None,
 ) -> bool:
     """Whether a condition has enough aligned data to produce a real answer."""
     if not closes:
         return False
+
+    if comparator == "delta_divergence":
+        return len(bars or []) > DIVERGENCE_LOOKBACK
+    if comparator == "absorption":
+        return len(bars or []) > ABSORPTION_BASELINE_BARS
 
     if comparator in SPREAD_COMPARATORS:
         # Mirror the live spread contract: a stale or missing leg suppresses

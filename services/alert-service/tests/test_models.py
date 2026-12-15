@@ -52,6 +52,8 @@ def test_comparator_enum_is_the_shared_vocabulary() -> None:
         "spread_zscore_above",
         "spread_percentile_above",
         "spread_percentile_below",
+        "delta_divergence",
+        "absorption",
     }
 
 

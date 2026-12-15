@@ -136,6 +136,7 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	// follow the same internal-token proxy as the other market-data reads.
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/depth", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/orderflow", g.proxyToQuery)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/footprint", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/symbols", g.listSymbols)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/symbols/search", g.searchSymbols)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/assets/search", g.proxyToQuery)

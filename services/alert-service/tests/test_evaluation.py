@@ -457,3 +457,142 @@ def test_pct_change_condition_needs_the_window_baseline() -> None:
 
     assert result.triggered is False
     assert result.ready is False
+
+
+# ---------------------------------------------------------------------------
+# Order-flow comparators
+# ---------------------------------------------------------------------------
+
+
+def bars(*rows: tuple[float, float, float], start_ms: int = 1_700_000_000_000):
+    """Build a Bar series from (close, buy_volume, volume), oldest first."""
+    from app.domain.evaluation import Bar
+
+    return [
+        Bar(
+            open_time_ms=start_ms + i * MINUTE_MS,
+            close=close,
+            buy_volume=buy,
+            volume=volume,
+        )
+        for i, (close, buy, volume) in enumerate(rows)
+    ]
+
+
+def test_bar_delta_splits_volume_by_taker_side() -> None:
+    from app.domain.evaluation import Bar
+
+    bar = Bar(open_time_ms=0, close=100.0, buy_volume=3.0, volume=5.0)
+    assert bar.sell_volume == 2.0
+    assert bar.delta == 1.0
+
+
+def test_delta_divergence_triggers_on_bullish_divergence() -> None:
+    series = bars(
+        (100.0, 0.0, 10.0),
+        (99.0, 0.0, 0.0),
+        (98.0, 0.0, 0.0),
+        (97.0, 0.0, 0.0),
+        (96.0, 0.0, 0.0),
+        (90.0, 20.0, 20.0),
+    )
+    triggered, value = evaluate("delta_divergence", 0.0, None, [], series)
+    assert triggered is True
+    assert value == pytest.approx(20.0)
+
+
+def test_delta_divergence_triggers_on_bearish_divergence() -> None:
+    series = bars(
+        (100.0, 10.0, 10.0),
+        (101.0, 0.0, 0.0),
+        (102.0, 0.0, 0.0),
+        (103.0, 0.0, 0.0),
+        (104.0, 0.0, 0.0),
+        (110.0, 0.0, 20.0),
+    )
+    triggered, value = evaluate("delta_divergence", 0.0, None, [], series)
+    assert triggered is True
+    assert value == pytest.approx(-20.0)
+
+
+def test_delta_divergence_threshold_filters_small_gaps() -> None:
+    series = bars(
+        (100.0, 0.0, 10.0),
+        (99.0, 0.0, 0.0),
+        (98.0, 0.0, 0.0),
+        (97.0, 0.0, 0.0),
+        (96.0, 0.0, 0.0),
+        (90.0, 20.0, 20.0),
+    )
+    assert evaluate("delta_divergence", 25.0, None, [], series)[0] is False
+
+
+def test_delta_divergence_needs_the_lookback_history() -> None:
+    series = bars((100.0, 0.0, 10.0), (90.0, 20.0, 20.0))
+    assert evaluate("delta_divergence", 0.0, None, [], series) == (False, 0.0)
+
+
+def test_absorption_triggers_on_heavy_volume_without_a_move() -> None:
+    series = bars(
+        (100.0, 0.0, 10.0),
+        (101.0, 0.0, 10.0),
+        (102.0, 0.0, 10.0),
+        (103.0, 0.0, 10.0),
+        (104.0, 0.0, 10.0),
+        (104.0, 5.0, 40.0),
+    )
+    triggered, value = evaluate("absorption", 3.0, None, [], series)
+    assert triggered is True
+    assert value == pytest.approx(4.0)
+
+
+def test_absorption_requires_a_large_move_to_be_absorbed() -> None:
+    series = bars(
+        (100.0, 0.0, 10.0),
+        (101.0, 0.0, 10.0),
+        (102.0, 0.0, 10.0),
+        (103.0, 0.0, 10.0),
+        (104.0, 0.0, 10.0),
+        (120.0, 5.0, 40.0),
+    )
+    assert evaluate("absorption", 3.0, None, [], series)[0] is False
+
+
+def test_expression_orderflow_condition_waits_for_bars() -> None:
+    tree = {
+        "type": "not",
+        "children": [
+            {
+                "type": "condition",
+                "symbol": "BTCUSDT",
+                "comparator": "delta_divergence",
+                "threshold": 0.0,
+            }
+        ],
+    }
+    result = evaluate_expression(tree, {"BTCUSDT": closes(100.0, 90.0)}, {"BTCUSDT": []})
+    assert result.triggered is False
+    assert result.ready is False
+
+
+def test_expression_orderflow_condition_fires_with_bars() -> None:
+    tree = {
+        "type": "condition",
+        "symbol": "BTCUSDT",
+        "comparator": "delta_divergence",
+        "threshold": 0.0,
+    }
+    series = bars(
+        (100.0, 0.0, 10.0),
+        (99.0, 0.0, 0.0),
+        (98.0, 0.0, 0.0),
+        (97.0, 0.0, 0.0),
+        (96.0, 0.0, 0.0),
+        (90.0, 20.0, 20.0),
+    )
+    result = evaluate_expression(
+        tree,
+        {"BTCUSDT": [(bar.open_time_ms, bar.close) for bar in series]},
+        {"BTCUSDT": series},
+    )
+    assert result.triggered is True

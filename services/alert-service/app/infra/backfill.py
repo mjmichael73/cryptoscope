@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.domain.evaluation import Bar
 from app.infra import backfill_store
 from app.infra.backfill_store import (
     STATUS_CANCELLED,
@@ -56,7 +57,7 @@ def compute_window(
     return to_ms - min(days * 86_400_000, needed), to_ms
 
 
-async def fetch_closes(
+async def _fetch_candle_rows(
     client: httpx.AsyncClient,
     settings: Settings,
     *,
@@ -65,8 +66,8 @@ async def fetch_closes(
     interval: str,
     from_ms: int,
     to_ms: int,
-) -> list[tuple[int, float]]:
-    """Read candles from query-service and return distinct closes oldest first."""
+) -> list[dict[str, Any]]:
+    """Read the candle rows for one tenant-scoped window from query-service."""
     endpoint = settings.query_service_url.rstrip("/") + "/v1/candles"
     headers = {"X-Tenant-Id": tenant_id}
     if settings.internal_auth_token:
@@ -82,11 +83,70 @@ async def fetch_closes(
         headers=headers,
     )
     response.raise_for_status()
+    return list(response.json())
 
+
+async def fetch_closes(
+    client: httpx.AsyncClient,
+    settings: Settings,
+    *,
+    tenant_id: str,
+    symbol: str,
+    interval: str,
+    from_ms: int,
+    to_ms: int,
+) -> list[tuple[int, float]]:
+    """Read candles from query-service and return distinct closes oldest first."""
+    rows = await _fetch_candle_rows(
+        client,
+        settings,
+        tenant_id=tenant_id,
+        symbol=symbol,
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+    )
     closes: dict[int, float] = {}
-    for row in response.json():
+    for row in rows:
         closes[int(row["open_time_ms"])] = float(row["close"])
     return sorted(closes.items())
+
+
+async def fetch_bars(
+    client: httpx.AsyncClient,
+    settings: Settings,
+    *,
+    tenant_id: str,
+    symbol: str,
+    interval: str,
+    from_ms: int,
+    to_ms: int,
+) -> list[Bar]:
+    """Read candles including volume and the taker split, oldest first.
+
+    Order-flow rules (delta divergence, absorption) need more than a close, so
+    they replay over these while every close-based rule keeps the lighter
+    :func:`fetch_closes`.
+    """
+    rows = await _fetch_candle_rows(
+        client,
+        settings,
+        tenant_id=tenant_id,
+        symbol=symbol,
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+    )
+    bars: dict[int, Bar] = {}
+    for row in rows:
+        open_time_ms = int(row["open_time_ms"])
+        bars[open_time_ms] = Bar(
+            open_time_ms=open_time_ms,
+            close=float(row["close"]),
+            buy_volume=float(row.get("buy_volume") or 0.0),
+            volume=float(row.get("volume") or 0.0),
+        )
+    return [bars[ts] for ts in sorted(bars)]
 
 
 class BackfillWorker:

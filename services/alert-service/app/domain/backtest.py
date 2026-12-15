@@ -20,8 +20,11 @@ from typing import Any
 from cryptoscope_shared.expressions import expression_symbols
 
 from app.domain.evaluation import (
+    ABSORPTION_BASELINE_BARS,
+    DIVERGENCE_LOOKBACK,
     MIN_SPREAD_BASELINE_POINTS,
     RSI_PERIOD,
+    Bar,
     Close,
     evaluate,
     evaluate_expression,
@@ -53,6 +56,12 @@ CLOSE_ONLY_NOTE = (
     "snapshots, so intrabar path, fills and stop losses are not simulated."
 )
 
+ORDERFLOW_NOTE = (
+    "Order-flow conditions are evaluated on the candle's volume and taker "
+    "split as well as its close. Candles are built from polled price "
+    "snapshots, so intrabar path, fills and stop losses are not simulated."
+)
+
 
 def bar_count(days: int, interval: str) -> int:
     """Candle count a ``days`` lookback covers at ``interval``."""
@@ -81,6 +90,10 @@ def _required_bars(
     """
     if comparator in ("rsi_above", "rsi_below"):
         return RSI_PERIOD + 1
+    if comparator == "delta_divergence":
+        return DIVERGENCE_LOOKBACK + 2
+    if comparator == "absorption":
+        return ABSORPTION_BASELINE_BARS + 2
     if comparator in ("pct_change_above", "pct_change_below"):
         window_ms = max(window_seconds or 0, 0) * 1000
         return max(2, window_ms // INTERVAL_MS[interval] + 2)
@@ -121,6 +134,8 @@ def run_backtest(
     closes_b: list[Close] | None = None,
     baseline_maxlen: int | None = None,
     symbol_b: str | None = None,
+    bars: list[Bar] | None = None,
+    bar_series: dict[str, list[Bar]] | None = None,
 ) -> dict[str, Any]:
     """Replay one rule over ``closes`` (oldest first) and return its metrics.
 
@@ -174,7 +189,13 @@ def run_backtest(
                 symbol: values[: bisect.bisect_right(times, open_time_ms)]
                 for symbol, (times, values) in prepared.items()
             }
-            result = evaluate_expression(expression, truncated)
+            truncated_bars = {
+                symbol: [
+                    bar for bar in values if bar.open_time_ms <= open_time_ms
+                ]
+                for symbol, values in (bar_series or {}).items()
+            }
+            result = evaluate_expression(expression, truncated, truncated_bars)
             triggered, value, matched_symbol = (
                 result.triggered,
                 result.value,
@@ -198,8 +219,13 @@ def run_backtest(
             matched_symbol = None
         else:
             start = max(0, index - history_maxlen + 1)
+            bar_slice = bars[start : index + 1] if bars else None
             triggered, value = evaluate(
-                comparator, threshold, window_seconds, closes[start : index + 1]
+                comparator,
+                threshold,
+                window_seconds,
+                closes[start : index + 1],
+                bar_slice,
             )
             matched_symbol = None
         if not triggered:
@@ -218,6 +244,7 @@ def run_backtest(
         triggers.append(trigger)
 
     effective_cap = baseline if closes_b is not None else history_maxlen
+    carries_orderflow = bars is not None or bool(bar_series)
     metrics: dict[str, Any] = {
         "bars": len(closes),
         "trigger_count": len(trigger_indices),
@@ -233,8 +260,8 @@ def run_backtest(
             closes, trigger_indices, HORIZONS[-1][1] // interval_ms
         ),
         "longest_quiet_seconds": _longest_quiet_seconds(closes, trigger_indices),
-        "evaluation": EVALUATION,
-        "note": CLOSE_ONLY_NOTE,
+        "evaluation": "close_and_orderflow" if carries_orderflow else EVALUATION,
+        "note": ORDERFLOW_NOTE if carries_orderflow else CLOSE_ONLY_NOTE,
     }
     if closes_b is not None:
         # Forward returns above are measured on the primary leg's closes; say

@@ -235,12 +235,15 @@ services:
       CLICKHOUSE_PASSWORD_FILE: /run/secrets/clickhouse_password
       QUERY_SERVICE_HTTP_PORT: "8001"
       QUERY_SERVICE_GRPC_PORT: "9001"
+      MONGO_URI_FILE: /run/secrets/mongo_uri
+      MONGO_DB: ${MONGO_DB:-cryptoscope}
       INTERNAL_AUTH_TOKEN_FILE: /run/secrets/internal_auth_token
       <<: *otel
     secrets:
       - clickhouse_user
       - clickhouse_password
       - internal_auth_token
+      - mongo_uri
     logging: *default-logging
     deploy:
       <<: *swarm-restart

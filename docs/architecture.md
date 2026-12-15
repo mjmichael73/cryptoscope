@@ -17,12 +17,13 @@ Coinbase REST/WS┘                     ── market.depth.raw ── stream-pr
                                                                 ├─ PostgreSQL triggers
                                                                 └─ optional notifications
 
-Browser ── HTTP/SSE ── api-gateway ──┬─ gRPC ── query-service ── ClickHouse
+Browser ── HTTP/SSE ── api-gateway ──┬─ gRPC ── query-service ──┬─ ClickHouse
+                                     │                         └─ MongoDB raw_ticks (footprint)
                                      ├─ HTTP ── command-service ── PostgreSQL
                                      └─ HTTP ── alert-service ──── PostgreSQL
 ```
 
-The gateway is the client edge. In non-development mode it validates Keycloak RS256 JWTs, takes the tenant ID from the validated `tenant_id` claim, and forwards tenant headers to downstream services along with a shared internal token (`X-Internal-Auth` for HTTP, gRPC metadata for query-service) that the services verify before trusting those headers. Browser SSE connections cannot send headers, so the frontend exchanges its bearer token for a short-lived stream token bound to the tenant, one interval, and a set of up to 20 symbols; the gateway's stream hub polls each subscribed series once and delivers candles only to the clients that requested it. Development mode bypasses JWT validation and supplies the fixed `demo-tenant` identity when none is provided; the demo UI uses a seeded demo tenant UUID through the local proxy. These development paths are not equivalent identity models.
+The gateway is the client edge. In non-development mode it validates Keycloak RS256 JWTs, takes the tenant ID from the validated `tenant_id` claim, and forwards tenant headers to downstream services along with a shared internal token (`X-Internal-Auth` for HTTP, gRPC metadata for query-service) that the services verify before trusting those headers. Browser SSE connections cannot send headers, so the frontend exchanges its bearer token for a short-lived stream token bound to the tenant, one interval, and a set of up to 20 symbols; the gateway's stream hub polls each subscribed series once and delivers candles (and, on the depth channel, order-book snapshots) only to the clients that requested it. Development mode bypasses JWT validation and supplies the fixed `demo-tenant` identity when none is provided; the demo UI uses a seeded demo tenant UUID through the local proxy. These development paths are not equivalent identity models.
 
 ## Service responsibilities
 
@@ -30,7 +31,7 @@ The gateway is the client edge. In non-development mode it validates Keycloak RS
 | --- | --- | --- |
 | `ingest-service` | Binance and Coinbase WebSocket trade streams by default, or REST trade polling when `INGEST_WEBSOCKET_ENABLED=false`; Binance partial book depth and Coinbase level2 depth when `INGEST_DEPTH_ENABLED` is set | Folds new trades into one tick per symbol per second with volume, taker-buy split, trade count, and any prints above the notional threshold; refreshes its tracked symbol set from Redis, persists trade cursors and per-symbol coverage snapshots there, dedupes in Redis, and publishes to Kafka; publishes top-20 order-book snapshots to `market.depth.raw` |
 | `stream-processor` | Raw tick topic and the depth topic | Archives ticks in MongoDB, aggregates configured intervals, writes candles and depth snapshots to ClickHouse, emits `candle_updated` events, copies unparseable payloads to the dead-letter topic |
-| `query-service` | REST and gRPC requests | Tenant-scoped candle, indicator, large-print, symbol-search, and export reads from ClickHouse; resolves watchlist asset names through CoinGecko and matches them to tenant-available pairs |
+| `query-service` | REST and gRPC requests | Tenant-scoped candle, indicator, large-print, depth, symbol-search, and export reads from ClickHouse; footprint reads join candles with the raw-tick archive in MongoDB; resolves watchlist asset names through CoinGecko and matches them to tenant-available pairs |
 | `command-service` | Gateway HTTP proxy | Tenant-scoped watchlist, alert-rule, and chart-analysis writes in PostgreSQL; publishes domain events |
 | `alert-service` | Domain-event topic, PostgreSQL, and query-service HTTP | Evaluates alert rules against persisted rolling closes, stores trigger history, runs asynchronous backfill jobs and rule backtests, publishes alert events, dispatches configured notification channels |
 | `api-gateway` | Browser HTTP/SSE | JWT checks, tenant propagation, Redis rate limiting, REST proxying, gRPC translation, SSE fanout |

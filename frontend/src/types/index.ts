@@ -364,7 +364,9 @@ export type Comparator =
   | "spread_below"
   | "spread_zscore_above"
   | "spread_percentile_above"
-  | "spread_percentile_below";
+  | "spread_percentile_below"
+  | "delta_divergence"
+  | "absorption";
 
 export type RuleCondition = {
   type: "condition";

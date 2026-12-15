@@ -113,9 +113,13 @@ class AlertEngine:
         interval = event.data.get("interval", "1m")
         open_time_ms = int(event.data.get("open_time_ms") or event.data.get("timestamp") or 0)
         close = float(event.data.get("close", 0.0))
+        buy_volume = float(event.data.get("buy_volume", 0.0) or 0.0)
+        volume = float(event.data.get("volume", 0.0) or 0.0)
         tenant_id = event.tenant_id
 
-        self._history.append(tenant_id, symbol, interval, open_time_ms, close)
+        self._history.append(
+            tenant_id, symbol, interval, open_time_ms, close, buy_volume, volume
+        )
         # Persist the close so a restart does not empty the comparator windows.
         # History is an evaluation aid, not the alert itself: a database error
         # must not stop rule evaluation for the event that just arrived.
@@ -165,7 +169,13 @@ class AlertEngine:
                     )
                     for name in symbols
                 }
-                result = evaluate_expression(rule.expression, series)
+                bars = {
+                    name: self._history.bars(
+                        tenant_id, name, interval, full=name in baseline_symbols
+                    )
+                    for name in symbols
+                }
+                result = evaluate_expression(rule.expression, series, bars)
                 if result.triggered:
                     await self._fire_trigger(
                         rule,
@@ -200,8 +210,13 @@ class AlertEngine:
                     rule.comparator.value, rule.threshold, closes_a, closes_b
                 )
             else:
+                bars = self._history.bars(tenant_id, symbol, interval)
                 triggered, current_value = evaluate(
-                    rule.comparator.value, rule.threshold, rule.window_seconds, closes
+                    rule.comparator.value,
+                    rule.threshold,
+                    rule.window_seconds,
+                    closes,
+                    bars,
                 )
             if triggered:
                 await self._fire_trigger(rule, current_value, tenant_id)

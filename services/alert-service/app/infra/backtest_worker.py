@@ -11,11 +11,13 @@ import asyncio
 from typing import Any
 
 import httpx
+from cryptoscope_shared.comparators import orderflow_required
 from cryptoscope_shared.expressions import expression_symbols
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain.backtest import run_backtest
-from app.infra.backfill import fetch_closes
+from app.domain.evaluation import expression_uses_orderflow
+from app.infra.backfill import fetch_bars, fetch_closes
 from app.infra.backtest_store import (
     claim_next_run,
     fail_stale_runs,
@@ -139,45 +141,60 @@ async def evaluate_rule(
     Shared by the queued backtest worker and the synchronous replay-trigger
     route so both evaluate a rule exactly the same way. Every candle read goes
     through query-service with the caller's tenant.
+
+    Close-based rules fetch only closes. Order-flow rules (delta divergence,
+    absorption) fetch full bars with volume and the taker split, and pass them
+    to the replay engine alongside the closes.
     """
-    series = None
-    closes_b = None
-    if expression is not None:
-        # A composite run needs every series its tree reads.
-        series = {}
-        for expr_symbol in expression_symbols(expression):
-            series[expr_symbol] = await fetch_closes(
+    needs_orderflow = orderflow_required(comparator) or (
+        expression is not None and expression_uses_orderflow(expression)
+    )
+
+    async def read(series_symbol: str) -> tuple[list[Any], list[Any] | None]:
+        if needs_orderflow:
+            bars = await fetch_bars(
                 client,
                 settings,
                 tenant_id=tenant_id,
-                symbol=expr_symbol,
+                symbol=series_symbol,
                 interval=interval,
                 from_ms=from_ms,
                 to_ms=to_ms,
             )
-        closes = series.get(symbol) or []
-    else:
+            return [(bar.open_time_ms, bar.close) for bar in bars], bars
         closes = await fetch_closes(
             client,
             settings,
             tenant_id=tenant_id,
-            symbol=symbol,
+            symbol=series_symbol,
             interval=interval,
             from_ms=from_ms,
             to_ms=to_ms,
         )
+        return closes, None
+
+    series = None
+    bar_series = None
+    closes_b = None
+    bars = None
+    if expression is not None:
+        # A composite run needs every series its tree reads.
+        series = {}
+        bar_series = {} if needs_orderflow else None
+        for expr_symbol in expression_symbols(expression):
+            expr_closes, expr_bars = await read(expr_symbol)
+            series[expr_symbol] = expr_closes
+            if bar_series is not None:
+                bar_series[expr_symbol] = expr_bars or []
+        closes = series.get(symbol) or []
+        if bar_series is not None:
+            bars = bar_series.get(symbol)
+    else:
+        closes, bars = await read(symbol)
         if symbol_b:
             # A flat spread rule replays against both legs over the same
             # range; alignment happens in the replay itself.
-            closes_b = await fetch_closes(
-                client,
-                settings,
-                tenant_id=tenant_id,
-                symbol=symbol_b,
-                interval=interval,
-                from_ms=from_ms,
-                to_ms=to_ms,
-            )
+            closes_b, _ = await read(symbol_b)
     return run_backtest(
         comparator=comparator,
         threshold=threshold,
@@ -191,4 +208,6 @@ async def evaluate_rule(
         closes_b=closes_b,
         baseline_maxlen=settings.price_history_retention_maxlen,
         symbol_b=symbol_b,
+        bars=bars,
+        bar_series=bar_series,
     )

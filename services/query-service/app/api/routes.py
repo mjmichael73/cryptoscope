@@ -33,6 +33,9 @@ from app.api.schemas import (
     DepthOut,
     DepthSnapshotOut,
     DrawdownEpisodeOut,
+    FootprintBarOut,
+    FootprintLevelOut,
+    FootprintOut,
     IndicatorBatchOut,
     IndicatorPointOut,
     LargePrintListOut,
@@ -676,6 +679,68 @@ async def get_order_flow(
             )
             for row in summary.rows
         ],
+    )
+
+
+@router.get("/footprint", response_model=FootprintOut)
+async def get_footprint(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    bins: int = Query(default=48, ge=10, le=200),
+    min_delta_ratio: float = Query(default=0.6, ge=0, le=1),
+) -> FootprintOut:
+    """Per-price-bucket footprint from the raw tick archive.
+
+    Each bar's archived ticks are bucketed on a shared price grid and scaled
+    onto the candle's own ``volume``/``buy_volume``, so the buckets reconcile
+    with the candle store. ``absorption`` marks a bar whose delta is at least
+    ``min_delta_ratio`` of its volume against a flat or opposite close move.
+    The route answers 503 when the tick archive is not configured.
+    """
+    report = await _service(request).get_footprint(
+        tenant.id, symbol, interval, from_ms, to_ms, bins, min_delta_ratio
+    )
+    return FootprintOut(
+        symbol=report.symbol,
+        interval=report.interval,
+        from_ms=report.from_ms,
+        to_ms=report.to_ms,
+        bins=report.bins,
+        bucket_size=report.bucket_size,
+        price_low=report.price_low,
+        price_high=report.price_high,
+        bars=[
+            FootprintBarOut(
+                open_time_ms=bar.open_time_ms,
+                close=bar.close,
+                volume=bar.volume,
+                buy_volume=bar.buy_volume,
+                sell_volume=bar.sell_volume,
+                delta=bar.delta,
+                delta_ratio=bar.delta_ratio,
+                absorption=bar.absorption,
+                levels=[
+                    FootprintLevelOut(
+                        price_low=level.price_low,
+                        price_high=level.price_high,
+                        buy_volume=level.buy_volume,
+                        sell_volume=level.sell_volume,
+                        delta=level.delta,
+                    )
+                    for level in bar.levels
+                ],
+            )
+            for bar in report.bars
+        ],
+        total_delta=report.total_delta,
+        buy_volume=report.buy_volume,
+        sell_volume=report.sell_volume,
+        bullish_absorptions=report.bullish_absorptions,
+        bearish_absorptions=report.bearish_absorptions,
     )
 
 

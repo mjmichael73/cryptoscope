@@ -13,7 +13,7 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
 from app.api.grpc_server import serve_grpc
 from app.api.routes import router
-from app.domain.errors import ValidationError
+from app.domain.errors import UnavailableError, ValidationError
 from app.domain.service import QueryService
 from app.infra.clickhouse_repo import CHConfig, ClickHousePool, ClickHouseReadRepository
 from app.settings import Settings
@@ -35,7 +35,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         )
     )
     repo = ClickHouseReadRepository(pool)
-    service = QueryService(repo)
+    tick_repo = None
+    if settings.mongo_uri:
+        from app.infra.mongo_ticks import connect as connect_ticks
+
+        tick_repo = await connect_ticks(settings.mongo_uri, settings.mongo_db)
+    service = QueryService(repo, tick_repo)
     app.state.query_service = service
 
     grpc_server: grpc.aio.Server | None = None
@@ -69,6 +74,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def validation_error_handler(request, exc: ValidationError) -> JSONResponse:
         """Every route renders invalid query parameters as the same 422 body."""
         return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+    @app.exception_handler(UnavailableError)
+    async def unavailable_error_handler(request, exc: UnavailableError) -> JSONResponse:
+        """A read needing an unconfigured backend is 503, not a server error."""
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

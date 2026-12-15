@@ -24,3 +24,8 @@ class Settings(BaseServiceSettings):
 
     cache_ttl_seconds: int = Field(default=15, alias="QUERY_CACHE_TTL_SECONDS")
     coingecko_api_key: str = Field(default="", alias="COINGECKO_API_KEY")
+
+    # Optional raw-tick archive (MongoDB) backing the footprint read. Empty
+    # means the archive is not configured and that route answers 503.
+    mongo_uri: str = Field(default="", alias="MONGO_URI")
+    mongo_db: str = Field(default="cryptoscope", alias="MONGO_DB")

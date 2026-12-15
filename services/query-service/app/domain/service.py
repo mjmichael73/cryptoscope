@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from app.domain import (
     anchored_vwap,
     correlation,
+    footprint,
     indicators,
     levels,
     orderflow,
@@ -23,9 +24,9 @@ from app.domain import (
     seasonality,
     volume_profile,
 )
-from app.domain.errors import ValidationError
+from app.domain.errors import UnavailableError, ValidationError
 from app.domain.models import Candle, DepthSnapshot, IndicatorPoint, LargePrint, SymbolSummary
-from app.domain.repository import ReadRepository
+from app.domain.repository import ReadRepository, TickRepository
 
 _INTERVALS = {"1m", "5m", "1h", "1d"}
 
@@ -42,6 +43,10 @@ MAX_LARGE_PRINTS = 1000
 # cadence that is about an hour of book history, which is enough for a heatmap
 # panel without shipping an unbounded series.
 MAX_DEPTH_SNAPSHOTS = 3600
+
+# A footprint grid is bounded like a volume profile: enough bins for detail,
+# few enough that one bar's level list stays small.
+MAX_FOOTPRINT_BINS = 200
 
 
 @dataclass(frozen=True)
@@ -68,8 +73,11 @@ class CorrelationResult:
 
 
 class QueryService:
-    def __init__(self, repo: ReadRepository) -> None:
+    def __init__(self, repo: ReadRepository, tick_repo: TickRepository | None = None) -> None:
         self._repo = repo
+        # The raw-tick archive backs the footprint read. It is optional so a
+        # deployment without MongoDB still serves every other endpoint.
+        self._tick_repo = tick_repo
 
     async def get_candles(
         self, tenant_id: str, symbol: str, interval: str, from_ms: int, to_ms: int
@@ -392,6 +400,48 @@ class QueryService:
                 f"limit must be between 1 and {MAX_DEPTH_SNAPSHOTS}"
             )
         return await self._repo.depth(tenant_id, symbol.strip().upper(), limit)
+
+    async def get_footprint(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        bins: int = 48,
+        min_delta_ratio: float = 0.6,
+    ) -> footprint.FootprintReport:
+        """Per-price-bucket footprint for one window.
+
+        Candle totals come from ClickHouse; the price distribution inside each
+        bar comes from the archived raw ticks, so this needs the tick archive to
+        be configured.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        if bins < 10 or bins > MAX_FOOTPRINT_BINS:
+            raise ValidationError(f"bins must be between 10 and {MAX_FOOTPRINT_BINS}")
+        if not 0.0 <= min_delta_ratio <= 1.0:
+            raise ValidationError("min_delta_ratio must be between 0 and 1")
+        if self._tick_repo is None:
+            raise UnavailableError("raw tick archive is not configured")
+
+        normalized = symbol.strip().upper()
+        candles = await self._repo.candles(tenant_id, normalized, interval, from_ms, to_ms)
+        ticks = await self._tick_repo.raw_ticks(tenant_id, normalized, from_ms, to_ms)
+        return footprint.compute(
+            candles,
+            ticks,
+            symbol=normalized,
+            interval=interval,
+            bins=bins,
+            min_delta_ratio=min_delta_ratio,
+        )
 
     async def replay(
         self,

@@ -65,3 +65,5 @@ class CandleUpdate:
     close: float
     volume: float
     timestamp: int
+    # Taker-buy part of volume, so order-flow rules can derive delta.
+    buy_volume: float = 0.0

@@ -23,6 +23,10 @@ function comparatorLabel(comparator: string): string {
       return "RSI above";
     case "rsi_below":
       return "RSI below";
+    case "delta_divergence":
+      return "Delta divergence";
+    case "absorption":
+      return "Absorption";
     default:
       return comparator;
   }

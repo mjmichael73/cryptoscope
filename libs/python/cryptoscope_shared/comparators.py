@@ -20,10 +20,20 @@ Semantics (evaluated by the alert service over a rolling series of closes):
 - ``spread_percentile_above`` / ``spread_percentile_below`` — the current
   spread's percentile rank (0–100) within the pair's own aligned spread
   history vs threshold, which must be between 0 and 100
+- ``delta_divergence``            — price and cumulative taker delta move apart
+  over a five-bar lookback: a higher price high with a lower delta high
+  (bearish, negative value) or a lower price low with a higher delta low
+  (bullish, positive value). Triggers when the absolute delta gap reaches the
+  threshold (0 fires on any divergence).
+- ``absorption``                 — the newest bar's volume is at least the
+  threshold multiple of the previous bars' mean while its close-to-close move
+  stays within their mean absolute move: heavy volume that price absorbed.
+  The value is the volume multiple.
 
 Spread comparators need a second symbol (``symbol_b``) and never take a
 ``window_seconds`` baseline; the baseline is the aligned history both series
-retain.
+retain. Order-flow comparators read the per-bar volume and taker split, so
+they are evaluated only where those are available.
 """
 
 from __future__ import annotations
@@ -53,6 +63,8 @@ class Comparator(str, Enum):
     SPREAD_ZSCORE_ABOVE = "spread_zscore_above"
     SPREAD_PERCENTILE_ABOVE = "spread_percentile_above"
     SPREAD_PERCENTILE_BELOW = "spread_percentile_below"
+    DELTA_DIVERGENCE = "delta_divergence"
+    ABSORPTION = "absorption"
 
 
 SPREAD_COMPARATORS = {
@@ -68,6 +80,19 @@ PERCENTILE_COMPARATORS = {
     Comparator.SPREAD_PERCENTILE_ABOVE.value,
     Comparator.SPREAD_PERCENTILE_BELOW.value,
 }
+
+# Order-flow comparators read per-bar volume and the taker split in addition to
+# closes, so only the live engine and replays that carry those series can
+# evaluate them.
+ORDERFLOW_COMPARATORS = {
+    Comparator.DELTA_DIVERGENCE.value,
+    Comparator.ABSORPTION.value,
+}
+
+
+def orderflow_required(comparator: str) -> bool:
+    """Whether the comparator needs volume and taker-split history."""
+    return comparator in ORDERFLOW_COMPARATORS
 
 
 def spread_pair_required(comparator: str) -> bool:
@@ -100,6 +125,19 @@ def validate_rule_params(
         and not 0.0 <= threshold <= 100.0
     ):
         raise ValueError(f"{comparator} threshold must be between 0 and 100")
+
+    if (
+        comparator == Comparator.DELTA_DIVERGENCE.value
+        and threshold is not None
+        and threshold < 0
+    ):
+        raise ValueError("delta_divergence threshold must not be negative")
+    if (
+        comparator == Comparator.ABSORPTION.value
+        and threshold is not None
+        and threshold <= 0
+    ):
+        raise ValueError("absorption threshold must be positive")
 
     if window_required(comparator):
         if window_seconds is None:

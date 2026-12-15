@@ -312,6 +312,10 @@ services:
       QUERY_SERVICE_HTTP_PORT: "8001"
       QUERY_SERVICE_GRPC_PORT: "9001"
       COINGECKO_API_KEY: ${COINGECKO_API_KEY:-}
+      # Raw-tick archive for the footprint read; optional, that route 503s
+      # without it.
+      MONGO_URI: mongodb://${MONGO_ROOT_USERNAME:?Set MONGO_ROOT_USERNAME in .env}:${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in .env}@mongo:27017/?authSource=admin
+      MONGO_DB: cryptoscope
       # Shared with the gateway; required on both the HTTP and gRPC surfaces.
       INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:?Set INTERNAL_AUTH_TOKEN in .env}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317

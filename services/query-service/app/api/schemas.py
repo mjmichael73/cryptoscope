@@ -73,6 +73,45 @@ class OrderFlowOut(BaseModel):
     rows: list[OrderFlowRowOut]
 
 
+class FootprintLevelOut(BaseModel):
+    price_low: float
+    price_high: float
+    buy_volume: float
+    sell_volume: float
+    delta: float
+
+
+class FootprintBarOut(BaseModel):
+    open_time_ms: int
+    close: float
+    volume: float
+    buy_volume: float
+    sell_volume: float
+    delta: float
+    delta_ratio: float | None
+    absorption: str | None
+    levels: list[FootprintLevelOut]
+
+
+class FootprintOut(BaseModel):
+    """Per-price-bucket footprint rows plus the window summary."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bins: int
+    bucket_size: float
+    price_low: float
+    price_high: float
+    bars: list[FootprintBarOut]
+    total_delta: float
+    buy_volume: float
+    sell_volume: float
+    bullish_absorptions: int
+    bearish_absorptions: int
+
+
 class IndicatorPointOut(BaseModel):
     time_ms: int
     value: float
