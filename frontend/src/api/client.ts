@@ -24,6 +24,7 @@ import type {
   LargePrint,
   LevelsSnapshot,
   MarketPairCoin,
+  MtfAlignmentReport,
   NotificationChannel,
   NotificationChannelKind,
   NotificationDelivery,
@@ -270,6 +271,15 @@ export const client = {
     if (fromMs) p.set('from_ms', String(fromMs));
     if (toMs) p.set('to_ms', String(toMs));
     return api(`/v1/seasonality?${p}`);
+  },
+
+  getMtfAlignment(
+    symbol: string,
+    intervals = '5m,1h,1d',
+    bars = 200,
+  ): Promise<MtfAlignmentReport> {
+    const p = new URLSearchParams({ symbol, intervals, bars: String(bars) });
+    return api(`/v1/mtf-alignment?${p}`);
   },
 
   getRisk(

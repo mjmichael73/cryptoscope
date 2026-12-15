@@ -184,6 +184,36 @@ export interface SeasonalityReport {
   worst_cell: SeasonCell | null;
 }
 
+/** One timeframe's trend and momentum reading in the alignment panel. */
+export interface MtfIntervalScore {
+  interval: string;
+  bars: number;
+  close: number;
+  ema_fast: number;
+  ema_slow: number;
+  rsi: number;
+  atr_pct: number;
+  trend: 'up' | 'down' | 'flat';
+  momentum: 'bullish' | 'bearish' | 'neutral';
+  score: number;
+}
+
+/** The duration-weighted consensus of the interval scores. */
+export interface MtfConsensus {
+  score: number;
+  label: 'bullish' | 'bearish' | 'mixed';
+  aligned: number;
+  total: number;
+}
+
+/** Multi-timeframe alignment for one symbol. */
+export interface MtfAlignmentReport {
+  symbol: string;
+  bars: number;
+  intervals: MtfIntervalScore[];
+  consensus: MtfConsensus;
+}
+
 /** One fall from a peak to a trough, and the bar that recovered it. */
 export interface DrawdownEpisode {
   peak_ms: number;

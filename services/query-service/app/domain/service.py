@@ -16,6 +16,7 @@ from app.domain import (
     footprint,
     indicators,
     levels,
+    mtf,
     orderflow,
     patterns,
     replay,
@@ -355,6 +356,54 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return seasonality.build(candles)
+
+    async def mtf_alignment(
+        self,
+        tenant_id: str,
+        symbol: str,
+        intervals: list[str] | None = None,
+        bars: int = 200,
+        to_ms: int | None = None,
+    ) -> mtf.Alignment:
+        """Score several timeframes of one symbol and weight them together.
+
+        Each interval is its own tenant-scoped candle read, bounded by
+        ``bars``, so the request cost is the number of intervals rather than
+        an unbounded history scan. Intervals are de-duplicated and every one
+        must be a supported candle interval.
+        """
+        normalized = symbol.strip().upper()
+        if not normalized:
+            raise ValidationError("symbol is required")
+        requested = list(
+            dict.fromkeys(
+                intervals if intervals is not None else ["5m", "1h", "1d"]
+            )
+        )
+        if not requested:
+            raise ValidationError("at least one interval is required")
+        if len(requested) > len(mtf.INTERVAL_ORDER):
+            raise ValidationError(
+                f"at most {len(mtf.INTERVAL_ORDER)} intervals per request"
+            )
+        for interval in requested:
+            if interval not in mtf.INTERVAL_ORDER:
+                raise ValidationError(f"unsupported interval: {interval}")
+        if bars < mtf.MIN_BARS or bars > mtf.MAX_BARS:
+            raise ValidationError(
+                f"bars must be between {mtf.MIN_BARS} and {mtf.MAX_BARS}"
+            )
+        end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
+        if end_ms < 0:
+            raise ValidationError("to_ms must not be negative")
+
+        series: dict[str, list[Candle]] = {}
+        for interval in requested:
+            start_ms = end_ms - bars * screening.INTERVAL_MS[interval]
+            series[interval] = await self._repo.candles(
+                tenant_id, normalized, interval, start_ms, end_ms
+            )
+        return mtf.build(series)
 
     async def get_large_prints(
         self,

@@ -43,6 +43,9 @@ from app.api.schemas import (
     LevelOut,
     LevelsOut,
     MarketPairSearchOut,
+    MtfAlignmentOut,
+    MtfConsensusOut,
+    MtfIntervalOut,
     OrderFlowOut,
     OrderFlowRowOut,
     PatternsOut,
@@ -63,6 +66,7 @@ from app.domain import (
     anchored_vwap,
     correlation,
     levels,
+    mtf,
     screening,
     volume_profile,
 )
@@ -475,6 +479,51 @@ async def get_seasonality(
             )
             if result.worst_cell
             else None
+        ),
+    )
+
+
+@router.get("/mtf-alignment", response_model=MtfAlignmentOut)
+async def get_mtf_alignment(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    intervals: str = Query(default="5m,1h,1d"),
+    bars: int = Query(default=200, ge=mtf.MIN_BARS, le=mtf.MAX_BARS),
+    to_ms: int | None = Query(default=None),
+) -> MtfAlignmentOut:
+    """Trend and momentum across several timeframes, with a weighted consensus.
+
+    ``intervals`` is a comma-separated subset of ``1m``, ``5m``, ``1h``, ``1d``.
+    Each interval is scored from its own last ``bars`` candles.
+    """
+    requested = [part.strip() for part in intervals.split(",") if part.strip()]
+    result = await _service(request).mtf_alignment(
+        tenant.id, symbol, requested, bars, to_ms
+    )
+    return MtfAlignmentOut(
+        symbol=symbol.strip().upper(),
+        bars=bars,
+        intervals=[
+            MtfIntervalOut(
+                interval=row.interval,
+                bars=row.bars,
+                close=row.close,
+                ema_fast=row.ema_fast,
+                ema_slow=row.ema_slow,
+                rsi=row.rsi,
+                atr_pct=row.atr_pct,
+                trend=row.trend,
+                momentum=row.momentum,
+                score=row.score,
+            )
+            for row in result.intervals
+        ],
+        consensus=MtfConsensusOut(
+            score=result.score,
+            label=result.label,
+            aligned=result.aligned,
+            total=result.total,
         ),
     )
 

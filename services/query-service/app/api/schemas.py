@@ -392,3 +392,34 @@ class SymbolSummaryOut(BaseModel):
 
 class SymbolSearchOut(BaseModel):
     symbols: list[SymbolSummaryOut]
+
+
+class MtfIntervalOut(BaseModel):
+    """One timeframe's trend and momentum reading."""
+
+    interval: str
+    bars: int
+    close: float
+    ema_fast: float
+    ema_slow: float
+    rsi: float
+    atr_pct: float
+    trend: str
+    momentum: str
+    score: float
+
+
+class MtfConsensusOut(BaseModel):
+    """The duration-weighted mean of the interval scores."""
+
+    score: float
+    label: str
+    aligned: int
+    total: int
+
+
+class MtfAlignmentOut(BaseModel):
+    symbol: str
+    bars: int
+    intervals: list[MtfIntervalOut]
+    consensus: MtfConsensusOut
