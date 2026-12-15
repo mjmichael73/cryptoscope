@@ -49,6 +49,9 @@ from app.api.schemas import (
     OrderFlowOut,
     OrderFlowRowOut,
     PatternsOut,
+    RegimeCountOut,
+    RegimeOut,
+    RegimeSegmentOut,
     RelativeStrengthOut,
     RiskOut,
     ScreenerOut,
@@ -67,6 +70,7 @@ from app.domain import (
     correlation,
     levels,
     mtf,
+    regime,
     screening,
     volume_profile,
 )
@@ -525,6 +529,70 @@ async def get_mtf_alignment(
             aligned=result.aligned,
             total=result.total,
         ),
+    )
+
+
+def _regime_segment(segment: regime.Segment) -> RegimeSegmentOut:
+    return RegimeSegmentOut(
+        regime=segment.regime,
+        start_ms=segment.start_ms,
+        end_ms=segment.end_ms,
+        bars=segment.bars,
+        change_pct=segment.change_pct,
+    )
+
+
+def _optional_regime_segment(
+    segment: regime.Segment | None,
+) -> RegimeSegmentOut | None:
+    return _regime_segment(segment) if segment is not None else None
+
+
+@router.get("/regime", response_model=RegimeOut)
+async def get_regime(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    window: int = Query(
+        default=regime.DEFAULT_WINDOW, ge=regime.MIN_WINDOW, le=regime.MAX_WINDOW
+    ),
+    efficiency: float = Query(
+        default=regime.DEFAULT_EFFICIENCY,
+        ge=regime.MIN_EFFICIENCY,
+        le=regime.MAX_EFFICIENCY,
+    ),
+) -> RegimeOut:
+    """Trend, range, and volatility regimes merged into a timeline.
+
+    ``window`` is the efficiency-ratio lookback and ``efficiency`` the ratio at
+    which a directional move counts as a trend.
+    """
+    result = await _service(request).regime_timeline(
+        tenant.id, symbol, interval, from_ms, to_ms, window, efficiency
+    )
+    return RegimeOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        window=result.window,
+        efficiency=result.efficiency,
+        current=result.current,
+        current_segment=_optional_regime_segment(result.current_segment),
+        segments=[_regime_segment(segment) for segment in result.segments],
+        distribution=[
+            RegimeCountOut(
+                regime=count.regime,
+                bars=count.bars,
+                share_pct=count.share_pct,
+                avg_segment_bars=count.avg_segment_bars,
+            )
+            for count in result.distribution
+        ],
     )
 
 

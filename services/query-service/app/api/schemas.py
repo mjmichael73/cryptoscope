@@ -423,3 +423,36 @@ class MtfAlignmentOut(BaseModel):
     bars: int
     intervals: list[MtfIntervalOut]
     consensus: MtfConsensusOut
+
+
+class RegimeSegmentOut(BaseModel):
+    """One uninterrupted run of a regime."""
+
+    regime: str
+    start_ms: int
+    end_ms: int
+    bars: int
+    change_pct: float
+
+
+class RegimeCountOut(BaseModel):
+    """How much of the timeline one regime occupied."""
+
+    regime: str
+    bars: int
+    share_pct: float
+    avg_segment_bars: float
+
+
+class RegimeOut(BaseModel):
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    window: int
+    efficiency: float
+    current: str | None
+    current_segment: RegimeSegmentOut | None
+    segments: list[RegimeSegmentOut]
+    distribution: list[RegimeCountOut]

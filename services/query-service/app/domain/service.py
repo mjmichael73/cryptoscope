@@ -19,6 +19,7 @@ from app.domain import (
     mtf,
     orderflow,
     patterns,
+    regime,
     replay,
     risk,
     screening,
@@ -404,6 +405,40 @@ class QueryService:
                 tenant_id, normalized, interval, start_ms, end_ms
             )
         return mtf.build(series)
+
+    async def regime_timeline(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        window: int = regime.DEFAULT_WINDOW,
+        efficiency: float = regime.DEFAULT_EFFICIENCY,
+    ) -> regime.RegimeReport:
+        """Classify each bar as trend, range, or high volatility.
+
+        The window and efficiency threshold are validated before the read, and
+        the report merges runs of the same label into segments so a caller can
+        show a timeline rather than a per-bar strip.
+        """
+        self._check_interval(interval)
+        normalized = symbol.strip().upper()
+        if not normalized:
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        try:
+            window = regime.checked_window(window)
+            efficiency = regime.checked_efficiency(efficiency)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        candles = await self._repo.candles(
+            tenant_id, normalized, interval, from_ms, to_ms
+        )
+        return regime.build(candles, window, efficiency)
 
     async def get_large_prints(
         self,

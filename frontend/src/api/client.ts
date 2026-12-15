@@ -33,6 +33,7 @@ import type {
   OrderFlow,
   PaperPortfolio,
   PatternReport,
+  RegimeReport,
   RiskReport,
   ReplayTriggers,
   RuleExpression,
@@ -280,6 +281,22 @@ export const client = {
   ): Promise<MtfAlignmentReport> {
     const p = new URLSearchParams({ symbol, intervals, bars: String(bars) });
     return api(`/v1/mtf-alignment?${p}`);
+  },
+
+  getRegime(
+    symbol: string,
+    interval: string,
+    fromMs?: number,
+    toMs?: number,
+    window?: number,
+    efficiency?: number,
+  ): Promise<RegimeReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (fromMs) p.set('from_ms', String(fromMs));
+    if (toMs) p.set('to_ms', String(toMs));
+    if (window) p.set('window', String(window));
+    if (efficiency) p.set('efficiency', String(efficiency));
+    return api(`/v1/regime?${p}`);
   },
 
   getRisk(

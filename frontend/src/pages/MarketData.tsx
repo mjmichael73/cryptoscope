@@ -8,6 +8,7 @@ import OrderFlowPanel from "../components/OrderFlowPanel";
 import RiskPanel from "../components/RiskPanel";
 import SeasonalityPanel from "../components/SeasonalityPanel";
 import MtfAlignmentPanel from "../components/MtfAlignmentPanel";
+import RegimePanel from "../components/RegimePanel";
 import VolumeProfilePanel from "../components/VolumeProfilePanel";
 import IndicatorChart, {
   type IndicatorChartSeries,
@@ -683,6 +684,7 @@ export default function MarketData() {
       <RiskPanel symbol={symbol} interval={interval_} />
       <SeasonalityPanel symbol={symbol} interval={interval_} />
       <MtfAlignmentPanel symbol={symbol} />
+      <RegimePanel symbol={symbol} interval={interval_} />
       <NotesPanel
         symbol={symbol}
         interval={interval_}

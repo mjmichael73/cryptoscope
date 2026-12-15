@@ -214,6 +214,41 @@ export interface MtfAlignmentReport {
   consensus: MtfConsensus;
 }
 
+/** The regime vocabulary shared by the timeline, distribution, and badge. */
+export type RegimeName = 'trend_up' | 'trend_down' | 'range' | 'volatile';
+
+/** One uninterrupted run of a regime. */
+export interface RegimeSegment {
+  regime: RegimeName;
+  start_ms: number;
+  end_ms: number;
+  bars: number;
+  change_pct: number;
+}
+
+/** How much of the timeline one regime occupied. */
+export interface RegimeCount {
+  regime: RegimeName;
+  bars: number;
+  share_pct: number;
+  avg_segment_bars: number;
+}
+
+/** Current regime, recent segments, and their distribution. */
+export interface RegimeReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  window: number;
+  efficiency: number;
+  current: RegimeName | null;
+  current_segment: RegimeSegment | null;
+  segments: RegimeSegment[];
+  distribution: RegimeCount[];
+}
+
 /** One fall from a peak to a trough, and the bar that recovered it. */
 export interface DrawdownEpisode {
   peak_ms: number;
