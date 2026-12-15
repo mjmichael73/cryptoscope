@@ -10,16 +10,34 @@ const {
   createStrategy,
   runStrategyBacktest,
   deleteStrategy,
+  createPaperPortfolio,
+  listPaperPortfolios,
+  getPaperPortfolio,
+  stopPaperPortfolio,
 } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
   listStrategies: vi.fn(),
   createStrategy: vi.fn(),
   runStrategyBacktest: vi.fn(),
   deleteStrategy: vi.fn(),
+  createPaperPortfolio: vi.fn(),
+  listPaperPortfolios: vi.fn(),
+  getPaperPortfolio: vi.fn(),
+  stopPaperPortfolio: vi.fn(),
 }));
 
 vi.mock('../api/client', () => ({
-  client: { listSymbols, listStrategies, createStrategy, runStrategyBacktest, deleteStrategy },
+  client: {
+    listSymbols,
+    listStrategies,
+    createStrategy,
+    runStrategyBacktest,
+    deleteStrategy,
+    createPaperPortfolio,
+    listPaperPortfolios,
+    getPaperPortfolio,
+    stopPaperPortfolio,
+  },
 }));
 
 const condition = (comparator: Comparator, threshold: number): RuleCondition => ({
@@ -61,12 +79,39 @@ const backtest = {
   ],
 };
 
+const portfolio = {
+  id: 'paper-1',
+  tenant_id: 'tenant-1',
+  strategy_id: 'strategy-1',
+  symbol: 'BTCUSDT',
+  interval: '1m',
+  initial_equity: 10000,
+  cash: 5000,
+  position_size: 0.5,
+  status: 'active',
+  mark_price: 105,
+  equity: 10250,
+  unrealized_pnl: 250,
+  realized_pnl: 0,
+  open_position: null,
+  fills: [],
+};
+
 beforeEach(() => {
   listSymbols.mockReset().mockResolvedValue({ symbols: ['BTCUSDT', 'ETHUSDT'] });
   listStrategies.mockReset().mockResolvedValue([saved]);
   createStrategy.mockReset().mockResolvedValue({ id: 'strategy-2' });
   runStrategyBacktest.mockReset().mockResolvedValue(backtest);
   deleteStrategy.mockReset().mockResolvedValue(undefined);
+  createPaperPortfolio.mockReset().mockResolvedValue({ id: 'paper-2' });
+  listPaperPortfolios.mockReset().mockResolvedValue([portfolio]);
+  getPaperPortfolio.mockReset().mockResolvedValue({
+    ...portfolio,
+    fills: [
+      { side: 'buy', price: 100, size: 1, notional: 100, reason: 'entry', fill_time_ms: 10 },
+    ],
+  });
+  stopPaperPortfolio.mockReset().mockResolvedValue({ ...portfolio, status: 'stopped' });
 });
 
 afterEach(() => {
@@ -99,6 +144,33 @@ describe('StrategyLab page', () => {
       threshold: 0,
     });
     expect(input.exit_expression.comparator).toBe('below');
+  });
+
+  it('shows paper portfolios and can start one from a strategy', async () => {
+    const user = userEvent.setup();
+    render(<StrategyLab />);
+    await screen.findByText('Breakout');
+
+    expect(await screen.findByText('10250.00')).toBeInTheDocument();
+    expect(screen.getByText('2.50%')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Paper trade' }));
+
+    expect(createPaperPortfolio).toHaveBeenCalledWith('strategy-1');
+    expect(listPaperPortfolios).toHaveBeenCalledTimes(2);
+  });
+
+  it('loads fills on demand and stops a portfolio', async () => {
+    const user = userEvent.setup();
+    render(<StrategyLab />);
+    await screen.findByText('Breakout');
+
+    await user.click(screen.getByRole('button', { name: 'Details' }));
+    expect(getPaperPortfolio).toHaveBeenCalledWith('paper-1');
+    expect(await screen.findByText('buy entry')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(stopPaperPortfolio).toHaveBeenCalledWith('paper-1');
   });
 
   it('runs a backtest and shows its metrics', async () => {

@@ -33,6 +33,7 @@ from app.domain.commands import (
     CreateAlertRule,
     CreateChartNote,
     CreateChartWorkspace,
+    CreatePaperPortfolio,
     CreateStrategy,
     CreateWatchlist,
     UpdateChartNote,
@@ -46,6 +47,7 @@ from app.domain.models import (
     ChartWorkspace,
     CopilotConversation,
     CopilotMessage,
+    PaperPortfolio,
     Strategy,
     Watchlist,
 )
@@ -237,6 +239,54 @@ class CommandService:
             raise NotFoundError("strategy not found")
         await self._repo.delete_strategy(strategy)
         await self._repo.commit()
+
+    async def create_paper_portfolio(self, cmd: CreatePaperPortfolio) -> str:
+        """Start paper trading for a strategy, returning the original id on a retry."""
+        existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)
+        if existing is not None:
+            return existing
+        if cmd.initial_equity <= 0:
+            raise ValidationError("initial_equity must be positive")
+        strategy = await self._repo.get_strategy(cmd.tenant_id, cmd.strategy_id)
+        if strategy is None:
+            raise NotFoundError("strategy not found")
+
+        portfolio = PaperPortfolio(
+            id=str(uuid.uuid4()),
+            tenant_id=cmd.tenant_id,
+            strategy_id=strategy.id,
+            symbol=strategy.symbol,
+            interval=strategy.interval,
+            initial_equity=cmd.initial_equity,
+            cash=cmd.initial_equity,
+            position_size=strategy.position_size,
+            status="active",
+            last_open_time_ms=0,
+        )
+        await self._repo.add_paper_portfolio(portfolio)
+        await self._repo.record_command(cmd.tenant_id, cmd.idempotency_key, portfolio.id)
+        await self._repo.commit()
+        return portfolio.id
+
+    async def list_paper_portfolios(self, tenant_id: str) -> list[PaperPortfolio]:
+        return await self._repo.list_paper_portfolios(tenant_id)
+
+    async def get_paper_portfolio(
+        self, tenant_id: str, portfolio_id: str
+    ) -> PaperPortfolio:
+        portfolio = await self._repo.get_paper_portfolio(tenant_id, portfolio_id)
+        if portfolio is None:
+            raise NotFoundError("paper portfolio not found")
+        return portfolio
+
+    async def stop_paper_portfolio(
+        self, tenant_id: str, portfolio_id: str
+    ) -> PaperPortfolio:
+        """Stop applying candles; open positions and fills stay for the record."""
+        portfolio = await self.get_paper_portfolio(tenant_id, portfolio_id)
+        portfolio.status = "stopped"
+        await self._repo.commit()
+        return portfolio
 
     async def create_chart_workspace(self, cmd: CreateChartWorkspace) -> str:
         """Save a Market Data view, returning the original id on a retried key."""

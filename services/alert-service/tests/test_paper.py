@@ -1,0 +1,254 @@
+"""Paper-trading decisions, the candle loop, and the marked readout."""
+
+from __future__ import annotations
+
+import logging
+from types import SimpleNamespace
+from typing import Any
+
+from app.domain.paper import decide
+from app.infra.db import (
+    PaperFillModel,
+    PaperPortfolioModel,
+    PaperPositionModel,
+)
+from app.infra.history import PriceHistory
+from app.infra.paper_store import PaperTrader
+
+TENANT = "11111111-1111-1111-1111-111111111111"
+T0 = 1_700_000_040_000
+MINUTE = 60_000
+
+
+class TestDecide:
+    def test_entry_sizes_from_cash_and_position_fraction(self) -> None:
+        decision = decide(
+            has_position=False,
+            entry_triggered=True,
+            exit_triggered=False,
+            cash=1_000.0,
+            position_size=0.5,
+            close=100.0,
+        )
+        assert decision.action == "entry"
+        assert decision.size == 5.0
+        assert decision.price == 100.0
+
+    def test_exit_closes_the_whole_position(self) -> None:
+        decision = decide(
+            has_position=True,
+            entry_triggered=False,
+            exit_triggered=True,
+            cash=0.0,
+            position_size=1.0,
+            close=110.0,
+            position_units=2.0,
+        )
+        assert decision.action == "exit"
+        assert decision.size == 2.0
+
+    def test_flat_without_a_signal_does_nothing(self) -> None:
+        decision = decide(
+            has_position=False,
+            entry_triggered=False,
+            exit_triggered=True,
+            cash=1_000.0,
+            position_size=1.0,
+            close=100.0,
+        )
+        assert decision.action is None
+
+    def test_a_zero_price_never_trades(self) -> None:
+        decision = decide(
+            has_position=False,
+            entry_triggered=True,
+            exit_triggered=False,
+            cash=1_000.0,
+            position_size=1.0,
+            close=0.0,
+        )
+        assert decision.action is None
+
+
+class FakeScalars:
+    def __init__(self, rows: list[Any]) -> None:
+        self._rows = rows
+
+    def all(self) -> list[Any]:
+        return list(self._rows)
+
+
+class FakeResult:
+    def __init__(self, rows: list[Any]) -> None:
+        self._rows = rows
+
+    def all(self) -> list[Any]:
+        return list(self._rows)
+
+    def scalars(self) -> FakeScalars:
+        return FakeScalars(self._rows)
+
+    def scalar_one_or_none(self) -> Any | None:
+        return self._rows[0] if self._rows else None
+
+
+def _where_values(clause: Any) -> dict[str, Any]:
+    """The column -> bound value pairs of a WHERE clause, best effort."""
+    values: dict[str, Any] = {}
+    if clause is None:
+        return values
+    clauses = getattr(clause, "clauses", None)
+    if clauses is not None:
+        for part in clauses:
+            values.update(_where_values(part))
+        return values
+    left = getattr(clause, "left", None)
+    right = getattr(clause, "right", None)
+    name = getattr(left, "name", None)
+    if name and hasattr(right, "value"):
+        values[name] = right.value
+    return values
+
+
+class FakeSession:
+    """Routes each query shape the paper store issues to its in-memory rows."""
+
+    def __init__(self, portfolio: Any, strategy: Any) -> None:
+        self.portfolio = portfolio
+        self.strategy = strategy
+        self.positions: list[Any] = []
+        self.fills: list[Any] = []
+        self.commits = 0
+
+    async def execute(self, query: Any) -> FakeResult:
+        descriptions = query.column_descriptions
+        if len(descriptions) == 2:
+            return FakeResult([(self.portfolio, self.strategy)])
+        entity = descriptions[0].get("entity")
+        criteria = _where_values(query.whereclause)
+        if descriptions[0].get("expr") is PaperPositionModel.pnl:
+            # Realized P&L of the closed positions.
+            return FakeResult([p.pnl for p in self.positions if p.status == "closed"])
+        if entity is PaperPositionModel:
+            open_positions = [p for p in self.positions if p.status == "open"]
+            return FakeResult(open_positions[:1])
+        if entity is PaperFillModel:
+            return FakeResult(sorted(self.fills, key=lambda f: -f.fill_time_ms))
+        if entity is PaperPortfolioModel:
+            if criteria.get("id", self.portfolio.id) != self.portfolio.id:
+                return FakeResult([])
+            return FakeResult([self.portfolio])
+        return FakeResult([])
+
+    def add(self, obj: Any) -> None:
+        if isinstance(obj, PaperPositionModel):
+            self.positions.append(obj)
+        elif isinstance(obj, PaperFillModel):
+            self.fills.append(obj)
+
+    async def commit(self) -> None:
+        self.commits += 1
+
+    async def __aenter__(self) -> FakeSession:
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        pass
+
+
+def condition(comparator: str, threshold: float) -> dict[str, Any]:
+    return {
+        "type": "condition",
+        "symbol": "BTCUSDT",
+        "comparator": comparator,
+        "threshold": threshold,
+    }
+
+
+def _setup() -> tuple[PriceHistory, FakeSession, PaperTrader]:
+    history = PriceHistory()
+    for offset, close in ((0, 100.0), (MINUTE, 101.0)):
+        history.append(TENANT, "BTCUSDT", "1m", T0 + offset, close, buy_volume=1.0, volume=2.0)
+
+    portfolio = SimpleNamespace(
+        id="paper-1",
+        tenant_id=TENANT,
+        strategy_id="strategy-1",
+        symbol="BTCUSDT",
+        interval="1m",
+        initial_equity=10_000.0,
+        cash=10_000.0,
+        position_size=1.0,
+        status="active",
+        last_open_time_ms=0,
+        updated_at=None,
+    )
+    strategy = SimpleNamespace(
+        id="strategy-1",
+        entry_expression=condition("above", 100.5),
+        exit_expression=condition("above", 0.0),
+    )
+    session = FakeSession(portfolio, strategy)
+    trader = PaperTrader(
+        session_factory=lambda: session,
+        history=history,
+        logger=logging.getLogger(__name__),
+    )
+    return history, session, trader
+
+
+class TestPaperTrader:
+    async def test_opens_then_closes_a_position(self) -> None:
+        history, session, trader = _setup()
+
+        await trader.on_candle(TENANT, "BTCUSDT", "1m", T0 + MINUTE, 101.0)
+        assert len(session.positions) == 1
+        position = session.positions[0]
+        assert position.status == "open"
+        assert position.size == 10_000.0 / 101.0
+        assert session.portfolio.cash == 0.0
+        assert session.portfolio.last_open_time_ms == T0 + MINUTE
+        assert [fill.side for fill in session.fills] == ["buy"]
+
+        # A redelivered candle is not applied twice.
+        await trader.on_candle(TENANT, "BTCUSDT", "1m", T0 + MINUTE, 101.0)
+        assert len(session.positions) == 1
+        assert len(session.fills) == 1
+
+        history.append(TENANT, "BTCUSDT", "1m", T0 + 2 * MINUTE, 105.0)
+        await trader.on_candle(TENANT, "BTCUSDT", "1m", T0 + 2 * MINUTE, 105.0)
+
+        assert position.status == "closed"
+        assert position.exit_price == 105.0
+        assert position.pnl == position.size * 4.0
+        assert session.portfolio.cash == position.size * 105.0
+        assert [fill.side for fill in session.fills] == ["buy", "sell"]
+
+    async def test_marks_the_portfolio_to_the_latest_close(self) -> None:
+        _, session, trader = _setup()
+        await trader.on_candle(TENANT, "BTCUSDT", "1m", T0 + MINUTE, 101.0)
+
+        views = await trader.list_portfolios(TENANT)
+
+        assert len(views) == 1
+        view = views[0]
+        assert view.mark_price == 101.0
+        assert view.equity == view.cash + view.open_position.size * 101.0
+        assert view.unrealized_pnl == 0.0
+        assert view.fills == []
+
+    async def test_detail_includes_fills_and_realized_pnl(self) -> None:
+        _, session, trader = _setup()
+        await trader.on_candle(TENANT, "BTCUSDT", "1m", T0 + MINUTE, 101.0)
+        session.positions[0].status = "closed"
+        session.positions[0].pnl = 12.5
+
+        view = await trader.get_portfolio(TENANT, "paper-1")
+
+        assert view is not None
+        assert view.realized_pnl == 12.5
+        assert [fill.side for fill in view.fills] == ["buy"]
+
+    async def test_unknown_portfolio_is_none(self) -> None:
+        _, _, trader = _setup()
+        assert await trader.get_portfolio(TENANT, "missing") is None

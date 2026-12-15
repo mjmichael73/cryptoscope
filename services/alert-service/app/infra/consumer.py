@@ -22,6 +22,7 @@ from app.infra.history import PriceHistory
 from app.infra.history_store import record_close
 from app.infra.notification_store import enqueue_for_trigger
 from app.infra.notify import NotificationDispatcher
+from app.infra.paper_store import PaperTrader
 
 
 class AlertEngine:
@@ -43,6 +44,7 @@ class AlertEngine:
         logger: Any,
         dispatcher: NotificationDispatcher | None = None,
         history: PriceHistory | None = None,
+        paper_trader: PaperTrader | None = None,
     ):
         self._consumer = consumer
         self._producer = producer
@@ -51,6 +53,7 @@ class AlertEngine:
         self._logger = logger
         self._dispatcher = dispatcher or NotificationDispatcher()
         self._history = history or PriceHistory()
+        self._paper_trader = paper_trader
 
     async def run(self) -> None:
         self._logger.info("alert engine starting")
@@ -140,6 +143,21 @@ class AlertEngine:
                     symbol=symbol,
                     interval=interval,
                 )
+
+        # Paper portfolios are independent of alert rules: a failure there
+        # must not stop rule evaluation for the same candle.
+        if self._paper_trader is not None and tenant_id:
+            try:
+                await self._paper_trader.on_candle(
+                    tenant_id, symbol, interval, open_time_ms, close
+                )
+            except Exception:
+                self._logger.exception(
+                    "paper trading step failed",
+                    symbol=symbol,
+                    interval=interval,
+                )
+
         closes = self._history.closes(tenant_id, symbol, interval)
 
         rules = await self._fetch_active_rules(tenant_id, interval)

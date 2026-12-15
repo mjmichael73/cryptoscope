@@ -26,6 +26,7 @@ from app.infra.notify import (
     TelegramChannel,
     WebhookChannel,
 )
+from app.infra.paper_store import PaperTrader
 from app.infra.secrets import SecretBox
 from app.settings import Settings
 
@@ -73,6 +74,15 @@ async def lifespan(app: FastAPI) -> Any:
         logger.exception("failed to restore price history, starting warm")
     app.state.price_history = history
 
+    # Paper portfolios follow saved strategies on the same candle stream; the
+    # loop persists positions and fills so an open trade survives a restart.
+    paper_trader = PaperTrader(
+        session_factory=app.state.session_factory,
+        history=history,
+        logger=logger,
+    )
+    app.state.paper_trader = paper_trader
+
     alert_engine = AlertEngine(
         consumer,
         producer,
@@ -80,6 +90,7 @@ async def lifespan(app: FastAPI) -> Any:
         app.state.session_factory,
         logger,
         history=history,
+        paper_trader=paper_trader,
     )
     engine_task = asyncio.create_task(alert_engine.run())
 

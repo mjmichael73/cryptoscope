@@ -339,3 +339,41 @@ class ProcessedCommand(Base):
     idempotency_key: Mapped[str] = mapped_column(String(128), primary_key=True)
     resource_id: Mapped[str] = mapped_column(UUIDType(), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class PaperPortfolio(Base):
+    """A virtual portfolio following one saved strategy on live candles.
+
+    Created here; alert-service applies candle events to it and persists
+    positions and fills. ``cash`` is uncommitted equity, so total equity is
+    ``cash`` plus the open position marked at the latest close. ``status`` is
+    ``active`` until the owner stops it.
+    """
+
+    __tablename__ = "paper_portfolios"
+
+    id: Mapped[str] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(
+        UUIDType(), ForeignKey("tenants.id"), nullable=False
+    )
+    strategy_id: Mapped[str] = mapped_column(
+        UUIDType(), ForeignKey("strategies.id", ondelete="CASCADE"), nullable=False
+    )
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    interval: Mapped[str] = mapped_column(String(8), nullable=False, default="1m")
+    initial_equity: Mapped[float] = mapped_column(Float, nullable=False)
+    cash: Mapped[float] = mapped_column(Float, nullable=False)
+    position_size: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    last_open_time_ms: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+    __table_args__ = (
+        Index("ix_paper_portfolios_tenant", "tenant_id"),
+        Index("ix_paper_portfolios_symbol", "symbol", "interval"),
+    )

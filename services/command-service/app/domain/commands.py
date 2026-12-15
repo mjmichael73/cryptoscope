@@ -103,3 +103,17 @@ class CreateStrategy:
     entry_expression: dict[str, object]
     exit_expression: dict[str, object]
     position_size: float = 1.0
+
+
+@dataclass(frozen=True)
+class CreatePaperPortfolio:
+    """Start virtual paper trading for one saved strategy.
+
+    The portfolio copies the strategy's symbol, interval, and position size at
+    creation time; later strategy edits do not rewrite a running portfolio.
+    """
+
+    tenant_id: str
+    idempotency_key: str
+    strategy_id: str
+    initial_equity: float = 10_000.0

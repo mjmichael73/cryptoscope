@@ -16,6 +16,7 @@ from app.domain.models import (
     ChartWorkspace,
     CopilotConversation,
     CopilotMessage,
+    PaperPortfolio,
     ProcessedCommand,
     Strategy,
     Watchlist,
@@ -236,3 +237,26 @@ class SqlAlchemyWriteRepository:
             )
         )
         return int(result.scalar_one())
+
+    async def add_paper_portfolio(self, portfolio: PaperPortfolio) -> None:
+        self._session.add(portfolio)
+        await self._session.flush()
+
+    async def list_paper_portfolios(self, tenant_id: str) -> list[PaperPortfolio]:
+        result = await self._session.execute(
+            select(PaperPortfolio)
+            .where(PaperPortfolio.tenant_id == tenant_id)
+            .order_by(PaperPortfolio.created_at.desc())
+        )
+        return list(result.scalars().all())
+
+    async def get_paper_portfolio(
+        self, tenant_id: str, portfolio_id: str
+    ) -> PaperPortfolio | None:
+        result = await self._session.execute(
+            select(PaperPortfolio).where(
+                PaperPortfolio.id == portfolio_id,
+                PaperPortfolio.tenant_id == tenant_id,
+            )
+        )
+        return result.scalar_one_or_none()

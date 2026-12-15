@@ -118,6 +118,28 @@ class StrategyOut(BaseModel):
     created_at: datetime
 
 
+class CreatePaperPortfolioRequest(BaseModel):
+    """Start paper trading for a saved strategy."""
+
+    strategy_id: str = Field(min_length=1, max_length=64)
+    initial_equity: float = Field(default=10_000.0, gt=0, le=1_000_000_000)
+
+
+class PaperPortfolioOut(BaseModel):
+    id: str
+    tenant_id: str
+    strategy_id: str
+    symbol: str
+    interval: str
+    initial_equity: float
+    cash: float
+    position_size: float
+    status: str
+    last_open_time_ms: int
+    created_at: datetime
+    updated_at: datetime
+
+
 class ChartWorkspaceRequest(BaseModel):
     """A saved Market Data view. ``indicators`` are visible series keys."""
 

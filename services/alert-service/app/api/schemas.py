@@ -315,3 +315,43 @@ class StrategyBacktestOut(BaseModel):
     fills: list[StrategyFillOut]
     trades: list[StrategyTradeOut]
     equity_curve: list[StrategyEquityPointOut]
+
+
+class PaperPositionOut(BaseModel):
+    id: str
+    size: float
+    entry_price: float
+    entry_time_ms: int
+    exit_price: float | None = None
+    exit_time_ms: int | None = None
+    pnl: float | None = None
+    status: str
+
+
+class PaperFillOut(BaseModel):
+    side: str
+    price: float
+    size: float
+    notional: float
+    reason: str
+    fill_time_ms: int
+
+
+class PaperPortfolioOut(BaseModel):
+    """A virtual portfolio marked to the newest known close."""
+
+    id: str
+    tenant_id: str
+    strategy_id: str
+    symbol: str
+    interval: str
+    initial_equity: float
+    cash: float
+    position_size: float
+    status: str
+    mark_price: float | None
+    equity: float
+    unrealized_pnl: float
+    realized_pnl: float
+    open_position: PaperPositionOut | None
+    fills: list[PaperFillOut]

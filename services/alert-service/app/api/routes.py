@@ -32,6 +32,9 @@ from app.api.schemas import (
     NotificationChannelUpdate,
     NotificationSettingsIn,
     NotificationSettingsOut,
+    PaperFillOut,
+    PaperPortfolioOut,
+    PaperPositionOut,
     RuleChannelsIn,
     RuleChannelsOut,
     RuleInsightOut,
@@ -909,6 +912,69 @@ async def delete_notification_channel(
     if not deleted:
         raise HTTPException(status_code=404, detail="notification channel not found")
     return {"deleted": True}
+
+
+def _paper_out(view: Any) -> PaperPortfolioOut:
+    return PaperPortfolioOut(
+        id=view.id,
+        tenant_id=view.tenant_id,
+        strategy_id=view.strategy_id,
+        symbol=view.symbol,
+        interval=view.interval,
+        initial_equity=view.initial_equity,
+        cash=view.cash,
+        position_size=view.position_size,
+        status=view.status,
+        mark_price=view.mark_price,
+        equity=view.equity,
+        unrealized_pnl=view.unrealized_pnl,
+        realized_pnl=view.realized_pnl,
+        open_position=(
+            PaperPositionOut(
+                id=view.open_position.id,
+                size=view.open_position.size,
+                entry_price=view.open_position.entry_price,
+                entry_time_ms=view.open_position.entry_time_ms,
+                exit_price=view.open_position.exit_price,
+                exit_time_ms=view.open_position.exit_time_ms,
+                pnl=view.open_position.pnl,
+                status=view.open_position.status,
+            )
+            if view.open_position
+            else None
+        ),
+        fills=[
+            PaperFillOut(
+                side=fill.side,
+                price=fill.price,
+                size=fill.size,
+                notional=fill.notional,
+                reason=fill.reason,
+                fill_time_ms=fill.fill_time_ms,
+            )
+            for fill in view.fills
+        ],
+    )
+
+
+@router.get("/v1/paper-portfolios", response_model=list[PaperPortfolioOut])
+async def list_paper_portfolios(
+    request: Request, tenant: Tenant
+) -> list[PaperPortfolioOut]:
+    """Virtual portfolios for the tenant, marked to the newest known close."""
+    views = await request.app.state.paper_trader.list_portfolios(tenant.id)
+    return [_paper_out(view) for view in views]
+
+
+@router.get("/v1/paper-portfolios/{portfolio_id}", response_model=PaperPortfolioOut)
+async def get_paper_portfolio(
+    portfolio_id: str, request: Request, tenant: Tenant
+) -> PaperPortfolioOut:
+    """One portfolio with its open position and recent fills."""
+    view = await request.app.state.paper_trader.get_portfolio(tenant.id, portfolio_id)
+    if view is None:
+        raise HTTPException(status_code=404, detail="paper portfolio not found")
+    return _paper_out(view)
 
 
 @router.get("/v1/notification-settings", response_model=NotificationSettingsOut)

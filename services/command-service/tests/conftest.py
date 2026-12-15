@@ -15,7 +15,16 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.domain import events
-from app.domain.models import AlertRule, ChartNote, ChartWorkspace, CopilotConversation, CopilotMessage, Strategy, Watchlist
+from app.domain.models import (
+    AlertRule,
+    ChartNote,
+    ChartWorkspace,
+    CopilotConversation,
+    CopilotMessage,
+    PaperPortfolio,
+    Strategy,
+    Watchlist,
+)
 from app.main import create_app
 from app.settings import Settings
 
@@ -46,6 +55,7 @@ class FakeRepository:
         self.chart_notes: dict[str, ChartNote] = {}
         self.copilot_conversations: dict[str, CopilotConversation] = {}
         self.copilot_messages: list[CopilotMessage] = []
+        self.paper_portfolios: dict[str, PaperPortfolio] = {}
         self._ledger: dict[tuple[str, str], str] = {}
         self._pending: list[object] = []
         self._pending_ledger: list[tuple[str, str, str]] = []
@@ -78,6 +88,8 @@ class FakeRepository:
                 self.copilot_conversations[item.id] = item
             elif isinstance(item, CopilotMessage):
                 self.copilot_messages.append(item)
+            elif isinstance(item, PaperPortfolio):
+                self.paper_portfolios[item.id] = item
         for tenant_id, key, resource_id in self._pending_ledger:
             self._ledger[(tenant_id, key)] = resource_id
         self._pending.clear()
@@ -123,6 +135,23 @@ class FakeRepository:
 
     async def delete_strategy(self, strategy: Strategy) -> None:
         self.strategies.pop(strategy.id, None)
+
+    async def add_paper_portfolio(self, portfolio: PaperPortfolio) -> None:
+        self._pending.append(portfolio)
+
+    async def list_paper_portfolios(self, tenant_id: str) -> list[PaperPortfolio]:
+        mine = [p for p in self.paper_portfolios.values() if p.tenant_id == tenant_id]
+        # The SQLite adapter orders by created_at; unflushed fakes have no
+        # timestamp, so order by id deterministically instead.
+        return sorted(mine, key=lambda p: p.id)
+
+    async def get_paper_portfolio(
+        self, tenant_id: str, portfolio_id: str
+    ) -> PaperPortfolio | None:
+        portfolio = self.paper_portfolios.get(portfolio_id)
+        if portfolio is not None and portfolio.tenant_id == tenant_id:
+            return portfolio
+        return None
 
     async def add_chart_workspace(self, workspace: ChartWorkspace) -> None:
         self._pending.append(workspace)

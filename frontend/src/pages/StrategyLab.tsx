@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { client } from "../api/client";
-import type { Comparator, RuleCondition, Strategy, StrategyBacktest } from "../types";
+import type {
+  Comparator,
+  PaperPortfolio,
+  RuleCondition,
+  Strategy,
+  StrategyBacktest,
+} from "../types";
 
 const INTERVALS = ["1m", "5m", "1h"];
 const ENTRY_COMPARATORS: Comparator[] = ["above", "crosses_above", "rsi_above"];
@@ -45,12 +51,23 @@ export default function StrategyLab() {
   const [results, setResults] = useState<Record<string, StrategyBacktest>>({});
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
+  const [portfolios, setPortfolios] = useState<PaperPortfolio[]>([]);
+  const [paperDetails, setPaperDetails] = useState<Record<string, PaperPortfolio>>({});
+  const [paperBusy, setPaperBusy] = useState("");
 
   const refresh = useCallback(async () => {
     try {
       setStrategies(await client.listStrategies());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load strategies");
+    }
+  }, []);
+
+  const refreshPaper = useCallback(async () => {
+    try {
+      setPortfolios(await client.listPaperPortfolios());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load paper portfolios");
     }
   }, []);
 
@@ -63,7 +80,8 @@ export default function StrategyLab() {
       })
       .catch(() => setError("Could not load symbols"));
     void refresh();
-  }, [refresh]);
+    void refreshPaper();
+  }, [refresh, refreshPaper]);
 
   const create = async () => {
     setError("");
@@ -104,6 +122,45 @@ export default function StrategyLab() {
       setError(err instanceof Error ? err.message : "Backtest failed");
     } finally {
       setBusyId("");
+    }
+  };
+
+  const startPaper = async (strategy: Strategy) => {
+    setPaperBusy(strategy.id);
+    setError("");
+    try {
+      await client.createPaperPortfolio(strategy.id);
+      await refreshPaper();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start paper trading");
+    } finally {
+      setPaperBusy("");
+    }
+  };
+
+  const stopPaper = async (id: string) => {
+    setPaperBusy(id);
+    setError("");
+    try {
+      await client.stopPaperPortfolio(id);
+      await refreshPaper();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not stop paper trading");
+    } finally {
+      setPaperBusy("");
+    }
+  };
+
+  const loadPaperDetail = async (id: string) => {
+    setPaperBusy(id);
+    setError("");
+    try {
+      const detail = await client.getPaperPortfolio(id);
+      setPaperDetails((previous) => ({ ...previous, [id]: detail }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load the portfolio");
+    } finally {
+      setPaperBusy("");
     }
   };
 
@@ -285,6 +342,14 @@ export default function StrategyLab() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => void startPaper(strategy)}
+                    disabled={paperBusy === strategy.id}
+                    className="rounded bg-emerald-900/50 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-800/60 disabled:opacity-50"
+                  >
+                    {paperBusy === strategy.id ? "Starting…" : "Paper trade"}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void remove(strategy.id)}
                     className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-red-400 hover:bg-gray-700"
                   >
@@ -346,6 +411,134 @@ export default function StrategyLab() {
             </div>
           );
         })}
+      </div>
+
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-medium text-gray-300">Paper trading</h3>
+          <span className="text-xs text-gray-500">
+            Virtual portfolios follow live candles; no real orders are placed.
+          </span>
+        </div>
+        {portfolios.length === 0 && (
+          <p className="text-sm text-gray-500">
+            No paper portfolios yet. Start one from a strategy above.
+          </p>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {portfolios.map((portfolio) => {
+            const detail = paperDetails[portfolio.id] ?? portfolio;
+            const returnPct =
+              portfolio.initial_equity > 0
+                ? ((portfolio.equity - portfolio.initial_equity) /
+                    portfolio.initial_equity) *
+                  100
+                : 0;
+            return (
+              <div
+                key={portfolio.id}
+                className="rounded-lg border border-gray-800 bg-gray-900 p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-medium text-gray-200">
+                      {portfolio.symbol}{" "}
+                      <span className="text-xs text-gray-500">
+                        {portfolio.interval}
+                      </span>
+                    </h4>
+                    <p className="text-xs text-gray-500">
+                      {portfolio.status} · mark{" "}
+                      {portfolio.mark_price === null
+                        ? "n/a"
+                        : portfolio.mark_price.toFixed(2)}
+                    </p>
+                  </div>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void loadPaperDetail(portfolio.id)}
+                      disabled={paperBusy === portfolio.id}
+                      className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50"
+                    >
+                      {paperBusy === portfolio.id ? "Loading…" : "Details"}
+                    </button>
+                    {portfolio.status === "active" && (
+                      <button
+                        type="button"
+                        onClick={() => void stopPaper(portfolio.id)}
+                        disabled={paperBusy === portfolio.id}
+                        className="rounded bg-gray-800 px-2 py-1 text-xs text-red-400 hover:bg-gray-700 disabled:opacity-50"
+                      >
+                        Stop
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-4 text-xs">
+                  <span className="text-gray-400">
+                    Equity{" "}
+                    <span className="font-mono text-gray-300">
+                      {portfolio.equity.toFixed(2)}
+                    </span>
+                  </span>
+                  <span className="text-gray-400">
+                    Return{" "}
+                    <span
+                      className={
+                        returnPct >= 0 ? "text-emerald-400" : "text-red-400"
+                      }
+                    >
+                      {returnPct.toFixed(2)}%
+                    </span>
+                  </span>
+                  <span className="text-gray-400">
+                    Realized{" "}
+                    <span className="font-mono text-gray-300">
+                      {portfolio.realized_pnl.toFixed(2)}
+                    </span>
+                  </span>
+                  <span className="text-gray-400">
+                    Unrealized{" "}
+                    <span className="font-mono text-gray-300">
+                      {portfolio.unrealized_pnl.toFixed(2)}
+                    </span>
+                  </span>
+                </div>
+                {portfolio.open_position && (
+                  <p className="mt-2 text-xs text-gray-400">
+                    Open long{" "}
+                    <span className="font-mono">
+                      {portfolio.open_position.size.toFixed(4)}
+                    </span>{" "}
+                    @ {portfolio.open_position.entry_price.toFixed(2)}
+                  </p>
+                )}
+                {detail.fills.length > 0 && (
+                  <ul className="mt-2 space-y-1 text-xs">
+                    {detail.fills.slice(0, 5).map((fill) => (
+                      <li
+                        key={`${fill.fill_time_ms}-${fill.reason}`}
+                        className="flex justify-between rounded bg-gray-800/40 px-2 py-0.5"
+                      >
+                        <span
+                          className={
+                            fill.side === "buy" ? "text-emerald-400" : "text-red-400"
+                          }
+                        >
+                          {fill.side} {fill.reason}
+                        </span>
+                        <span className="font-mono text-gray-400">
+                          {fill.size.toFixed(4)} @ {fill.price.toFixed(2)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

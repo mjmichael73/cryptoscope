@@ -30,6 +30,7 @@ import type {
   NotificationDigest,
   NotificationSettings,
   OrderFlow,
+  PaperPortfolio,
   PatternReport,
   RiskReport,
   ReplayTriggers,
@@ -330,6 +331,30 @@ export const client = {
 
   deleteStrategy(id: string): Promise<void> {
     return api(`/v1/strategies/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  createPaperPortfolio(
+    strategyId: string,
+    initialEquity = 10_000,
+  ): Promise<{ id: string }> {
+    return api('/v1/paper-portfolios', {
+      method: 'POST',
+      body: JSON.stringify({ strategy_id: strategyId, initial_equity: initialEquity }),
+    });
+  },
+
+  listPaperPortfolios(): Promise<PaperPortfolio[]> {
+    return api('/v1/paper-portfolios');
+  },
+
+  getPaperPortfolio(id: string): Promise<PaperPortfolio> {
+    return api(`/v1/paper-portfolios/${encodeURIComponent(id)}`);
+  },
+
+  stopPaperPortfolio(id: string): Promise<PaperPortfolio> {
+    return api(`/v1/paper-portfolios/${encodeURIComponent(id)}/stop`, {
+      method: 'POST',
+    });
   },
 
   runStrategyBacktest(input: {

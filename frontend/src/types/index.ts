@@ -292,6 +292,47 @@ export interface Strategy {
   created_at: string;
 }
 
+/** One open or closed virtual position of a paper portfolio. */
+export interface PaperPosition {
+  id: string;
+  size: number;
+  entry_price: number;
+  entry_time_ms: number;
+  exit_price: number | null;
+  exit_time_ms: number | null;
+  pnl: number | null;
+  status: string;
+}
+
+/** One simulated fill recorded by the paper-trading loop. */
+export interface PaperFill {
+  side: string;
+  price: number;
+  size: number;
+  notional: number;
+  reason: string;
+  fill_time_ms: number;
+}
+
+/** A virtual portfolio marked to the newest known close. */
+export interface PaperPortfolio {
+  id: string;
+  tenant_id: string;
+  strategy_id: string;
+  symbol: string;
+  interval: string;
+  initial_equity: number;
+  cash: number;
+  position_size: number;
+  status: string;
+  mark_price: number | null;
+  equity: number;
+  unrealized_pnl: number;
+  realized_pnl: number;
+  open_position: PaperPosition | null;
+  fills: PaperFill[];
+}
+
 /** Result of replaying a strategy over stored candles. */
 export interface StrategyBacktest {
   symbol: string;

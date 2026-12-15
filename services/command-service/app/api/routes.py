@@ -34,8 +34,10 @@ from app.api.schemas import (
     CreateAlertRuleRequest,
     CreatedResponse,
     CreateCopilotConversationRequest,
+    CreatePaperPortfolioRequest,
     CreateStrategyRequest,
     CreateWatchlistRequest,
+    PaperPortfolioOut,
     StrategyOut,
     UpdateWatchlistRequest,
     WatchlistOut,
@@ -45,6 +47,7 @@ from app.domain.commands import (
     CreateAlertRule,
     CreateChartNote,
     CreateChartWorkspace,
+    CreatePaperPortfolio,
     CreateStrategy,
     CreateWatchlist,
     UpdateChartNote,
@@ -56,6 +59,7 @@ from app.domain.models import (
     ChartNote,
     ChartWorkspace,
     CopilotMessage,
+    PaperPortfolio,
     Strategy,
 )
 from app.domain.service import CommandService
@@ -352,6 +356,56 @@ async def delete_strategy(
     service: Annotated[CommandService, Depends(get_service)],
 ) -> None:
     await service.delete_strategy(tenant.id, strategy_id)
+
+
+def _paper_portfolio_out(portfolio: PaperPortfolio) -> PaperPortfolioOut:
+    return PaperPortfolioOut(
+        id=portfolio.id,
+        tenant_id=portfolio.tenant_id,
+        strategy_id=portfolio.strategy_id,
+        symbol=portfolio.symbol,
+        interval=portfolio.interval,
+        initial_equity=portfolio.initial_equity,
+        cash=portfolio.cash,
+        position_size=portfolio.position_size,
+        status=portfolio.status,
+        last_open_time_ms=portfolio.last_open_time_ms,
+        created_at=portfolio.created_at,
+        updated_at=portfolio.updated_at,
+    )
+
+
+@router.post(
+    "/paper-portfolios",
+    response_model=CreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_paper_portfolio(
+    body: CreatePaperPortfolioRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CreatedResponse:
+    portfolio_id = await service.create_paper_portfolio(
+        CreatePaperPortfolio(
+            tenant_id=tenant.id,
+            idempotency_key=idempotency_key,
+            strategy_id=body.strategy_id,
+            initial_equity=body.initial_equity,
+        )
+    )
+    return CreatedResponse(id=portfolio_id)
+
+
+@router.post("/paper-portfolios/{portfolio_id}/stop", response_model=PaperPortfolioOut)
+async def stop_paper_portfolio(
+    portfolio_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> PaperPortfolioOut:
+    return _paper_portfolio_out(
+        await service.stop_paper_portfolio(tenant.id, portfolio_id)
+    )
 
 
 def _workspace_out(workspace: ChartWorkspace) -> ChartWorkspaceOut:

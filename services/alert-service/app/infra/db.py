@@ -281,3 +281,74 @@ def build_engine(dsn: str):
 
 def build_session_factory(engine):
     return async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+
+class StrategyModel(Base):
+    """Read model of the tenant-owned strategies table.
+
+    Migrations belong to command-service; alert-service reads the row to
+    evaluate a paper portfolio's entry/exit trees on live candles.
+    """
+
+    __tablename__ = "strategies"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    interval: Mapped[str] = mapped_column(String(8), nullable=False, default="1m")
+    entry_expression: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    exit_expression: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    position_size: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class PaperPortfolioModel(Base):
+    __tablename__ = "paper_portfolios"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    strategy_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    interval: Mapped[str] = mapped_column(String(8), nullable=False, default="1m")
+    initial_equity: Mapped[float] = mapped_column(Float, nullable=False)
+    cash: Mapped[float] = mapped_column(Float, nullable=False)
+    position_size: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    last_open_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PaperPositionModel(Base):
+    __tablename__ = "paper_positions"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    portfolio_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    size: Mapped[float] = mapped_column(Float, nullable=False)
+    entry_price: Mapped[float] = mapped_column(Float, nullable=False)
+    entry_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    exit_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    exit_time_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    pnl: Mapped[float | None] = mapped_column(Float, nullable=True)
+    status: Mapped[str] = mapped_column(String(8), nullable=False, default="open")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PaperFillModel(Base):
+    __tablename__ = "paper_fills"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    portfolio_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    position_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    side: Mapped[str] = mapped_column(String(4), nullable=False)
+    price: Mapped[float] = mapped_column(Float, nullable=False)
+    size: Mapped[float] = mapped_column(Float, nullable=False)
+    notional: Mapped[float] = mapped_column(Float, nullable=False)
+    reason: Mapped[str] = mapped_column(String(16), nullable=False)
+    fill_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

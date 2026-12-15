@@ -1,0 +1,348 @@
+"""Paper-trading loop and readout.
+
+The loop applies live candle events to tenant-owned virtual portfolios: it
+evaluates the saved strategy's entry/exit trees against the same rolling close
+history alert rules use, then persists positions and fills so an open trade
+survives a restart. Reads mark the portfolio to the newest known close.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.domain.evaluation import evaluate_expression
+from app.domain.paper import decide
+from app.infra.db import (
+    PaperFillModel,
+    PaperPortfolioModel,
+    PaperPositionModel,
+    StrategyModel,
+)
+from app.infra.history import PriceHistory
+
+SessionFactory = async_sessionmaker[AsyncSession]
+
+
+@dataclass(frozen=True)
+class PaperPositionView:
+    id: str
+    size: float
+    entry_price: float
+    entry_time_ms: int
+    exit_price: float | None
+    exit_time_ms: int | None
+    pnl: float | None
+    status: str
+
+
+@dataclass(frozen=True)
+class PaperFillView:
+    side: str
+    price: float
+    size: float
+    notional: float
+    reason: str
+    fill_time_ms: int
+
+
+@dataclass(frozen=True)
+class PaperPortfolioView:
+    id: str
+    tenant_id: str
+    strategy_id: str
+    symbol: str
+    interval: str
+    initial_equity: float
+    cash: float
+    position_size: float
+    status: str
+    mark_price: float | None
+    equity: float
+    unrealized_pnl: float
+    realized_pnl: float
+    open_position: PaperPositionView | None
+    fills: list[PaperFillView]
+
+
+def _position_view(position: PaperPositionModel) -> PaperPositionView:
+    return PaperPositionView(
+        id=position.id,
+        size=position.size,
+        entry_price=position.entry_price,
+        entry_time_ms=position.entry_time_ms,
+        exit_price=position.exit_price,
+        exit_time_ms=position.exit_time_ms,
+        pnl=position.pnl,
+        status=position.status,
+    )
+
+
+def _fill_view(fill: PaperFillModel) -> PaperFillView:
+    return PaperFillView(
+        side=fill.side,
+        price=fill.price,
+        size=fill.size,
+        notional=fill.notional,
+        reason=fill.reason,
+        fill_time_ms=fill.fill_time_ms,
+    )
+
+
+def _portfolio_view(
+    portfolio: PaperPortfolioModel,
+    open_position: PaperPositionModel | None,
+    realized_pnl: float,
+    mark_price: float | None,
+    fills: list[PaperFillModel] | None = None,
+) -> PaperPortfolioView:
+    unrealized = 0.0
+    equity = portfolio.cash
+    if open_position is not None and mark_price is not None:
+        unrealized = open_position.size * (mark_price - open_position.entry_price)
+        equity = portfolio.cash + open_position.size * mark_price
+    return PaperPortfolioView(
+        id=portfolio.id,
+        tenant_id=portfolio.tenant_id,
+        strategy_id=portfolio.strategy_id,
+        symbol=portfolio.symbol,
+        interval=portfolio.interval,
+        initial_equity=portfolio.initial_equity,
+        cash=portfolio.cash,
+        position_size=portfolio.position_size,
+        status=portfolio.status,
+        mark_price=mark_price,
+        equity=equity,
+        unrealized_pnl=unrealized,
+        realized_pnl=realized_pnl,
+        open_position=_position_view(open_position) if open_position else None,
+        fills=[_fill_view(fill) for fill in (fills or [])],
+    )
+
+
+class PaperTrader:
+    """Applies candle events to active paper portfolios."""
+
+    def __init__(
+        self,
+        *,
+        session_factory: SessionFactory,
+        history: PriceHistory,
+        logger: Any,
+    ) -> None:
+        self._session_factory = session_factory
+        self._history = history
+        self._logger = logger
+
+    async def on_candle(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        open_time_ms: int,
+        close: float,
+    ) -> None:
+        closes = self._history.closes(tenant_id, symbol, interval)
+        if len(closes) < 2 or close <= 0:
+            return
+
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(PaperPortfolioModel, StrategyModel)
+                .join(StrategyModel, StrategyModel.id == PaperPortfolioModel.strategy_id)
+                .where(
+                    PaperPortfolioModel.tenant_id == tenant_id,
+                    PaperPortfolioModel.symbol == symbol,
+                    PaperPortfolioModel.interval == interval,
+                    PaperPortfolioModel.status == "active",
+                )
+            )
+            rows = result.all()
+            for portfolio, strategy in rows:
+                if open_time_ms <= portfolio.last_open_time_ms:
+                    # Redelivered candle: it was already applied.
+                    continue
+                await self._step(
+                    session, portfolio, strategy, symbol, open_time_ms, close, closes
+                )
+            await session.commit()
+
+    async def _step(
+        self,
+        session: AsyncSession,
+        portfolio: PaperPortfolioModel,
+        strategy: StrategyModel,
+        symbol: str,
+        open_time_ms: int,
+        close: float,
+        closes: list[tuple[int, float]],
+    ) -> None:
+        series = {symbol: closes}
+        position_result = await session.execute(
+            select(PaperPositionModel)
+            .where(
+                PaperPositionModel.portfolio_id == portfolio.id,
+                PaperPositionModel.status == "open",
+            )
+            .order_by(PaperPositionModel.created_at.desc())
+            .limit(1)
+        )
+        position = position_result.scalar_one_or_none()
+
+        entry_triggered = evaluate_expression(
+            strategy.entry_expression, series
+        ).triggered
+        exit_triggered = evaluate_expression(strategy.exit_expression, series).triggered
+        decision = decide(
+            has_position=position is not None,
+            entry_triggered=entry_triggered,
+            exit_triggered=exit_triggered,
+            cash=portfolio.cash,
+            position_size=portfolio.position_size,
+            close=close,
+            position_units=position.size if position else 0.0,
+        )
+        if decision.action is None:
+            return
+
+        now = datetime.now(UTC)
+        if decision.action == "entry":
+            position = PaperPositionModel(
+                id=str(uuid.uuid4()),
+                portfolio_id=portfolio.id,
+                tenant_id=portfolio.tenant_id,
+                symbol=symbol,
+                size=decision.size,
+                entry_price=decision.price,
+                entry_time_ms=open_time_ms,
+                status="open",
+                created_at=now,
+                updated_at=now,
+            )
+            session.add(position)
+            portfolio.cash -= decision.size * decision.price
+            session.add(
+                PaperFillModel(
+                    id=str(uuid.uuid4()),
+                    portfolio_id=portfolio.id,
+                    position_id=position.id,
+                    tenant_id=portfolio.tenant_id,
+                    side="buy",
+                    price=decision.price,
+                    size=decision.size,
+                    notional=decision.size * decision.price,
+                    reason=decision.reason,
+                    fill_time_ms=open_time_ms,
+                    created_at=now,
+                )
+            )
+        else:
+            assert position is not None
+            position.status = "closed"
+            position.exit_price = decision.price
+            position.exit_time_ms = open_time_ms
+            position.pnl = position.size * (decision.price - position.entry_price)
+            position.updated_at = now
+            portfolio.cash += position.size * decision.price
+            session.add(
+                PaperFillModel(
+                    id=str(uuid.uuid4()),
+                    portfolio_id=portfolio.id,
+                    position_id=position.id,
+                    tenant_id=portfolio.tenant_id,
+                    side="sell",
+                    price=decision.price,
+                    size=position.size,
+                    notional=position.size * decision.price,
+                    reason=decision.reason,
+                    fill_time_ms=open_time_ms,
+                    created_at=now,
+                )
+            )
+        portfolio.last_open_time_ms = open_time_ms
+        portfolio.updated_at = now
+        self._logger.info(
+            "paper trade applied",
+            portfolio_id=portfolio.id,
+            action=decision.action,
+            symbol=symbol,
+            price=decision.price,
+            size=decision.size,
+        )
+
+    def _mark_price(self, tenant_id: str, symbol: str, interval: str) -> float | None:
+        closes = self._history.closes(tenant_id, symbol, interval)
+        return closes[-1][1] if closes else None
+
+    async def _portfolio_view(
+        self, session: AsyncSession, portfolio: PaperPortfolioModel, *, detail: bool
+    ) -> PaperPortfolioView:
+        position_result = await session.execute(
+            select(PaperPositionModel)
+            .where(
+                PaperPositionModel.portfolio_id == portfolio.id,
+                PaperPositionModel.status == "open",
+            )
+            .order_by(PaperPositionModel.created_at.desc())
+            .limit(1)
+        )
+        open_position = position_result.scalar_one_or_none()
+
+        closed_result = await session.execute(
+            select(PaperPositionModel.pnl).where(
+                PaperPositionModel.portfolio_id == portfolio.id,
+                PaperPositionModel.status == "closed",
+            )
+        )
+        realized = sum(pnl or 0.0 for pnl in closed_result.scalars().all())
+
+        fills: list[PaperFillModel] = []
+        if detail:
+            fill_result = await session.execute(
+                select(PaperFillModel)
+                .where(PaperFillModel.portfolio_id == portfolio.id)
+                .order_by(PaperFillModel.fill_time_ms.desc())
+                .limit(100)
+            )
+            fills = list(fill_result.scalars().all())
+
+        return _portfolio_view(
+            portfolio,
+            open_position,
+            realized,
+            self._mark_price(portfolio.tenant_id, portfolio.symbol, portfolio.interval),
+            fills,
+        )
+
+    async def list_portfolios(self, tenant_id: str) -> list[PaperPortfolioView]:
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(PaperPortfolioModel)
+                .where(PaperPortfolioModel.tenant_id == tenant_id)
+                .order_by(PaperPortfolioModel.created_at.desc())
+            )
+            portfolios = list(result.scalars().all())
+            return [
+                await self._portfolio_view(session, portfolio, detail=False)
+                for portfolio in portfolios
+            ]
+
+    async def get_portfolio(
+        self, tenant_id: str, portfolio_id: str
+    ) -> PaperPortfolioView | None:
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(PaperPortfolioModel).where(
+                    PaperPortfolioModel.id == portfolio_id,
+                    PaperPortfolioModel.tenant_id == tenant_id,
+                )
+            )
+            portfolio = result.scalar_one_or_none()
+            if portfolio is None:
+                return None
+            return await self._portfolio_view(session, portfolio, detail=True)

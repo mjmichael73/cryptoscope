@@ -23,16 +23,6 @@ This page lists only what is open. The dated narrative of everything delivered (
 
 Phase 6 onward. Each phase is independently shippable and gets its own spec and plan under `docs/superpowers/` before implementation.
 
-### Phase 9 — Strategy lab and paper trading
-
-- **Goal:** Compose indicator-based strategies without code, backtest them on history, then paper-trade them live against a virtual portfolio.
-- **Scope:**
-  - `command-service`: strategy definitions (entry/exit conditions, position sizing) in PostgreSQL, published as domain events.
-  - `alert-service`: a backtest runner on the existing candle read path producing equity curve, drawdown, win rate, and a trade list; a paper-trading loop that opens and closes virtual positions on live candle events and records fills.
-  - Frontend: a Strategy Lab page with a condition builder, backtest results (equity curve and trade table), and a paper portfolio dashboard with P&L.
-- **Done when:** a seeded strategy backtests reproducibly for the same range and parameters, and a paper position survives a service restart; migrations and docs are updated.
-- **Remaining (December 14, 2026):** live paper trading (a loop that opens virtual positions on candle events and persists fills) is not implemented. Strategy CRUD, the synchronous close-based backtest with equity curve, and the Strategy Lab page are delivered.
-
 ### Phase 10 — Conversational market copilot
 
 - **Goal:** Extend the one-shot LLM chart analysis into a tenant-scoped chat copilot that can call the platform's own read APIs.

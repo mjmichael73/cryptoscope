@@ -1,0 +1,168 @@
+"""Paper-trading portfolio lifecycle: service rules and routes."""
+
+from __future__ import annotations
+
+import pytest
+from httpx import AsyncClient
+
+from app.domain.commands import CreatePaperPortfolio, CreateStrategy
+from app.domain.errors import NotFoundError, ValidationError
+from app.domain.service import CommandService
+from tests.conftest import TENANT_ID
+
+TENANT = TENANT_ID
+OTHER_TENANT = "22222222-2222-2222-2222-222222222222"
+HEADERS = {"X-Tenant-Id": TENANT, "X-Tenant-Slug": "test"}
+
+
+def _strategy_command(**overrides: object) -> CreateStrategy:
+    condition = {
+        "type": "condition",
+        "symbol": "BTCUSDT",
+        "comparator": "above",
+        "threshold": 100.0,
+    }
+    values: dict[str, object] = {
+        "tenant_id": TENANT,
+        "idempotency_key": "paper-strategy",
+        "name": "Paper base",
+        "symbol": "BTCUSDT",
+        "interval": "1m",
+        "entry_expression": condition,
+        "exit_expression": {**condition, "comparator": "below", "threshold": 90.0},
+        "position_size": 0.5,
+    }
+    values.update(overrides)
+    return CreateStrategy(**values)  # type: ignore[arg-type]
+
+
+async def _seed_strategy(repo, publisher) -> str:
+    return await CommandService(repo, publisher).create_strategy(_strategy_command())
+
+
+class TestPaperPortfolioService:
+    async def test_create_copies_the_strategy(self, repo, publisher) -> None:
+        strategy_id = await _seed_strategy(repo, publisher)
+        service = CommandService(repo, publisher)
+
+        portfolio_id = await service.create_paper_portfolio(
+            CreatePaperPortfolio(
+                tenant_id=TENANT,
+                idempotency_key="paper-key",
+                strategy_id=strategy_id,
+                initial_equity=5_000.0,
+            )
+        )
+
+        portfolio = repo.paper_portfolios[portfolio_id]
+        assert portfolio.symbol == "BTCUSDT"
+        assert portfolio.interval == "1m"
+        assert portfolio.position_size == 0.5
+        assert portfolio.cash == 5_000.0
+        assert portfolio.initial_equity == 5_000.0
+        assert portfolio.status == "active"
+
+    async def test_create_is_idempotent(self, repo, publisher) -> None:
+        strategy_id = await _seed_strategy(repo, publisher)
+        service = CommandService(repo, publisher)
+        command = CreatePaperPortfolio(
+            tenant_id=TENANT,
+            idempotency_key="paper-key",
+            strategy_id=strategy_id,
+        )
+
+        first = await service.create_paper_portfolio(command)
+        second = await service.create_paper_portfolio(command)
+
+        assert first == second
+        assert len(repo.paper_portfolios) == 1
+
+    async def test_rejects_a_non_positive_equity(self, repo, publisher) -> None:
+        strategy_id = await _seed_strategy(repo, publisher)
+        with pytest.raises(ValidationError, match="initial_equity"):
+            await CommandService(repo, publisher).create_paper_portfolio(
+                CreatePaperPortfolio(
+                    tenant_id=TENANT,
+                    idempotency_key="paper-key",
+                    strategy_id=strategy_id,
+                    initial_equity=0.0,
+                )
+            )
+
+    async def test_unknown_or_foreign_strategy_is_not_found(self, repo, publisher) -> None:
+        strategy_id = await _seed_strategy(repo, publisher)
+        service = CommandService(repo, publisher)
+
+        with pytest.raises(NotFoundError):
+            await service.create_paper_portfolio(
+                CreatePaperPortfolio(
+                    tenant_id=OTHER_TENANT,
+                    idempotency_key="other-key",
+                    strategy_id=strategy_id,
+                )
+            )
+
+    async def test_stop_marks_the_portfolio(self, repo, publisher) -> None:
+        strategy_id = await _seed_strategy(repo, publisher)
+        service = CommandService(repo, publisher)
+        portfolio_id = await service.create_paper_portfolio(
+            CreatePaperPortfolio(
+                tenant_id=TENANT,
+                idempotency_key="paper-key",
+                strategy_id=strategy_id,
+            )
+        )
+
+        stopped = await service.stop_paper_portfolio(TENANT, portfolio_id)
+
+        assert stopped.status == "stopped"
+        with pytest.raises(NotFoundError):
+            await service.stop_paper_portfolio(OTHER_TENANT, portfolio_id)
+
+
+class TestPaperPortfolioRoutes:
+    async def test_create_and_stop(self, client: AsyncClient) -> None:
+        created_strategy = await client.post(
+            "/v1/strategies",
+            headers={**HEADERS, "Idempotency-Key": "route-strategy"},
+            json={
+                "name": "Route paper",
+                "symbol": "BTCUSDT",
+                "entry_expression": {
+                    "type": "condition",
+                    "symbol": "BTCUSDT",
+                    "comparator": "above",
+                    "threshold": 100.0,
+                },
+                "exit_expression": {
+                    "type": "condition",
+                    "symbol": "BTCUSDT",
+                    "comparator": "below",
+                    "threshold": 90.0,
+                },
+            },
+        )
+        strategy_id = created_strategy.json()["id"]
+
+        headers = {**HEADERS, "Idempotency-Key": "route-paper"}
+        payload = {"strategy_id": strategy_id, "initial_equity": 2500.0}
+        first = await client.post("/v1/paper-portfolios", headers=headers, json=payload)
+        second = await client.post("/v1/paper-portfolios", headers=headers, json=payload)
+        assert first.status_code == second.status_code == 201
+        portfolio_id = first.json()["id"]
+        assert second.json()["id"] == portfolio_id
+
+        stopped = await client.post(
+            f"/v1/paper-portfolios/{portfolio_id}/stop", headers=HEADERS
+        )
+        assert stopped.status_code == 200
+        assert stopped.json()["status"] == "stopped"
+
+    async def test_requires_a_tenant_and_key(self, client: AsyncClient) -> None:
+        payload = {"strategy_id": "missing"}
+        assert (
+            await client.post("/v1/paper-portfolios", json=payload)
+        ).status_code == 401
+        assert (
+            await client.post("/v1/paper-portfolios", headers=HEADERS, json=payload)
+        ).status_code == 400

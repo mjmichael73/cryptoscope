@@ -15,6 +15,7 @@ from app.domain.models import (
     ChartWorkspace,
     CopilotConversation,
     CopilotMessage,
+    PaperPortfolio,
     Strategy,
     Watchlist,
 )
@@ -104,3 +105,11 @@ class WriteRepository(Protocol):
     async def count_copilot_messages(
         self, tenant_id: str, conversation_id: str
     ) -> int: ...
+
+    async def add_paper_portfolio(self, portfolio: PaperPortfolio) -> None: ...
+
+    async def list_paper_portfolios(self, tenant_id: str) -> list[PaperPortfolio]: ...
+
+    async def get_paper_portfolio(
+        self, tenant_id: str, portfolio_id: str
+    ) -> PaperPortfolio | None: ...
