@@ -957,3 +957,41 @@ export interface SessionsReport {
   best: SessionStats | null;
   worst: SessionStats | null;
 }
+
+/** Percentiles across paths at one forward step. */
+export interface MonteCarloStep {
+  step: number;
+  p5: number;
+  p25: number;
+  p50: number;
+  p75: number;
+  p95: number;
+}
+
+/** The final-step distribution and its probabilities. */
+export interface MonteCarloTerrminal {
+  p5: number;
+  p25: number;
+  p50: number;
+  p75: number;
+  p95: number;
+  prob_gain_pct: number;
+  prob_gain_5_pct: number;
+  prob_loss_5_pct: number;
+  median_max_drawdown_pct: number;
+}
+
+/** The forward cone and the evidence behind it. */
+export interface MonteCarloReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  start_price: number;
+  returns_sampled: number;
+  horizon: number;
+  paths: number;
+  seed: number;
+  steps: MonteCarloStep[];
+  terminal: MonteCarloTerrminal | null;
+}

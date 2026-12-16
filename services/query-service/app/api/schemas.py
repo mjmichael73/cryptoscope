@@ -626,3 +626,44 @@ class SessionsOut(BaseModel):
     sessions: list[SessionStatsOut]
     best: SessionStatsOut | None
     worst: SessionStatsOut | None
+
+
+class MonteCarloStepOut(BaseModel):
+    """Percentiles across paths at one forward step."""
+
+    step: int
+    p5: float
+    p25: float
+    p50: float
+    p75: float
+    p95: float
+
+
+class MonteCarloTerrminalOut(BaseModel):
+    """The final-step distribution and its probabilities."""
+
+    p5: float
+    p25: float
+    p50: float
+    p75: float
+    p95: float
+    prob_gain_pct: float
+    prob_gain_5_pct: float
+    prob_loss_5_pct: float
+    median_max_drawdown_pct: float
+
+
+class MonteCarloOut(BaseModel):
+    """The forward cone and the evidence behind it."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    start_price: float
+    returns_sampled: int
+    horizon: int
+    paths: int
+    seed: int
+    steps: list[MonteCarloStepOut]
+    terminal: MonteCarloTerrminalOut | None

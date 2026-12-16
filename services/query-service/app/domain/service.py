@@ -19,6 +19,7 @@ from app.domain import (
     footprint,
     indicators,
     levels,
+    monte_carlo,
     mtf,
     orderflow,
     patterns,
@@ -871,6 +872,36 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return volume_profile.build(candles, bins, value_area)
+
+    async def monte_carlo(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        horizon: int = monte_carlo.DEFAULT_HORIZON,
+        paths: int = monte_carlo.DEFAULT_PATHS,
+        seed: int = monte_carlo.DEFAULT_SEED,
+    ) -> monte_carlo.Projection:
+        """Bootstrap a forward price cone from the window's own returns.
+
+        The same seed reproduces the same cone; a history too short to
+        resample returns an empty projection.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        checked_horizon = monte_carlo.checked_horizon(horizon)
+        checked_paths = monte_carlo.checked_paths(paths)
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return monte_carlo.build(candles, checked_horizon, checked_paths, seed)
 
     async def list_symbols(self, tenant_id: str) -> list[str]:
         return await self._repo.symbols(tenant_id)

@@ -51,6 +51,9 @@ from app.api.schemas import (
     LevelOut,
     LevelsOut,
     MarketPairSearchOut,
+    MonteCarloOut,
+    MonteCarloStepOut,
+    MonteCarloTerrminalOut,
     MtfAlignmentOut,
     MtfConsensusOut,
     MtfIntervalOut,
@@ -84,6 +87,7 @@ from app.domain import (
     divergence,
     fibonacci,
     levels,
+    monte_carlo,
     mtf,
     regime,
     screening,
@@ -666,6 +670,69 @@ async def get_sessions(
         sessions=[_session_out(row) for row in result.sessions],
         best=_session_out(result.best) if result.best else None,
         worst=_session_out(result.worst) if result.worst else None,
+    )
+
+
+@router.get("/monte-carlo", response_model=MonteCarloOut)
+async def get_monte_carlo(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    horizon: int = Query(
+        default=monte_carlo.DEFAULT_HORIZON,
+        ge=monte_carlo.MIN_HORIZON,
+        le=monte_carlo.MAX_HORIZON,
+    ),
+    paths: int = Query(
+        default=monte_carlo.DEFAULT_PATHS,
+        ge=monte_carlo.MIN_PATHS,
+        le=monte_carlo.MAX_PATHS,
+    ),
+    seed: int = Query(default=monte_carlo.DEFAULT_SEED),
+) -> MonteCarloOut:
+    """Bootstrap a forward price cone from the window's own returns."""
+    result = await _service(request).monte_carlo(
+        tenant.id, symbol, interval, from_ms, to_ms, horizon, paths, seed
+    )
+    return MonteCarloOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        start_price=result.start_price,
+        returns_sampled=result.returns_sampled,
+        horizon=result.horizon,
+        paths=result.paths,
+        seed=result.seed,
+        steps=[
+            MonteCarloStepOut(
+                step=step.step,
+                p5=step.p5,
+                p25=step.p25,
+                p50=step.p50,
+                p75=step.p75,
+                p95=step.p95,
+            )
+            for step in result.steps
+        ],
+        terminal=(
+            MonteCarloTerrminalOut(
+                p5=result.terminal.p5,
+                p25=result.terminal.p25,
+                p50=result.terminal.p50,
+                p75=result.terminal.p75,
+                p95=result.terminal.p95,
+                prob_gain_pct=result.terminal.prob_gain_pct,
+                prob_gain_5_pct=result.terminal.prob_gain_5_pct,
+                prob_loss_5_pct=result.terminal.prob_loss_5_pct,
+                median_max_drawdown_pct=result.terminal.median_max_drawdown_pct,
+            )
+            if result.terminal
+            else None
+        ),
     )
 
 

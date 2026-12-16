@@ -28,6 +28,7 @@ import type {
   LargePrint,
   LevelsSnapshot,
   MarketPairCoin,
+  MonteCarloReport,
   MtfAlignmentReport,
   NotificationChannel,
   NotificationChannelKind,
@@ -303,6 +304,18 @@ export const client = {
   getSessions(symbol: string, interval: string): Promise<SessionsReport> {
     const p = new URLSearchParams({ symbol, interval });
     return api(`/v1/sessions?${p}`);
+  },
+
+  getMonteCarlo(
+    symbol: string,
+    interval: string,
+    options: { horizon?: number; paths?: number; seed?: number } = {},
+  ): Promise<MonteCarloReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (options.horizon) p.set('horizon', String(options.horizon));
+    if (options.paths) p.set('paths', String(options.paths));
+    if (options.seed !== undefined) p.set('seed', String(options.seed));
+    return api(`/v1/monte-carlo?${p}`);
   },
 
   getMtfAlignment(
