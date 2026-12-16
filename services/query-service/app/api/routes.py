@@ -576,7 +576,7 @@ async def get_data_quality(
     request: Request,
     tenant: Annotated[TenantIdentity, Depends(require_tenant)],
     interval: IntervalParam = "1m",
-    from_ms: FromMsParam = 0,
+    from_ms: int | None = Query(default=None),
     to_ms: int | None = Query(default=None),
     symbol: str | None = Query(default=None),
     min_coverage_pct: float = Query(
@@ -676,8 +676,8 @@ async def get_regime(
     tenant: Annotated[TenantIdentity, Depends(require_tenant)],
     symbol: str = Query(min_length=1),
     interval: IntervalParam = "1m",
-    from_ms: FromMsParam = 0,
-    to_ms: ToMsParam = 2**63 - 1,
+    from_ms: int | None = Query(default=None),
+    to_ms: int | None = Query(default=None),
     window: int = Query(
         default=regime.DEFAULT_WINDOW, ge=regime.MIN_WINDOW, le=regime.MAX_WINDOW
     ),
@@ -698,8 +698,8 @@ async def get_regime(
     return RegimeOut(
         symbol=symbol.strip().upper(),
         interval=interval,
-        from_ms=from_ms,
-        to_ms=to_ms,
+        from_ms=result.from_ms,
+        to_ms=result.to_ms,
         bars=result.bars,
         window=result.window,
         efficiency=result.efficiency,

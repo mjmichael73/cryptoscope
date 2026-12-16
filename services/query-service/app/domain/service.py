@@ -8,7 +8,7 @@ the same instance serves both the REST and gRPC surfaces.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.domain import (
     anchored_vwap,
@@ -246,7 +246,7 @@ class QueryService:
         self,
         tenant_id: str,
         interval: str = "1m",
-        from_ms: int = 0,
+        from_ms: int | None = None,
         to_ms: int | None = None,
         symbol: str | None = None,
         min_coverage_pct: float = data_quality.MIN_COVERAGE,
@@ -254,17 +254,34 @@ class QueryService:
     ) -> DataQualityResult:
         """Audit the stored candle grid for every tracked or one named symbol.
 
-        The same all-symbols read the screener uses backs the audit, so a
-        watchlist costs one storage query. ``min_coverage_pct`` filters the
-        returned rows only; the summary always describes everything scanned,
-        and ``worst`` ranks the lowest-coverage non-empty series.
+        The read is bounded: without a start it covers the last seven days,
+        and any explicit window is capped at the same bar limit as the
+        screener, so an audit cannot materialize a tenant's whole history.
+        A named symbol reads that series alone; otherwise the all-symbols
+        read the screener uses backs the audit. ``min_coverage_pct`` filters
+        the returned rows only; the summary always describes everything
+        scanned, and ``worst`` ranks the lowest-coverage non-empty series.
         """
         self._check_interval(interval)
-        if from_ms < 0:
+        if from_ms is not None and from_ms < 0:
             raise ValidationError("from_ms must not be negative")
         end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
-        if from_ms > end_ms:
+        if end_ms < 0:
+            raise ValidationError("to_ms must not be negative")
+        step_ms = screening.INTERVAL_MS[interval]
+        # A week is the default lookback, but never more bars than the cap:
+        # at 1m a week is 10,080 bars, so the default itself would be rejected.
+        default_span = min(7 * 86_400_000, screening.MAX_BARS * step_ms)
+        start_ms = (
+            from_ms if from_ms is not None else max(end_ms - default_span, 0)
+        )
+        if start_ms > end_ms:
             raise ValidationError("from_ms must not be after to_ms")
+        if (end_ms - start_ms) // step_ms > screening.MAX_BARS:
+            raise ValidationError(
+                f"at most {screening.MAX_BARS} bars are allowed; "
+                "narrow the window or use a coarser interval"
+            )
         try:
             min_coverage_pct = data_quality.checked_min_coverage(min_coverage_pct)
             limit = data_quality.checked_limit(limit)
@@ -272,21 +289,26 @@ class QueryService:
             raise ValidationError(str(exc)) from exc
 
         if symbol is not None and symbol.strip():
-            wanted = [symbol.strip().upper()]
+            normalized = symbol.strip().upper()
+            series = {
+                normalized: await self._repo.candles(
+                    tenant_id, normalized, interval, start_ms, end_ms
+                )
+            }
         else:
             wanted = await self._repo.symbols(tenant_id)
-        stored = await self._repo.screener_candles(
-            tenant_id, interval, from_ms, end_ms
-        )
-        series = {name: stored.get(name, []) for name in wanted}
+            stored = await self._repo.screener_candles(
+                tenant_id, interval, start_ms, end_ms
+            )
+            series = {name: stored.get(name, []) for name in wanted}
         report = data_quality.build(
             series,
-            screening.INTERVAL_MS[interval],
+            step_ms,
             now_ms=end_ms,
             min_coverage_pct=min_coverage_pct,
             limit=limit,
         )
-        return DataQualityResult(interval, from_ms, end_ms, report)
+        return DataQualityResult(interval, start_ms, end_ms, report)
 
     async def divergence_radar(
         self,
@@ -535,8 +557,8 @@ class QueryService:
         tenant_id: str,
         symbol: str,
         interval: str,
-        from_ms: int,
-        to_ms: int,
+        from_ms: int | None = None,
+        to_ms: int | None = None,
         window: int = regime.DEFAULT_WINDOW,
         efficiency: float = regime.DEFAULT_EFFICIENCY,
     ) -> regime.RegimeReport:
@@ -544,25 +566,39 @@ class QueryService:
 
         The window and efficiency threshold are validated before the read, and
         the report merges runs of the same label into segments so a caller can
-        show a timeline rather than a per-bar strip.
+        show a timeline rather than a per-bar strip. The read is bounded like
+        the data-quality audit: a week by default (capped at the screener's
+        bar limit) and never more than that limit for an explicit range.
         """
         self._check_interval(interval)
         normalized = symbol.strip().upper()
         if not normalized:
             raise ValidationError("symbol is required")
-        if from_ms < 0 or to_ms < 0:
-            raise ValidationError("from_ms and to_ms must not be negative")
-        if from_ms > to_ms:
+        if from_ms is not None and from_ms < 0:
+            raise ValidationError("from_ms must not be negative")
+        end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
+        if end_ms < 0:
+            raise ValidationError("to_ms must not be negative")
+        step_ms = screening.INTERVAL_MS[interval]
+        default_span = min(7 * 86_400_000, screening.MAX_BARS * step_ms)
+        start_ms = from_ms if from_ms is not None else max(end_ms - default_span, 0)
+        if start_ms > end_ms:
             raise ValidationError("from_ms must not be after to_ms")
+        if (end_ms - start_ms) // step_ms > screening.MAX_BARS:
+            raise ValidationError(
+                f"at most {screening.MAX_BARS} bars are allowed; "
+                "narrow the window or use a coarser interval"
+            )
         try:
             window = regime.checked_window(window)
             efficiency = regime.checked_efficiency(efficiency)
         except ValueError as exc:
             raise ValidationError(str(exc)) from exc
         candles = await self._repo.candles(
-            tenant_id, normalized, interval, from_ms, to_ms
+            tenant_id, normalized, interval, start_ms, end_ms
         )
-        return regime.build(candles, window, efficiency)
+        report = regime.build(candles, window, efficiency)
+        return replace(report, from_ms=start_ms, to_ms=end_ms)
 
     async def get_large_prints(
         self,

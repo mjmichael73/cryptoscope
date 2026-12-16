@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from app.domain import regime
+from app.domain import regime, screening
 from app.domain.errors import ValidationError
 from app.domain.models import Candle
 from app.domain.service import QueryService
@@ -116,6 +116,26 @@ def test_distribution_shares_sum_to_one_hundred() -> None:
     )
 
 
+def test_classification_stays_linear_on_a_long_series() -> None:
+    """Complexity guard, not a benchmark.
+
+    The efficiency path and the volatility percentile are maintained
+    incrementally, so 100k bars cost a small constant per bar. The budget sits
+    well above the fixed cost and well below the per-bar window rescan it
+    replaced (measured 1.76s before the fix), so a regression to quadratic
+    work fails here while a slow machine does not.
+    """
+    import time
+
+    candles = _series([100.0 + (index % 37) for index in range(100_000)])
+
+    start = time.perf_counter()
+    regime.build(candles, window=20)
+    elapsed = time.perf_counter() - start
+
+    assert elapsed < 0.75, f"regime classification took {elapsed:.2f}s for 100k bars"
+
+
 def test_short_history_is_empty_rather_than_guessed() -> None:
     report = regime.build(_series([100.0 + index for index in range(10)]))
 
@@ -186,6 +206,22 @@ async def test_service_rejects_an_empty_symbol() -> None:
 
     with pytest.raises(ValidationError):
         await service.regime_timeline(TENANT_ID, "  ", "1h", 0, 10_000)
+
+
+async def test_service_bounds_the_read() -> None:
+    repo = FakeReadRepository(candles=_series([100.0 + index for index in range(120)]))
+    service = QueryService(repo)
+
+    await service.regime_timeline(TENANT_ID, "BTCUSDT", "1m", to_ms=10 * 86_400_000)
+
+    _, _, _, from_ms, to_ms = repo.calls[0]
+    # Never all history by default: at most the bar cap.
+    assert to_ms == 10 * 86_400_000
+    assert to_ms - from_ms == screening.MAX_BARS * 60_000
+    with pytest.raises(ValidationError, match="at most 5000"):
+        await service.regime_timeline(
+            TENANT_ID, "BTCUSDT", "1m", 0, (screening.MAX_BARS + 1) * 60_000
+        )
 
 
 # --- route -------------------------------------------------------------------

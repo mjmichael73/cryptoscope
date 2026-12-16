@@ -17,6 +17,8 @@ noise strip.
 
 from __future__ import annotations
 
+from bisect import bisect_left, insort
+from collections import deque
 from dataclasses import dataclass
 
 from app.domain import indicators
@@ -61,7 +63,11 @@ class RegimeCount:
 
 @dataclass(frozen=True)
 class RegimeReport:
-    """The newest regime, the recent timeline, and the distribution."""
+    """The newest regime, the recent timeline, and the distribution.
+
+    ``from_ms``/``to_ms`` echo the window that was actually read; the domain
+    build leaves them zero and the service fills them in.
+    """
 
     bars: int
     window: int
@@ -70,6 +76,8 @@ class RegimeReport:
     current_segment: Segment | None
     segments: tuple[Segment, ...]
     distribution: tuple[RegimeCount, ...]
+    from_ms: int = 0
+    to_ms: int = 0
 
 
 def checked_window(window: int) -> int:
@@ -97,29 +105,33 @@ def _classify(
         atr_pct[index] = point.value / close * 100.0 if close > 0 else 0.0
 
     closes = [candle.close for candle in candles]
+    # Prefix sums of the absolute bar-to-bar moves turn each window's path
+    # length into one subtraction instead of a rescan.
+    prefix = [0.0]
+    for previous, current in zip(closes, closes[1:]):
+        prefix.append(prefix[-1] + abs(current - previous))
+
     labels: list[tuple[int, str]] = []
+    # The trailing ATR% values are kept both in time order (for eviction) and
+    # sorted (for the percentile), so each bar costs O(log lookback).
+    pending: deque[tuple[int, float]] = deque()
+    sorted_vols: list[float] = []
     for index in range(max(window, ATR_PERIOD), len(candles)):
+        while pending and pending[0][0] < index - VOL_LOOKBACK:
+            _, expired = pending.popleft()
+            sorted_vols.pop(bisect_left(sorted_vols, expired))
         net = abs(closes[index] - closes[index - window])
-        path = sum(
-            abs(closes[position] - closes[position - 1])
-            for position in range(index - window + 1, index + 1)
-        )
+        path = prefix[index] - prefix[index - window]
         ratio = net / path if path > 0 else 0.0
         direction = closes[index] - closes[index - window]
 
         current_vol = atr_pct.get(index)
-        trailing = [
-            atr_pct[position]
-            for position in range(
-                max(ATR_PERIOD - 1, index - VOL_LOOKBACK), index
-            )
-            if position in atr_pct
-        ]
         # Strictly-below ranking: a constant volatility history ranks 0, not
         # 1, so a quiet market is never labelled volatile by ties.
         vol_rank = (
-            sum(1 for value in trailing if value < current_vol) / len(trailing)
-            if current_vol is not None and len(trailing) >= MIN_VOL_SAMPLES
+            bisect_left(sorted_vols, current_vol) / len(sorted_vols)
+            if current_vol is not None
+            and len(sorted_vols) >= MIN_VOL_SAMPLES
             else None
         )
 
@@ -130,6 +142,9 @@ def _classify(
         else:
             label = "range"
         labels.append((index, label))
+        if current_vol is not None:
+            insort(sorted_vols, current_vol)
+            pending.append((index, current_vol))
     return labels
 
 

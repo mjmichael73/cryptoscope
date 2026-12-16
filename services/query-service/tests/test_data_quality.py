@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from app.domain import data_quality
+from app.domain import data_quality, screening
 from app.domain.errors import ValidationError
 from app.domain.models import Candle
 from app.domain.service import QueryService
@@ -196,6 +196,7 @@ async def test_service_reads_each_symbol_and_scopes_tenant() -> None:
 async def test_service_narrows_to_one_symbol() -> None:
     repo = FakeReadRepository(
         symbols=["BTCUSDT", "ETHUSDT"],
+        candles=_grid(10),
         screener_series={"BTCUSDT": _grid(10), "ETHUSDT": _grid(10)},
     )
     service = QueryService(repo)
@@ -206,6 +207,35 @@ async def test_service_narrows_to_one_symbol() -> None:
 
     assert result.report.symbols == 1
     assert result.report.rows[0].symbol == "BTCUSDT"
+    # A single-symbol audit reads that series only, not every tracked symbol.
+    assert repo.calls == [(TENANT_ID, "BTCUSDT", "1m", 0, 9 * STEP_MS)]
+    assert repo.screener_calls == []
+
+
+async def test_service_defaults_to_a_bounded_recent_window() -> None:
+    repo = FakeReadRepository(symbols=["BTCUSDT"], screener_series={"BTCUSDT": _grid(10)})
+    service = QueryService(repo)
+    end = 10 * 86_400_000
+    step = screening.INTERVAL_MS
+
+    await service.data_quality(TENANT_ID, "1m", to_ms=end)
+    await service.data_quality(TENANT_ID, "1h", to_ms=end)
+
+    _, _, from_1m, to_1m = repo.screener_calls[0]
+    _, _, from_1h, to_1h = repo.screener_calls[1]
+    # Never all history: a week, capped at the bar limit for fine intervals.
+    assert to_1m == to_1h == end
+    assert to_1m - from_1m == screening.MAX_BARS * step["1m"]
+    assert to_1h - from_1h == 7 * 86_400_000
+
+
+async def test_service_rejects_a_window_over_the_bar_cap() -> None:
+    service = QueryService(FakeReadRepository())
+
+    with pytest.raises(ValidationError, match="at most 5000"):
+        await service.data_quality(
+            TENANT_ID, "1m", 0, (screening.MAX_BARS + 1) * STEP_MS
+        )
 
 
 @pytest.mark.parametrize(
