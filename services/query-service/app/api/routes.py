@@ -39,6 +39,7 @@ from app.api.schemas import (
     DrawdownEpisodeOut,
     FootprintBarOut,
     FootprintLevelOut,
+    FairValueGapOut,
     FootprintOut,
     IndicatorBatchOut,
     IndicatorPointOut,
@@ -50,6 +51,7 @@ from app.api.schemas import (
     MtfAlignmentOut,
     MtfConsensusOut,
     MtfIntervalOut,
+    OrderBlockOut,
     OrderFlowOut,
     OrderFlowRowOut,
     PatternsOut,
@@ -63,6 +65,7 @@ from app.api.schemas import (
     SeasonCellOut,
     SeasonalityOut,
     ScreenerRowOut,
+    SmcOut,
     SymbolSearchOut,
     SymbolsOut,
     SymbolSummaryOut,
@@ -78,6 +81,7 @@ from app.domain import (
     mtf,
     regime,
     screening,
+    smc,
     volume_profile,
 )
 from app.domain.service import QueryService
@@ -489,6 +493,67 @@ async def get_seasonality(
             )
             if result.worst_cell
             else None
+        ),
+    )
+
+
+def _gap_out(gap: smc.FairValueGap) -> FairValueGapOut:
+    """Shape one gap the same way in the list and the nearest fields."""
+    return FairValueGapOut(
+        kind=gap.kind,
+        top=gap.top,
+        bottom=gap.bottom,
+        open_time_ms=gap.open_time_ms,
+        filled_pct=gap.filled_pct,
+        mitigated=gap.mitigated,
+        filled=gap.filled,
+        mitigated_at_ms=gap.mitigated_at_ms,
+    )
+
+
+@router.get("/smc", response_model=SmcOut)
+async def get_smc(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    displacement_atr: float = Query(
+        default=smc.DEFAULT_DISPLACEMENT_ATR,
+        ge=smc.MIN_DISPLACEMENT_ATR,
+        le=smc.MAX_DISPLACEMENT_ATR,
+    ),
+) -> SmcOut:
+    """Fair value gaps and order blocks with their mitigation state."""
+    result = await _service(request).smc_structure(
+        tenant.id, symbol, interval, from_ms, to_ms, displacement_atr
+    )
+    return SmcOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        close=result.close,
+        fvgs=[_gap_out(gap) for gap in result.fvgs],
+        order_blocks=[
+            OrderBlockOut(
+                kind=block.kind,
+                top=block.top,
+                bottom=block.bottom,
+                open_time_ms=block.open_time_ms,
+                mitigated=block.mitigated,
+                invalidated=block.invalidated,
+                mitigated_at_ms=block.mitigated_at_ms,
+            )
+            for block in result.order_blocks
+        ],
+        nearest_gap_above=(
+            _gap_out(result.nearest_gap_above) if result.nearest_gap_above else None
+        ),
+        nearest_gap_below=(
+            _gap_out(result.nearest_gap_below) if result.nearest_gap_below else None
         ),
     )
 

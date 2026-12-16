@@ -515,3 +515,43 @@ class RegimeOut(BaseModel):
     current_segment: RegimeSegmentOut | None
     segments: list[RegimeSegmentOut]
     distribution: list[RegimeCountOut]
+
+
+class FairValueGapOut(BaseModel):
+    """One three-candle imbalance and how much later price consumed it."""
+
+    kind: str
+    top: float
+    bottom: float
+    open_time_ms: int
+    filled_pct: float
+    mitigated: bool
+    filled: bool
+    mitigated_at_ms: int | None
+
+
+class OrderBlockOut(BaseModel):
+    """The last opposite candle before a displacement and its state."""
+
+    kind: str
+    top: float
+    bottom: float
+    open_time_ms: int
+    mitigated: bool
+    invalidated: bool
+    mitigated_at_ms: int | None
+
+
+class SmcOut(BaseModel):
+    """Fair value gaps, order blocks, and the nearest live gap each side."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    close: float
+    fvgs: list[FairValueGapOut]
+    order_blocks: list[OrderBlockOut]
+    nearest_gap_above: FairValueGapOut | None
+    nearest_gap_below: FairValueGapOut | None

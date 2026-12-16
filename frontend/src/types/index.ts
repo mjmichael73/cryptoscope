@@ -854,3 +854,40 @@ export interface NotificationDigest {
   created_at: string;
   sent_at: string | null;
 }
+
+/** One three-candle imbalance and how much later price consumed it. */
+export interface FairValueGap {
+  kind: "bullish" | "bearish";
+  top: number;
+  bottom: number;
+  open_time_ms: number;
+  filled_pct: number;
+  mitigated: boolean;
+  filled: boolean;
+  mitigated_at_ms: number | null;
+}
+
+/** The last opposite candle before a displacement and its state. */
+export interface OrderBlock {
+  kind: "bullish" | "bearish";
+  top: number;
+  bottom: number;
+  open_time_ms: number;
+  mitigated: boolean;
+  invalidated: boolean;
+  mitigated_at_ms: number | null;
+}
+
+/** Fair value gaps, order blocks, and the nearest live gap each side. */
+export interface SmcReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  close: number;
+  fvgs: FairValueGap[];
+  order_blocks: OrderBlock[];
+  nearest_gap_above: FairValueGap | null;
+  nearest_gap_below: FairValueGap | null;
+}

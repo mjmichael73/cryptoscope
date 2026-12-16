@@ -26,6 +26,7 @@ from app.domain import (
     risk,
     screening,
     seasonality,
+    smc,
     volume_profile,
 )
 from app.domain.errors import UnavailableError, ValidationError
@@ -505,6 +506,33 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return seasonality.build(candles)
+
+    async def smc_structure(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        displacement_atr: float = smc.DEFAULT_DISPLACEMENT_ATR,
+    ) -> smc.StructureReport:
+        """Return fair value gaps and order blocks for one window.
+
+        ``displacement_atr`` scales how large a candle body must be, in
+        average true ranges, to count as displacement.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        checked = smc.checked_displacement(displacement_atr)
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return smc.build(candles, checked)
 
     async def mtf_alignment(
         self,

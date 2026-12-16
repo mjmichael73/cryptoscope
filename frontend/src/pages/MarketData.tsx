@@ -10,6 +10,7 @@ import SeasonalityPanel from "../components/SeasonalityPanel";
 import MtfAlignmentPanel from "../components/MtfAlignmentPanel";
 import RegimePanel from "../components/RegimePanel";
 import JournalInsightsPanel from "../components/JournalInsightsPanel";
+import SmcPanel from "../components/SmcPanel";
 import VolumeProfilePanel from "../components/VolumeProfilePanel";
 import IndicatorChart, {
   type IndicatorChartSeries,
@@ -29,6 +30,7 @@ import type {
   ChartAnalysis,
   LargePrint,
   PriceLevel,
+  SmcReport,
 } from "../types";
 
 const INTERVALS = ["1m", "5m", "1h", "1d"];
@@ -130,6 +132,8 @@ export default function MarketData() {
   const [loadingIndicators, setLoadingIndicators] = useState(false);
   const [prints, setPrints] = useState<LargePrint[]>([]);
   const [priceLevels, setPriceLevels] = useState<PriceLevel[]>([]);
+  const [smcReport, setSmcReport] = useState<SmcReport | null>(null);
+  const [smcError, setSmcError] = useState<string | null>(null);
   const [anchoredVwap, setAnchoredVwap] = useState<AnchoredVwapSeries | null>(null);
   const [showAnchoredVwap, setShowAnchoredVwap] = useState(false);
   const [candlePatterns, setCandlePatterns] = useState<CandlePattern[]>([]);
@@ -235,6 +239,18 @@ export default function MarketData() {
     }
   }, [symbol, interval_]);
 
+  // Smart-money zones are read from the same window; the last good report
+  // stays on screen when one read fails.
+  const loadSmc = useCallback(async () => {
+    try {
+      const r = await client.getSmc(symbol, interval_);
+      setSmcReport(r);
+      setSmcError(null);
+    } catch (cause) {
+      setSmcError(cause instanceof Error ? cause.message : "failed to load structure");
+    }
+  }, [symbol, interval_]);
+
   // Journal notes are tenant configuration for this series; a failure keeps
   // the previous list instead of clearing the markers.
   const loadNotes = useCallback(async () => {
@@ -310,13 +326,14 @@ export default function MarketData() {
       void loadPrints();
       void loadLevels();
       void loadPatterns();
+      void loadSmc();
       void loadNotes();
     };
 
     refresh();
     const timer = window.setInterval(refresh, 60_000);
     return () => window.clearInterval(timer);
-  }, [loadCandles, loadIndicators, loadPrints, loadLevels, loadPatterns, loadNotes, symbol, interval_]);
+  }, [loadCandles, loadIndicators, loadPrints, loadLevels, loadPatterns, loadSmc, loadNotes, symbol, interval_]);
 
   useEffect(() => {
     if (!symbol) return;
@@ -663,6 +680,18 @@ export default function MarketData() {
             levels={priceLevels}
             patterns={showPatterns ? candlePatterns : []}
             notes={chartNotes}
+            zones={
+              smcReport
+                ? smcReport.fvgs
+                    .filter((gap) => !gap.mitigated)
+                    .slice(-8)
+                    .map((gap) => ({
+                      kind: gap.kind,
+                      top: gap.top,
+                      bottom: gap.bottom,
+                    }))
+                : []
+            }
           />
         )}
         {showPatterns && candlePatterns.length > 0 && (
@@ -689,6 +718,7 @@ export default function MarketData() {
       <OrderFlowPanel symbol={symbol} interval={interval_} />
       <RiskPanel symbol={symbol} interval={interval_} />
       <SeasonalityPanel symbol={symbol} interval={interval_} />
+      <SmcPanel report={smcReport} error={smcError} />
       <MtfAlignmentPanel symbol={symbol} />
       <RegimePanel symbol={symbol} interval={interval_} />
       <NotesPanel

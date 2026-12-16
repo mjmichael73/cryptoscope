@@ -3,6 +3,7 @@ import {
   CartesianGrid,
   ComposedChart,
   Line,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Scatter,
@@ -29,6 +30,13 @@ export interface ChartOverlay {
   points: IndicatorPoint[];
 }
 
+/** An imbalance zone drawn as a faint band behind the candles. */
+export interface ChartZone {
+  kind: "bullish" | "bearish";
+  top: number;
+  bottom: number;
+}
+
 interface Props {
   candles: Candle[];
   /** Trigger points to mark on the candle whose close produced them. */
@@ -43,6 +51,8 @@ interface Props {
   patterns?: CandlePattern[];
   /** Trade-journal notes drawn at their anchor price. */
   notes?: ChartNote[];
+  /** Unmitigated imbalance zones drawn as bands behind the candles. */
+  zones?: ChartZone[];
 }
 
 function formatTime(ms: number): string {
@@ -58,6 +68,7 @@ export default function CandleChart({
   levels = [],
   patterns = [],
   notes = [],
+  zones = [],
 }: Props) {
   // Recharts draws one point per row and series, so a bar with several prints
   // shows its largest buy and largest sell; the count is stated in the page.
@@ -156,6 +167,18 @@ export default function CandleChart({
             dot={false}
             connectNulls
             isAnimationActive={false}
+          />
+        ))}
+        {zones.map((zone, index) => (
+          <ReferenceArea
+            key={`zone-${zone.kind}-${zone.top}-${zone.bottom}-${index}`}
+            y1={zone.bottom}
+            y2={zone.top}
+            fill={zone.kind === "bullish" ? "#22c55e" : "#ef4444"}
+            fillOpacity={0.1}
+            stroke={zone.kind === "bullish" ? "#22c55e" : "#ef4444"}
+            strokeOpacity={0.35}
+            ifOverflow="hidden"
           />
         ))}
         {levels.map((level) => {

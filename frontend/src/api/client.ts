@@ -42,6 +42,7 @@ import type {
   RuleExpression,
   SeasonalityReport,
   ScreenerSnapshot,
+  SmcReport,
   Strategy,
   StrategyBacktest,
   SymbolSummary,
@@ -275,6 +276,16 @@ export const client = {
     if (fromMs) p.set('from_ms', String(fromMs));
     if (toMs) p.set('to_ms', String(toMs));
     return api(`/v1/seasonality?${p}`);
+  },
+
+  getSmc(
+    symbol: string,
+    interval: string,
+    displacementAtr?: number,
+  ): Promise<SmcReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (displacementAtr) p.set('displacement_atr', String(displacementAtr));
+    return api(`/v1/smc?${p}`);
   },
 
   getMtfAlignment(
