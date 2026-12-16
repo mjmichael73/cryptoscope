@@ -214,6 +214,39 @@ export interface MtfAlignmentReport {
   consensus: MtfConsensus;
 }
 
+/** One symbol's candle-grid check. */
+export interface DataQualityRow {
+  symbol: string;
+  bars: number;
+  expected_bars: number;
+  missing_bars: number;
+  gap_count: number;
+  max_gap_ms: number;
+  duplicates: number;
+  zero_volume: number;
+  coverage_pct: number;
+  stale: boolean;
+  stale_after_ms: number;
+  status: 'ok' | 'degraded' | 'stale' | 'empty';
+}
+
+/** Every audited series plus the summary across them. */
+export interface DataQualityReport {
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  step_ms: number;
+  symbols: number;
+  healthy: number;
+  degraded: number;
+  stale: number;
+  empty: number;
+  total_bars: number;
+  total_missing: number;
+  rows: DataQualityRow[];
+  worst: DataQualityRow[];
+}
+
 /** The four divergence kinds: direction plus regular (reversal) or hidden (continuation). */
 export type DivergenceKind =
   | 'bullish_regular'

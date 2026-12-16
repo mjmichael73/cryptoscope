@@ -425,6 +425,39 @@ class MtfAlignmentOut(BaseModel):
     consensus: MtfConsensusOut
 
 
+class DataQualityRowOut(BaseModel):
+    """One symbol's grid check."""
+
+    symbol: str
+    bars: int
+    expected_bars: int
+    missing_bars: int
+    gap_count: int
+    max_gap_ms: int
+    duplicates: int
+    zero_volume: int
+    coverage_pct: float
+    stale: bool
+    stale_after_ms: int
+    status: str
+
+
+class DataQualityOut(BaseModel):
+    interval: str
+    from_ms: int
+    to_ms: int
+    step_ms: int
+    symbols: int
+    healthy: int
+    degraded: int
+    stale: int
+    empty: int
+    total_bars: int
+    total_missing: int
+    rows: list[DataQualityRowOut]
+    worst: list[DataQualityRowOut]
+
+
 class DivergenceRowOut(BaseModel):
     """One symbol's newest divergence in the radar."""
 

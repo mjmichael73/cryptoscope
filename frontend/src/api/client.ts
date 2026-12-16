@@ -17,6 +17,7 @@ import type {
   CopilotMessage,
   CopilotReply,
   CorrelationSnapshot,
+  DataQualityReport,
   DeliveryAttempt,
   DepthBook,
   DivergenceRadarReport,
@@ -282,6 +283,17 @@ export const client = {
   ): Promise<MtfAlignmentReport> {
     const p = new URLSearchParams({ symbol, intervals, bars: String(bars) });
     return api(`/v1/mtf-alignment?${p}`);
+  },
+
+  getDataQuality(
+    interval: string,
+    symbol?: string,
+    minCoveragePct?: number,
+  ): Promise<DataQualityReport> {
+    const p = new URLSearchParams({ interval });
+    if (symbol) p.set('symbol', symbol);
+    if (minCoveragePct) p.set('min_coverage_pct', String(minCoveragePct));
+    return api(`/v1/data-quality?${p}`);
   },
 
   getDivergences(interval: string, days = 7): Promise<DivergenceRadarReport> {

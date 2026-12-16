@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from app.domain import (
     anchored_vwap,
     correlation,
+    data_quality,
     divergence,
     footprint,
     indicators,
@@ -73,6 +74,16 @@ class CorrelationResult:
     benchmark: str
     min_bars: int
     matrix: correlation.CorrelationMatrix
+
+
+@dataclass(frozen=True)
+class DataQualityResult:
+    """The grid audit for one interval and window."""
+
+    interval: str
+    from_ms: int
+    to_ms: int
+    report: data_quality.QualityReport
 
 
 @dataclass(frozen=True)
@@ -230,6 +241,52 @@ class QueryService:
             min_bars=min_bars,
             matrix=correlation.compute(series, normalized, min_bars),
         )
+
+    async def data_quality(
+        self,
+        tenant_id: str,
+        interval: str = "1m",
+        from_ms: int = 0,
+        to_ms: int | None = None,
+        symbol: str | None = None,
+        min_coverage_pct: float = data_quality.MIN_COVERAGE,
+        limit: int = data_quality.MAX_ROWS,
+    ) -> DataQualityResult:
+        """Audit the stored candle grid for every tracked or one named symbol.
+
+        The same all-symbols read the screener uses backs the audit, so a
+        watchlist costs one storage query. ``min_coverage_pct`` filters the
+        returned rows only; the summary always describes everything scanned,
+        and ``worst`` ranks the lowest-coverage non-empty series.
+        """
+        self._check_interval(interval)
+        if from_ms < 0:
+            raise ValidationError("from_ms must not be negative")
+        end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
+        if from_ms > end_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        try:
+            min_coverage_pct = data_quality.checked_min_coverage(min_coverage_pct)
+            limit = data_quality.checked_limit(limit)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+
+        if symbol is not None and symbol.strip():
+            wanted = [symbol.strip().upper()]
+        else:
+            wanted = await self._repo.symbols(tenant_id)
+        stored = await self._repo.screener_candles(
+            tenant_id, interval, from_ms, end_ms
+        )
+        series = {name: stored.get(name, []) for name in wanted}
+        report = data_quality.build(
+            series,
+            screening.INTERVAL_MS[interval],
+            now_ms=end_ms,
+            min_coverage_pct=min_coverage_pct,
+            limit=limit,
+        )
+        return DataQualityResult(interval, from_ms, end_ms, report)
 
     async def divergence_radar(
         self,

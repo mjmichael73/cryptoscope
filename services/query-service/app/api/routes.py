@@ -28,6 +28,8 @@ from app.api.schemas import (
     CandleOut,
     CandlePatternOut,
     CorrelationOut,
+    DataQualityOut,
+    DataQualityRowOut,
     CorrelationPairOut,
     DepthLevelOut,
     DepthOut,
@@ -70,6 +72,7 @@ from app.api.schemas import (
 from app.domain import (
     anchored_vwap,
     correlation,
+    data_quality,
     divergence,
     levels,
     mtf,
@@ -549,6 +552,64 @@ def _optional_regime_segment(
     segment: regime.Segment | None,
 ) -> RegimeSegmentOut | None:
     return _regime_segment(segment) if segment is not None else None
+
+
+def _quality_row(row: data_quality.SeriesAudit) -> DataQualityRowOut:
+    return DataQualityRowOut(
+        symbol=row.symbol,
+        bars=row.bars,
+        expected_bars=row.expected_bars,
+        missing_bars=row.missing_bars,
+        gap_count=row.gap_count,
+        max_gap_ms=row.max_gap_ms,
+        duplicates=row.duplicates,
+        zero_volume=row.zero_volume,
+        coverage_pct=row.coverage_pct,
+        stale=row.stale,
+        stale_after_ms=row.stale_after_ms,
+        status=row.status,
+    )
+
+
+@router.get("/data-quality", response_model=DataQualityOut)
+async def get_data_quality(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: int | None = Query(default=None),
+    symbol: str | None = Query(default=None),
+    min_coverage_pct: float = Query(
+        default=data_quality.MIN_COVERAGE,
+        ge=data_quality.MIN_COVERAGE,
+        le=data_quality.MAX_COVERAGE,
+    ),
+    limit: int = Query(default=data_quality.MAX_ROWS, ge=1, le=data_quality.MAX_ROWS),
+) -> DataQualityOut:
+    """Grid audit: coverage, gaps, duplicates, zero-volume bars, staleness.
+
+    With no ``symbol`` every tracked symbol is audited; the summary always
+    covers all of them, while ``min_coverage_pct`` only narrows the rows.
+    """
+    result = await _service(request).data_quality(
+        tenant.id, interval, from_ms, to_ms, symbol, min_coverage_pct, limit
+    )
+    report = result.report
+    return DataQualityOut(
+        interval=result.interval,
+        from_ms=result.from_ms,
+        to_ms=result.to_ms,
+        step_ms=report.step_ms,
+        symbols=report.symbols,
+        healthy=report.healthy,
+        degraded=report.degraded,
+        stale=report.stale,
+        empty=report.empty,
+        total_bars=report.total_bars,
+        total_missing=report.total_missing,
+        rows=[_quality_row(row) for row in report.rows],
+        worst=[_quality_row(row) for row in report.worst],
+    )
 
 
 @router.get("/divergences", response_model=DivergenceRadarOut)
