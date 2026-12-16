@@ -925,3 +925,35 @@ export interface FibonacciReport {
   nearest_level: FibLevel | null;
   distance_pct: number | null;
 }
+
+/** One UTC session window over the candle series. */
+export interface SessionStats {
+  key: string;
+  label: string;
+  start_hour: number;
+  end_hour: number;
+  bars: number;
+  volume: number;
+  volume_share_pct: number;
+  mean_return_pct: number | null;
+  volatility_pct: number | null;
+  high: number | null;
+  low: number | null;
+  range_pct: number | null;
+  vwap: number | null;
+  hit_rate_pct: number | null;
+}
+
+/** All sessions plus the totals and the extremes. */
+export interface SessionsReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  returns: number;
+  total_volume: number;
+  sessions: SessionStats[];
+  best: SessionStats | null;
+  worst: SessionStats | null;
+}

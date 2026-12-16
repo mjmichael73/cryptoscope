@@ -43,6 +43,7 @@ import type {
   RuleExpression,
   SeasonalityReport,
   ScreenerSnapshot,
+  SessionsReport,
   SmcReport,
   Strategy,
   StrategyBacktest,
@@ -297,6 +298,11 @@ export const client = {
     const p = new URLSearchParams({ symbol, interval });
     if (lookback) p.set('lookback', String(lookback));
     return api(`/v1/fibonacci?${p}`);
+  },
+
+  getSessions(symbol: string, interval: string): Promise<SessionsReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    return api(`/v1/sessions?${p}`);
   },
 
   getMtfAlignment(

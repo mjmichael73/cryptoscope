@@ -27,6 +27,7 @@ from app.domain import (
     risk,
     screening,
     seasonality,
+    sessions,
     smc,
     volume_profile,
 )
@@ -561,6 +562,31 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return fibonacci.build(candles, checked)
+
+    async def session_breakdown(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+    ) -> sessions.SessionReport:
+        """Return per-session volume, return, volatility, range, and VWAP.
+
+        Each bar belongs to one fixed UTC window; a return belongs to the
+        session of the bar that closed it.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return sessions.build(candles)
 
     async def mtf_alignment(
         self,

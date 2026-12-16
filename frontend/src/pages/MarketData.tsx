@@ -12,6 +12,7 @@ import RegimePanel from "../components/RegimePanel";
 import JournalInsightsPanel from "../components/JournalInsightsPanel";
 import SmcPanel from "../components/SmcPanel";
 import FibonacciPanel from "../components/FibonacciPanel";
+import SessionsPanel from "../components/SessionsPanel";
 import VolumeProfilePanel from "../components/VolumeProfilePanel";
 import IndicatorChart, {
   type IndicatorChartSeries,
@@ -738,6 +739,7 @@ export default function MarketData() {
       <SeasonalityPanel symbol={symbol} interval={interval_} />
       <SmcPanel report={smcReport} error={smcError} />
       <FibonacciPanel report={fibonacciReport} error={fibonacciError} />
+      <SessionsPanel symbol={symbol} interval={interval_} />
       <MtfAlignmentPanel symbol={symbol} />
       <RegimePanel symbol={symbol} interval={interval_} />
       <NotesPanel

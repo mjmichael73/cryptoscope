@@ -592,3 +592,37 @@ class FibonacciOut(BaseModel):
     retracement_pct: float | None
     nearest_level: FibLevelOut | None
     distance_pct: float | None
+
+
+class SessionStatsOut(BaseModel):
+    """One UTC session window over the candle series."""
+
+    key: str
+    label: str
+    start_hour: int
+    end_hour: int
+    bars: int
+    volume: float
+    volume_share_pct: float
+    mean_return_pct: float | None
+    volatility_pct: float | None
+    high: float | None
+    low: float | None
+    range_pct: float | None
+    vwap: float | None
+    hit_rate_pct: float | None
+
+
+class SessionsOut(BaseModel):
+    """All sessions plus the totals and the extremes."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    returns: int
+    total_volume: float
+    sessions: list[SessionStatsOut]
+    best: SessionStatsOut | None
+    worst: SessionStatsOut | None

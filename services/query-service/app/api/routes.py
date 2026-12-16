@@ -67,6 +67,8 @@ from app.api.schemas import (
     SeasonBucketOut,
     SeasonCellOut,
     SeasonalityOut,
+    SessionStatsOut,
+    SessionsOut,
     ScreenerRowOut,
     SmcOut,
     SymbolSearchOut,
@@ -85,6 +87,7 @@ from app.domain import (
     mtf,
     regime,
     screening,
+    sessions,
     smc,
     volume_profile,
 )
@@ -616,6 +619,53 @@ async def get_fibonacci(
             _fib_level_out(result.nearest_level) if result.nearest_level else None
         ),
         distance_pct=result.distance_pct,
+    )
+
+
+def _session_out(row: sessions.SessionStats) -> SessionStatsOut:
+    """Shape one session row the same way in the list and the extremes."""
+    return SessionStatsOut(
+        key=row.key,
+        label=row.label,
+        start_hour=row.start_hour,
+        end_hour=row.end_hour,
+        bars=row.bars,
+        volume=row.volume,
+        volume_share_pct=row.volume_share_pct,
+        mean_return_pct=row.mean_return_pct,
+        volatility_pct=row.volatility_pct,
+        high=row.high,
+        low=row.low,
+        range_pct=row.range_pct,
+        vwap=row.vwap,
+        hit_rate_pct=row.hit_rate_pct,
+    )
+
+
+@router.get("/sessions", response_model=SessionsOut)
+async def get_sessions(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+) -> SessionsOut:
+    """Per-session volume share, return, volatility, range, and VWAP."""
+    result = await _service(request).session_breakdown(
+        tenant.id, symbol, interval, from_ms, to_ms
+    )
+    return SessionsOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        returns=result.returns,
+        total_volume=result.total_volume,
+        sessions=[_session_out(row) for row in result.sessions],
+        best=_session_out(result.best) if result.best else None,
+        worst=_session_out(result.worst) if result.worst else None,
     )
 
 
