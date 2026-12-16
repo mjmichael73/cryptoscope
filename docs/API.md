@@ -99,6 +99,7 @@ Command-service routes are proxied by the gateway. The Admin page searches activ
 | `GET /v1/chart-workspaces/{workspace_id}` | Fetch one; another tenant's view is `404` |
 | `PUT /v1/chart-workspaces/{workspace_id}` | Replace the view's name, symbol, interval, and indicators |
 | `DELETE /v1/chart-workspaces/{workspace_id}` | Delete one of the caller's views; `204` on success |
+| `GET /v1/journal-insights` | Aggregate of the caller's chart notes: `{"total","tagged","untagged","tags":[{"key","count"}],"symbols":[{"key","count"}],"hours":[24],"weekdays":[7],"avg_note_length","shortest_note_length","longest_note_length","first_ms","last_ms"}`; tags and symbols rank by count then name, a blank tag counts as untagged, the histograms bucket `created_at` in UTC (a naive timestamp is read as UTC), and an empty journal returns zeroed counters and `null` spans |
 | `POST /v1/chart-notes` | Create a trade-journal note; requires `Idempotency-Key`; body `{ "symbol", "interval", "open_time_ms", "price", "note", "tag"? }`; returns `201 {"id": string}` |
 | `GET /v1/chart-notes` | List the caller's notes, oldest anchor first; optional `symbol` and `interval` filters |
 | `GET /v1/chart-notes/{note_id}` | Fetch one; another tenant's note is `404` |

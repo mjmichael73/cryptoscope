@@ -28,7 +28,7 @@ from cryptoscope_shared.expressions import (
     primary_condition,
 )
 
-from app.domain import copilot, events
+from app.domain import copilot, events, journal
 from app.domain.commands import (
     CreateAlertRule,
     CreateChartNote,
@@ -404,6 +404,16 @@ class CommandService:
         note = await self.get_chart_note(tenant_id, note_id)
         await self._repo.delete_chart_note(note)
         await self._repo.commit()
+
+    async def journal_insights(self, tenant_id: str) -> journal.JournalInsights:
+        """Aggregate the tenant's chart notes into journal statistics.
+
+        Reads through the same tenant-scoped note listing the API uses, so the
+        insights can never include another tenant's notes. No schema change and
+        no writes: this is a pure read folded by the domain module.
+        """
+        notes = await self._repo.list_chart_notes(tenant_id, None, None)
+        return journal.build(notes)
 
     async def create_copilot_conversation(
         self, tenant_id: str, title: str = ""

@@ -214,6 +214,28 @@ export interface MtfAlignmentReport {
   consensus: MtfConsensus;
 }
 
+/** One ranked frequency in the journal insights. */
+export interface JournalCount {
+  key: string;
+  count: number;
+}
+
+/** Aggregate view of the tenant's trade journal. */
+export interface JournalInsights {
+  total: number;
+  tagged: number;
+  untagged: number;
+  tags: JournalCount[];
+  symbols: JournalCount[];
+  hours: number[];
+  weekdays: number[];
+  avg_note_length: number;
+  shortest_note_length: number;
+  longest_note_length: number;
+  first_ms: number | null;
+  last_ms: number | null;
+}
+
 /** One symbol's candle-grid check. */
 export interface DataQualityRow {
   symbol: string;

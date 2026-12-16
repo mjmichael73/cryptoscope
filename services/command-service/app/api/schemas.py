@@ -191,6 +191,30 @@ class ChartNoteOut(BaseModel):
     updated_at: datetime
 
 
+class JournalCountOut(BaseModel):
+    """One ranked frequency in the journal insights."""
+
+    key: str
+    count: int
+
+
+class JournalInsightsOut(BaseModel):
+    """Aggregate view of a tenant's trade journal."""
+
+    total: int
+    tagged: int
+    untagged: int
+    tags: list[JournalCountOut]
+    symbols: list[JournalCountOut]
+    hours: list[int]
+    weekdays: list[int]
+    avg_note_length: float
+    shortest_note_length: int
+    longest_note_length: int
+    first_ms: int | None
+    last_ms: int | None
+
+
 class CreateCopilotConversationRequest(BaseModel):
     title: str = Field(default="", max_length=128)
 

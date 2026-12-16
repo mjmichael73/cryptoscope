@@ -23,6 +23,7 @@ import type {
   DivergenceRadarReport,
   IndicatorPoint,
   IndicatorSeries,
+  JournalInsights,
   LargePrint,
   LevelsSnapshot,
   MarketPairCoin,
@@ -283,6 +284,10 @@ export const client = {
   ): Promise<MtfAlignmentReport> {
     const p = new URLSearchParams({ symbol, intervals, bars: String(bars) });
     return api(`/v1/mtf-alignment?${p}`);
+  },
+
+  getJournalInsights(): Promise<JournalInsights> {
+    return api('/v1/journal-insights');
   },
 
   getDataQuality(

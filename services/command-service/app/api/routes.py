@@ -25,6 +25,8 @@ from app.api.schemas import (
     ChartNoteOut,
     ChartNoteRequest,
     ChartNoteUpdateRequest,
+    JournalCountOut,
+    JournalInsightsOut,
     ChartWorkspaceOut,
     ChartWorkspaceRequest,
     CopilotConversationOut,
@@ -544,6 +546,32 @@ async def list_chart_notes(
 ) -> list[ChartNoteOut]:
     notes = await service.list_chart_notes(tenant.id, symbol, interval)
     return [_note_out(note) for note in notes]
+
+
+@router.get("/journal-insights", response_model=JournalInsightsOut)
+async def get_journal_insights(
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> JournalInsightsOut:
+    """Aggregate the caller's chart notes into journal statistics."""
+    insights = await service.journal_insights(tenant.id)
+    return JournalInsightsOut(
+        total=insights.total,
+        tagged=insights.tagged,
+        untagged=insights.untagged,
+        tags=[JournalCountOut(key=count.key, count=count.count) for count in insights.tags],
+        symbols=[
+            JournalCountOut(key=count.key, count=count.count)
+            for count in insights.symbols
+        ],
+        hours=list(insights.hours),
+        weekdays=list(insights.weekdays),
+        avg_note_length=insights.avg_note_length,
+        shortest_note_length=insights.shortest_note_length,
+        longest_note_length=insights.longest_note_length,
+        first_ms=insights.first_ms,
+        last_ms=insights.last_ms,
+    )
 
 
 @router.get("/chart-notes/{note_id}", response_model=ChartNoteOut)

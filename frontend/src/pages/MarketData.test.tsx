@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MarketData from './MarketData';
 
-const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getSeasonality, getMtfAlignment, getRegime, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace, listChartNotes, createChartNote, deleteChartNote } = vi.hoisted(() => ({
+const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getSeasonality, getMtfAlignment, getRegime, getJournalInsights, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace, listChartNotes, createChartNote, deleteChartNote } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
   getCandles: vi.fn(),
   getIndicators: vi.fn(),
@@ -17,6 +17,7 @@ const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrd
   getSeasonality: vi.fn(),
   getMtfAlignment: vi.fn(),
   getRegime: vi.fn(),
+  getJournalInsights: vi.fn(),
   getVolumeProfile: vi.fn(),
   listChartWorkspaces: vi.fn(),
   createChartWorkspace: vi.fn(),
@@ -27,7 +28,7 @@ const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrd
 }));
 
 vi.mock('../api/client', () => ({
-  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getSeasonality, getMtfAlignment, getRegime, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace, listChartNotes, createChartNote, deleteChartNote },
+  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getSeasonality, getMtfAlignment, getRegime, getJournalInsights, getVolumeProfile, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace, listChartNotes, createChartNote, deleteChartNote },
 }));
 
 vi.mock('../hooks/useCandleStream', () => ({
@@ -120,6 +121,20 @@ beforeEach(() => {
     bars: 200,
     intervals: [],
     consensus: { score: 0, label: 'mixed', aligned: 0, total: 0 },
+  });
+  getJournalInsights.mockReset().mockResolvedValue({
+    total: 0,
+    tagged: 0,
+    untagged: 0,
+    tags: [],
+    symbols: [],
+    hours: [],
+    weekdays: [],
+    avg_note_length: 0,
+    shortest_note_length: 0,
+    longest_note_length: 0,
+    first_ms: null,
+    last_ms: null,
   });
   getRegime.mockReset().mockResolvedValue({
     symbol: 'BTCUSDT',

@@ -9,6 +9,7 @@ import RiskPanel from "../components/RiskPanel";
 import SeasonalityPanel from "../components/SeasonalityPanel";
 import MtfAlignmentPanel from "../components/MtfAlignmentPanel";
 import RegimePanel from "../components/RegimePanel";
+import JournalInsightsPanel from "../components/JournalInsightsPanel";
 import VolumeProfilePanel from "../components/VolumeProfilePanel";
 import IndicatorChart, {
   type IndicatorChartSeries,
@@ -134,6 +135,8 @@ export default function MarketData() {
   const [candlePatterns, setCandlePatterns] = useState<CandlePattern[]>([]);
   const [showPatterns, setShowPatterns] = useState(true);
   const [chartNotes, setChartNotes] = useState<ChartNote[]>([]);
+  // Bumped after every note reload so the insights card re-reads its totals.
+  const [notesVersion, setNotesVersion] = useState(0);
   const [showPrints, setShowPrints] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeDescription, setActiveDescription] = useState<{ title: string; text: string } | null>(null);
@@ -237,6 +240,9 @@ export default function MarketData() {
   const loadNotes = useCallback(async () => {
     try {
       setChartNotes(await client.listChartNotes(symbol, interval_));
+      // The insights card aggregates the whole journal, so it re-reads after
+      // any change rather than guessing from the visible series' list.
+      setNotesVersion((previous) => previous + 1);
     } catch {
       // Keep the previous notes.
     }
@@ -699,6 +705,7 @@ export default function MarketData() {
         }
         onChanged={loadNotes}
       />
+      <JournalInsightsPanel version={notesVersion} />
 
       <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
