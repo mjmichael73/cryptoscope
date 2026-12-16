@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from app.domain import (
     anchored_vwap,
     correlation,
+    divergence,
     footprint,
     indicators,
     levels,
@@ -72,6 +73,19 @@ class CorrelationResult:
     benchmark: str
     min_bars: int
     matrix: correlation.CorrelationMatrix
+
+
+@dataclass(frozen=True)
+class DivergenceRadarResult:
+    """The ranked divergence scan over every tracked symbol."""
+
+    interval: str
+    from_ms: int
+    to_ms: int
+    scanned: int
+    bullish: int
+    bearish: int
+    rows: tuple[divergence.RadarHit, ...]
 
 
 class QueryService:
@@ -215,6 +229,59 @@ class QueryService:
             benchmark=normalized,
             min_bars=min_bars,
             matrix=correlation.compute(series, normalized, min_bars),
+        )
+
+    async def divergence_radar(
+        self,
+        tenant_id: str,
+        interval: str = "1h",
+        days: int = 7,
+        period: int = divergence.DEFAULT_PERIOD,
+        left: int = divergence.DEFAULT_LEFT,
+        right: int = divergence.DEFAULT_RIGHT,
+        max_age_bars: int = divergence.DEFAULT_MAX_AGE_BARS,
+        limit: int = 50,
+        to_ms: int | None = None,
+    ) -> DivergenceRadarResult:
+        """Rank the newest RSI divergence of every tracked symbol.
+
+        One all-symbols candle read backs the whole scan, so the cost does not
+        grow with the watchlist. Every parameter is validated before the read,
+        and only the newest hit per symbol inside ``max_age_bars`` is kept.
+        """
+        window_ms = screening.checked_window(interval, days)
+        try:
+            period = divergence.checked_period(period)
+            left = divergence.checked_swing(left, "left")
+            right = divergence.checked_swing(right, "right")
+            max_age_bars = divergence.checked_max_age(max_age_bars)
+            limit = divergence.checked_limit(limit)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
+        # Pad by one bar so the oldest return has a preceding candle, exactly
+        # as the screener does.
+        start_ms = end_ms - window_ms - screening.INTERVAL_MS[interval]
+
+        series = await self._repo.screener_candles(
+            tenant_id, interval, start_ms, end_ms
+        )
+        rows = divergence.radar(
+            {symbol: candles for symbol, candles in series.items() if candles},
+            period,
+            left,
+            right,
+            max_age_bars,
+            limit,
+        )
+        return DivergenceRadarResult(
+            interval=interval,
+            from_ms=start_ms,
+            to_ms=end_ms,
+            scanned=sum(1 for candles in series.values() if candles),
+            bullish=sum(1 for row in rows if row.direction == "bullish"),
+            bearish=sum(1 for row in rows if row.direction == "bearish"),
+            rows=rows,
         )
 
     async def get_levels(

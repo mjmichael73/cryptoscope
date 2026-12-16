@@ -4,13 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenerRow } from "../types";
 import Screener from "./Screener";
 
-const { getScreener, getCorrelation } = vi.hoisted(() => ({
+const { getScreener, getCorrelation, getDivergences } = vi.hoisted(() => ({
   getScreener: vi.fn(),
   getCorrelation: vi.fn(),
+  getDivergences: vi.fn(),
 }));
 
 vi.mock("../api/client", () => ({
-  client: { getScreener, getCorrelation },
+  client: { getScreener, getCorrelation, getDivergences },
 }));
 
 function row(overrides: Partial<ScreenerRow>): ScreenerRow {
@@ -58,6 +59,15 @@ beforeEach(() => {
     symbols: [],
     pairs: [],
     relative_strength: [],
+  });
+  getDivergences.mockReset().mockResolvedValue({
+    interval: "1h",
+    from_ms: 0,
+    to_ms: 1,
+    scanned: 0,
+    bullish: 0,
+    bearish: 0,
+    rows: [],
   });
 });
 

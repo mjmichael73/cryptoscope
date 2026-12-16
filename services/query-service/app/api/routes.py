@@ -32,6 +32,8 @@ from app.api.schemas import (
     DepthLevelOut,
     DepthOut,
     DepthSnapshotOut,
+    DivergenceRadarOut,
+    DivergenceRowOut,
     DrawdownEpisodeOut,
     FootprintBarOut,
     FootprintLevelOut,
@@ -68,6 +70,7 @@ from app.api.schemas import (
 from app.domain import (
     anchored_vwap,
     correlation,
+    divergence,
     levels,
     mtf,
     regime,
@@ -546,6 +549,64 @@ def _optional_regime_segment(
     segment: regime.Segment | None,
 ) -> RegimeSegmentOut | None:
     return _regime_segment(segment) if segment is not None else None
+
+
+@router.get("/divergences", response_model=DivergenceRadarOut)
+async def get_divergences(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    interval: IntervalParam = "1h",
+    days: int = Query(default=7, ge=1, le=screening.MAX_DAYS),
+    period: int = Query(
+        default=divergence.DEFAULT_PERIOD, ge=2, le=divergence.MAX_PERIOD
+    ),
+    left: int = Query(default=divergence.DEFAULT_LEFT, ge=1, le=divergence.MAX_SWING),
+    right: int = Query(default=divergence.DEFAULT_RIGHT, ge=1, le=divergence.MAX_SWING),
+    max_age_bars: int = Query(
+        default=divergence.DEFAULT_MAX_AGE_BARS, ge=1, le=divergence.MAX_AGE_BARS
+    ),
+    limit: int = Query(default=50, ge=1, le=divergence.MAX_RADAR_ROWS),
+    to_ms: int | None = Query(default=None),
+) -> DivergenceRadarOut:
+    """RSI divergences across every tracked symbol, strongest first.
+
+    Each symbol reports its newest hit; a hit older than ``max_age_bars`` is
+    dropped rather than ranked, because the radar shows what is diverging now.
+    """
+    result = await _service(request).divergence_radar(
+        tenant.id,
+        interval,
+        days,
+        period,
+        left,
+        right,
+        max_age_bars,
+        limit,
+        to_ms,
+    )
+    return DivergenceRadarOut(
+        interval=result.interval,
+        from_ms=result.from_ms,
+        to_ms=result.to_ms,
+        scanned=result.scanned,
+        bullish=result.bullish,
+        bearish=result.bearish,
+        rows=[
+            DivergenceRowOut(
+                symbol=row.symbol,
+                kind=row.kind,
+                direction=row.direction,
+                time_ms=row.time_ms,
+                price=row.price,
+                rsi=row.rsi,
+                price_delta=row.price_delta,
+                rsi_delta=row.rsi_delta,
+                strength=row.strength,
+                bars_ago=row.bars_ago,
+            )
+            for row in result.rows
+        ],
+    )
 
 
 @router.get("/regime", response_model=RegimeOut)

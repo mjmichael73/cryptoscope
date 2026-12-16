@@ -19,6 +19,7 @@ import type {
   CorrelationSnapshot,
   DeliveryAttempt,
   DepthBook,
+  DivergenceRadarReport,
   IndicatorPoint,
   IndicatorSeries,
   LargePrint,
@@ -281,6 +282,11 @@ export const client = {
   ): Promise<MtfAlignmentReport> {
     const p = new URLSearchParams({ symbol, intervals, bars: String(bars) });
     return api(`/v1/mtf-alignment?${p}`);
+  },
+
+  getDivergences(interval: string, days = 7): Promise<DivergenceRadarReport> {
+    const p = new URLSearchParams({ interval, days: String(days) });
+    return api(`/v1/divergences?${p}`);
   },
 
   getRegime(

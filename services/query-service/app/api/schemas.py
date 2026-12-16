@@ -425,6 +425,31 @@ class MtfAlignmentOut(BaseModel):
     consensus: MtfConsensusOut
 
 
+class DivergenceRowOut(BaseModel):
+    """One symbol's newest divergence in the radar."""
+
+    symbol: str
+    kind: str
+    direction: str
+    time_ms: int
+    price: float
+    rsi: float
+    price_delta: float
+    rsi_delta: float
+    strength: float
+    bars_ago: int
+
+
+class DivergenceRadarOut(BaseModel):
+    interval: str
+    from_ms: int
+    to_ms: int
+    scanned: int
+    bullish: int
+    bearish: int
+    rows: list[DivergenceRowOut]
+
+
 class RegimeSegmentOut(BaseModel):
     """One uninterrupted run of a regime."""
 

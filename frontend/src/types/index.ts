@@ -214,6 +214,38 @@ export interface MtfAlignmentReport {
   consensus: MtfConsensus;
 }
 
+/** The four divergence kinds: direction plus regular (reversal) or hidden (continuation). */
+export type DivergenceKind =
+  | 'bullish_regular'
+  | 'bearish_regular'
+  | 'bullish_hidden'
+  | 'bearish_hidden';
+
+/** One symbol's newest confirmed divergence. */
+export interface DivergenceRow {
+  symbol: string;
+  kind: DivergenceKind;
+  direction: 'bullish' | 'bearish';
+  time_ms: number;
+  price: number;
+  rsi: number;
+  price_delta: number;
+  rsi_delta: number;
+  strength: number;
+  bars_ago: number;
+}
+
+/** The ranked cross-symbol divergence scan. */
+export interface DivergenceRadarReport {
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  scanned: number;
+  bullish: number;
+  bearish: number;
+  rows: DivergenceRow[];
+}
+
 /** The regime vocabulary shared by the timeline, distribution, and badge. */
 export type RegimeName = 'trend_up' | 'trend_down' | 'range' | 'volatile';
 
