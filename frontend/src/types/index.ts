@@ -995,3 +995,32 @@ export interface MonteCarloReport {
   steps: MonteCarloStep[];
   terminal: MonteCarloTerrminal | null;
 }
+
+/** One pattern's forward performance at one horizon. */
+export interface PatternHorizon {
+  horizon: number;
+  samples: number;
+  mean_return_pct: number | null;
+  edge_pct: number | null;
+  win_rate_pct: number | null;
+}
+
+/** One pattern's hits and per-horizon statistics. */
+export interface PatternEdge {
+  pattern: string;
+  direction: "bullish" | "bearish" | "neutral";
+  hits: number;
+  horizons: PatternHorizon[];
+}
+
+/** Every detected pattern, ranked by its 3-bar edge. */
+export interface PatternStatsReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  hits: number;
+  horizons: number[];
+  rows: PatternEdge[];
+}

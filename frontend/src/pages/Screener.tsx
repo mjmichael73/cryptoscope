@@ -4,6 +4,7 @@ import Sparkline from "../components/Sparkline";
 import CorrelationPanel from "../components/CorrelationPanel";
 import DivergenceRadarPanel from "../components/DivergenceRadarPanel";
 import DataQualityPanel from "../components/DataQualityPanel";
+import PatternStatsPanel from "../components/PatternStatsPanel";
 import type { ScreenerRow, ScreenerSnapshot } from "../types";
 
 // Only intervals that can fill every return column inside the fixed window:
@@ -319,6 +320,7 @@ export default function Screener() {
       </div>
 
       <DataQualityPanel interval={interval_} />
+      <PatternStatsPanel interval={interval_} />
       <DivergenceRadarPanel interval={interval_} />
       <CorrelationPanel interval={interval_} days={WINDOW_DAYS} />
     </div>

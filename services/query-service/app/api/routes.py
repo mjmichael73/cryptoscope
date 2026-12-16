@@ -60,6 +60,9 @@ from app.api.schemas import (
     OrderBlockOut,
     OrderFlowOut,
     OrderFlowRowOut,
+    PatternEdgeOut,
+    PatternHorizonOut,
+    PatternStatsOut,
     PatternsOut,
     RegimeCountOut,
     RegimeOut,
@@ -89,6 +92,7 @@ from app.domain import (
     levels,
     monte_carlo,
     mtf,
+    pattern_stats,
     regime,
     screening,
     sessions,
@@ -426,6 +430,48 @@ async def get_patterns(
                 price=hit.price,
             )
             for hit in hits
+        ],
+    )
+
+
+@router.get("/pattern-stats", response_model=PatternStatsOut)
+async def get_pattern_stats(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+) -> PatternStatsOut:
+    """Forward-return edge of each candlestick pattern, ranked at 3 bars."""
+    result = await _service(request).pattern_stats(
+        tenant.id, symbol, interval, from_ms, to_ms
+    )
+    return PatternStatsOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        hits=result.hits,
+        horizons=list(result.horizons),
+        rows=[
+            PatternEdgeOut(
+                pattern=row.pattern,
+                direction=row.direction,
+                hits=row.hits,
+                horizons=[
+                    PatternHorizonOut(
+                        horizon=item.horizon,
+                        samples=item.samples,
+                        mean_return_pct=item.mean_return_pct,
+                        edge_pct=item.edge_pct,
+                        win_rate_pct=item.win_rate_pct,
+                    )
+                    for item in row.horizons
+                ],
+            )
+            for row in result.rows
         ],
     )
 

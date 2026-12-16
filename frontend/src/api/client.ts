@@ -38,6 +38,7 @@ import type {
   OrderFlow,
   PaperPortfolio,
   PatternReport,
+  PatternStatsReport,
   RegimeReport,
   RiskReport,
   ReplayTriggers,
@@ -269,6 +270,17 @@ export const client = {
     return api(`/v1/patterns?${p}`);
   },
 
+  getPatternStats(
+    symbol: string,
+    interval: string,
+    fromMs?: number,
+    toMs?: number,
+  ): Promise<PatternStatsReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (fromMs) p.set('from_ms', String(fromMs));
+    if (toMs) p.set('to_ms', String(toMs));
+    return api(`/v1/pattern-stats?${p}`);
+  },
   getSeasonality(
     symbol: string,
     interval: string,

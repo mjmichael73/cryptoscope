@@ -667,3 +667,35 @@ class MonteCarloOut(BaseModel):
     seed: int
     steps: list[MonteCarloStepOut]
     terminal: MonteCarloTerrminalOut | None
+
+
+class PatternHorizonOut(BaseModel):
+    """One pattern's forward performance at one horizon."""
+
+    horizon: int
+    samples: int
+    mean_return_pct: float | None
+    edge_pct: float | None
+    win_rate_pct: float | None
+
+
+class PatternEdgeOut(BaseModel):
+    """One pattern's hits and per-horizon statistics."""
+
+    pattern: str
+    direction: str
+    hits: int
+    horizons: list[PatternHorizonOut]
+
+
+class PatternStatsOut(BaseModel):
+    """Every detected pattern, ranked by its 3-bar edge."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    hits: int
+    horizons: list[int]
+    rows: list[PatternEdgeOut]

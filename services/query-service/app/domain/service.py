@@ -22,6 +22,7 @@ from app.domain import (
     monte_carlo,
     mtf,
     orderflow,
+    pattern_stats,
     patterns,
     regime,
     replay,
@@ -484,6 +485,31 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return patterns.detect(candles)
+
+    async def pattern_stats(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+    ) -> pattern_stats.PatternStatsReport:
+        """Forward-return edge of every candlestick pattern in the window.
+
+        Each hit is measured at fixed forward horizons from the pattern bar's
+        close, direction-adjusted, so a row says whether the shape paid.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return pattern_stats.build(candles)
 
     async def get_seasonality(
         self,
