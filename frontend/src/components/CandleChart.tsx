@@ -17,6 +17,7 @@ import type {
   Candle,
   CandlePattern,
   ChartNote,
+  FibLevel,
   IndicatorPoint,
   LargePrint,
   PriceLevel,
@@ -53,6 +54,8 @@ interface Props {
   notes?: ChartNote[];
   /** Unmitigated imbalance zones drawn as bands behind the candles. */
   zones?: ChartZone[];
+  /** Fibonacci ladder prices drawn as labelled horizontal lines. */
+  fibLevels?: FibLevel[];
 }
 
 function formatTime(ms: number): string {
@@ -69,6 +72,7 @@ export default function CandleChart({
   patterns = [],
   notes = [],
   zones = [],
+  fibLevels = [],
 }: Props) {
   // Recharts draws one point per row and series, so a bar with several prints
   // shows its largest buy and largest sell; the count is stated in the page.
@@ -179,6 +183,22 @@ export default function CandleChart({
             stroke={zone.kind === "bullish" ? "#22c55e" : "#ef4444"}
             strokeOpacity={0.35}
             ifOverflow="hidden"
+          />
+        ))}
+        {fibLevels.map((level) => (
+          <ReferenceLine
+            key={`fib-${level.kind}-${level.ratio}`}
+            y={level.price}
+            stroke={level.kind === "extension" ? "#f59e0b" : "#eab308"}
+            strokeDasharray="2 4"
+            strokeOpacity={0.4}
+            ifOverflow="hidden"
+            label={{
+              value: `fib ${level.label}`,
+              position: "insideBottomLeft",
+              fill: "#ca8a04",
+              fontSize: 9,
+            }}
           />
         ))}
         {levels.map((level) => {

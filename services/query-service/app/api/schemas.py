@@ -555,3 +555,40 @@ class SmcOut(BaseModel):
     order_blocks: list[OrderBlockOut]
     nearest_gap_above: FairValueGapOut | None
     nearest_gap_below: FairValueGapOut | None
+
+
+class FibLevelOut(BaseModel):
+    """One rung of the retracement/extension ladder."""
+
+    ratio: float
+    label: str
+    price: float
+    kind: str
+
+
+class FibLegOut(BaseModel):
+    """The active swing the ladder is anchored to."""
+
+    direction: str
+    origin_ms: int
+    end_ms: int
+    low: float
+    high: float
+    change_pct: float
+
+
+class FibonacciOut(BaseModel):
+    """The ladder plus where the latest close sits in it."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    close: float
+    leg: FibLegOut | None
+    levels: list[FibLevelOut]
+    current_zone: str | None
+    retracement_pct: float | None
+    nearest_level: FibLevelOut | None
+    distance_pct: float | None

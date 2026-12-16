@@ -15,6 +15,7 @@ from app.domain import (
     correlation,
     data_quality,
     divergence,
+    fibonacci,
     footprint,
     indicators,
     levels,
@@ -533,6 +534,33 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return smc.build(candles, checked)
+
+    async def fibonacci_map(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        lookback: int = fibonacci.DEFAULT_LOOKBACK,
+    ) -> fibonacci.FibMap:
+        """Fibonacci ladder anchored to the newest confirmed swing pair.
+
+        ``lookback`` is the symmetric pivot window; the newest alternating
+        pivot pair defines the leg.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        checked = fibonacci.checked_lookback(lookback)
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return fibonacci.build(candles, checked)
 
     async def mtf_alignment(
         self,

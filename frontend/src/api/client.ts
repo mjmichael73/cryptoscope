@@ -21,6 +21,7 @@ import type {
   DeliveryAttempt,
   DepthBook,
   DivergenceRadarReport,
+  FibonacciReport,
   IndicatorPoint,
   IndicatorSeries,
   JournalInsights,
@@ -286,6 +287,16 @@ export const client = {
     const p = new URLSearchParams({ symbol, interval });
     if (displacementAtr) p.set('displacement_atr', String(displacementAtr));
     return api(`/v1/smc?${p}`);
+  },
+
+  getFibonacci(
+    symbol: string,
+    interval: string,
+    lookback?: number,
+  ): Promise<FibonacciReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (lookback) p.set('lookback', String(lookback));
+    return api(`/v1/fibonacci?${p}`);
   },
 
   getMtfAlignment(

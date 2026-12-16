@@ -891,3 +891,37 @@ export interface SmcReport {
   nearest_gap_above: FairValueGap | null;
   nearest_gap_below: FairValueGap | null;
 }
+
+/** One rung of the Fibonacci retracement/extension ladder. */
+export interface FibLevel {
+  ratio: number;
+  label: string;
+  price: number;
+  kind: "retracement" | "extension";
+}
+
+/** The active swing the Fibonacci ladder is anchored to. */
+export interface FibLeg {
+  direction: "up" | "down";
+  origin_ms: number;
+  end_ms: number;
+  low: number;
+  high: number;
+  change_pct: number;
+}
+
+/** The ladder plus where the latest close sits in it. */
+export interface FibonacciReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  close: number;
+  leg: FibLeg | null;
+  levels: FibLevel[];
+  current_zone: string | null;
+  retracement_pct: number | null;
+  nearest_level: FibLevel | null;
+  distance_pct: number | null;
+}

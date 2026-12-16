@@ -11,6 +11,7 @@ import MtfAlignmentPanel from "../components/MtfAlignmentPanel";
 import RegimePanel from "../components/RegimePanel";
 import JournalInsightsPanel from "../components/JournalInsightsPanel";
 import SmcPanel from "../components/SmcPanel";
+import FibonacciPanel from "../components/FibonacciPanel";
 import VolumeProfilePanel from "../components/VolumeProfilePanel";
 import IndicatorChart, {
   type IndicatorChartSeries,
@@ -31,6 +32,7 @@ import type {
   LargePrint,
   PriceLevel,
   SmcReport,
+  FibonacciReport,
 } from "../types";
 
 const INTERVALS = ["1m", "5m", "1h", "1d"];
@@ -134,6 +136,8 @@ export default function MarketData() {
   const [priceLevels, setPriceLevels] = useState<PriceLevel[]>([]);
   const [smcReport, setSmcReport] = useState<SmcReport | null>(null);
   const [smcError, setSmcError] = useState<string | null>(null);
+  const [fibonacciReport, setFibonacciReport] = useState<FibonacciReport | null>(null);
+  const [fibonacciError, setFibonacciError] = useState<string | null>(null);
   const [anchoredVwap, setAnchoredVwap] = useState<AnchoredVwapSeries | null>(null);
   const [showAnchoredVwap, setShowAnchoredVwap] = useState(false);
   const [candlePatterns, setCandlePatterns] = useState<CandlePattern[]>([]);
@@ -251,6 +255,18 @@ export default function MarketData() {
     }
   }, [symbol, interval_]);
 
+  // The Fibonacci ladder is anchored to the newest confirmed swing; a failure
+  // keeps the previous ladder and lines.
+  const loadFibonacci = useCallback(async () => {
+    try {
+      const r = await client.getFibonacci(symbol, interval_);
+      setFibonacciReport(r);
+      setFibonacciError(null);
+    } catch (cause) {
+      setFibonacciError(cause instanceof Error ? cause.message : "failed to load fibonacci");
+    }
+  }, [symbol, interval_]);
+
   // Journal notes are tenant configuration for this series; a failure keeps
   // the previous list instead of clearing the markers.
   const loadNotes = useCallback(async () => {
@@ -327,13 +343,14 @@ export default function MarketData() {
       void loadLevels();
       void loadPatterns();
       void loadSmc();
+      void loadFibonacci();
       void loadNotes();
     };
 
     refresh();
     const timer = window.setInterval(refresh, 60_000);
     return () => window.clearInterval(timer);
-  }, [loadCandles, loadIndicators, loadPrints, loadLevels, loadPatterns, loadSmc, loadNotes, symbol, interval_]);
+  }, [loadCandles, loadIndicators, loadPrints, loadLevels, loadPatterns, loadSmc, loadFibonacci, loadNotes, symbol, interval_]);
 
   useEffect(() => {
     if (!symbol) return;
@@ -692,6 +709,7 @@ export default function MarketData() {
                     }))
                 : []
             }
+            fibLevels={fibonacciReport?.levels ?? []}
           />
         )}
         {showPatterns && candlePatterns.length > 0 && (
@@ -719,6 +737,7 @@ export default function MarketData() {
       <RiskPanel symbol={symbol} interval={interval_} />
       <SeasonalityPanel symbol={symbol} interval={interval_} />
       <SmcPanel report={smcReport} error={smcError} />
+      <FibonacciPanel report={fibonacciReport} error={fibonacciError} />
       <MtfAlignmentPanel symbol={symbol} />
       <RegimePanel symbol={symbol} interval={interval_} />
       <NotesPanel

@@ -40,6 +40,9 @@ from app.api.schemas import (
     FootprintBarOut,
     FootprintLevelOut,
     FairValueGapOut,
+    FibLegOut,
+    FibLevelOut,
+    FibonacciOut,
     FootprintOut,
     IndicatorBatchOut,
     IndicatorPointOut,
@@ -77,6 +80,7 @@ from app.domain import (
     correlation,
     data_quality,
     divergence,
+    fibonacci,
     levels,
     mtf,
     regime,
@@ -555,6 +559,63 @@ async def get_smc(
         nearest_gap_below=(
             _gap_out(result.nearest_gap_below) if result.nearest_gap_below else None
         ),
+    )
+
+
+def _fib_level_out(level: fibonacci.Level) -> FibLevelOut:
+    """Shape one ladder rung the same way in every field that carries it."""
+    return FibLevelOut(
+        ratio=level.ratio,
+        label=level.label,
+        price=level.price,
+        kind=level.kind,
+    )
+
+
+@router.get("/fibonacci", response_model=FibonacciOut)
+async def get_fibonacci(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    lookback: int = Query(
+        default=fibonacci.DEFAULT_LOOKBACK,
+        ge=fibonacci.MIN_LOOKBACK,
+        le=fibonacci.MAX_LOOKBACK,
+    ),
+) -> FibonacciOut:
+    """Fibonacci retracement and extension ladder from the newest swing."""
+    result = await _service(request).fibonacci_map(
+        tenant.id, symbol, interval, from_ms, to_ms, lookback
+    )
+    return FibonacciOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        close=result.close,
+        leg=(
+            FibLegOut(
+                direction=result.leg.direction,
+                origin_ms=result.leg.origin_ms,
+                end_ms=result.leg.end_ms,
+                low=result.leg.low,
+                high=result.leg.high,
+                change_pct=result.leg.change_pct,
+            )
+            if result.leg
+            else None
+        ),
+        levels=[_fib_level_out(level) for level in result.levels],
+        current_zone=result.current_zone,
+        retracement_pct=result.retracement_pct,
+        nearest_level=(
+            _fib_level_out(result.nearest_level) if result.nearest_level else None
+        ),
+        distance_pct=result.distance_pct,
     )
 
 
