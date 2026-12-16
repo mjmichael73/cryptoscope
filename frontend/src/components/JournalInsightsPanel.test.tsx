@@ -27,8 +27,8 @@ function insights(overrides: Partial<JournalInsights> = {}): JournalInsights {
     avg_note_length: 18.4,
     shortest_note_length: 5,
     longest_note_length: 40,
-    first_ms: 1_700_000_000_000,
-    last_ms: 1_700_100_000_000,
+    first_anchor_ms: 1_700_000_000_000,
+    last_anchor_ms: 1_700_100_000_000,
     ...overrides,
   };
 }
@@ -66,7 +66,7 @@ describe('JournalInsightsPanel', () => {
 
   it('says so when the journal is empty', async () => {
     getJournalInsights.mockResolvedValue(
-      insights({ total: 0, tagged: 0, untagged: 0, tags: [], symbols: [], first_ms: null, last_ms: null }),
+      insights({ total: 0, tagged: 0, untagged: 0, tags: [], symbols: [], first_anchor_ms: null, last_anchor_ms: null }),
     );
     render(<JournalInsightsPanel />);
 

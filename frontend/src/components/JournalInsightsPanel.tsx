@@ -142,10 +142,10 @@ export default function JournalInsightsPanel({ version = 0 }: Props) {
             </span>
           </div>
 
-          {insights.first_ms !== null && insights.last_ms !== null && (
+          {insights.first_anchor_ms !== null && insights.last_anchor_ms !== null && (
             <p className="text-gray-500">
-              {new Date(insights.first_ms).toLocaleString()} →{" "}
-              {new Date(insights.last_ms).toLocaleString()}
+              {new Date(insights.first_anchor_ms).toLocaleString()} →{" "}
+              {new Date(insights.last_anchor_ms).toLocaleString()}
             </p>
           )}
         </div>

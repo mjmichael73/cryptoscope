@@ -118,6 +118,35 @@ def test_staleness_is_measured_against_the_reference_time() -> None:
     assert stale.status == "stale"
 
 
+def test_off_grid_timestamps_are_counted_and_degraded() -> None:
+    # 90s and 150s are not multiples of the 60s step from the first bar.
+    candles = _grid(2) + [
+        Candle(
+            open_time_ms=90_000,
+            open=100,
+            high=101,
+            low=99,
+            close=100,
+            volume=1.0,
+        ),
+        Candle(
+            open_time_ms=150_000,
+            open=100,
+            high=101,
+            low=99,
+            close=100,
+            volume=1.0,
+        ),
+    ]
+
+    audit = _audit(candles)
+
+    assert audit.off_grid == 2
+    assert audit.coverage_pct <= 100.0
+    assert audit.missing_bars >= 0
+    assert audit.status == "degraded"
+
+
 def test_an_empty_series_is_reported_not_crashed() -> None:
     audit = _audit([])
 
@@ -164,6 +193,16 @@ def test_the_report_filters_by_minimum_coverage() -> None:
     assert [row.symbol for row in report.rows] == ["OKUSDT"]
     # The summary still describes both scanned series.
     assert report.symbols == 2
+
+
+def test_min_coverage_keeps_empty_series() -> None:
+    # Characterizes the documented exception: an empty series is the worst
+    # state, so a coverage filter must not hide it.
+    series = {"OKUSDT": _grid(10), "EMPTYUSDT": []}
+
+    report = data_quality.build(series, STEP_MS, min_coverage_pct=90.0)
+
+    assert [row.symbol for row in report.rows] == ["OKUSDT", "EMPTYUSDT"]
 
 
 def test_the_report_respects_the_row_limit() -> None:

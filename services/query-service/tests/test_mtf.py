@@ -82,6 +82,8 @@ def test_a_daily_agreement_outweighs_one_minute_noise() -> None:
 
     assert alignment.label == "bullish"
     assert alignment.score > 0
+    # The weights the API docs promise: duration order, one per interval.
+    assert mtf.INTERVAL_WEIGHTS == {"1m": 1, "5m": 2, "1h": 3, "1d": 4}
 
 
 def test_zero_atr_does_not_divide_by_zero() -> None:

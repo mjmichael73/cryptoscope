@@ -338,6 +338,8 @@ class QueryService:
         except ValueError as exc:
             raise ValidationError(str(exc)) from exc
         end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
+        if end_ms < 0:
+            raise ValidationError("to_ms must not be negative")
         # Pad by one bar so the oldest return has a preceding candle, exactly
         # as the screener does.
         start_ms = end_ms - window_ms - screening.INTERVAL_MS[interval]

@@ -211,8 +211,8 @@ class JournalInsightsOut(BaseModel):
     avg_note_length: float
     shortest_note_length: int
     longest_note_length: int
-    first_ms: int | None
-    last_ms: int | None
+    first_anchor_ms: int | None
+    last_anchor_ms: int | None
 
 
 class CreateCopilotConversationRequest(BaseModel):

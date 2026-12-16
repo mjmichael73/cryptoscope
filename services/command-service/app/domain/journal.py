@@ -25,6 +25,7 @@ class NoteLike(Protocol):
     symbol: str
     tag: str
     note: str
+    open_time_ms: int
     created_at: datetime
 
 
@@ -51,14 +52,9 @@ class JournalInsights:
     avg_note_length: float
     shortest_note_length: int
     longest_note_length: int
-    first_ms: int | None
-    last_ms: int | None
-
-
-def _epoch_ms(moment: datetime) -> int:
-    """Milliseconds since the epoch, treating a naive time as UTC."""
-    aware = moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
-    return int(aware.timestamp() * 1000)
+    # The candle anchors the journal covers, not when the notes were written.
+    first_anchor_ms: int | None
+    last_anchor_ms: int | None
 
 
 def _ranked(counter: Counter[str]) -> tuple[Count, ...]:
@@ -83,8 +79,8 @@ def build(notes: Iterable[NoteLike]) -> JournalInsights:
             avg_note_length=0.0,
             shortest_note_length=0,
             longest_note_length=0,
-            first_ms=None,
-            last_ms=None,
+            first_anchor_ms=None,
+            last_anchor_ms=None,
         )
 
     tag_counter: Counter[str] = Counter()
@@ -92,7 +88,7 @@ def build(notes: Iterable[NoteLike]) -> JournalInsights:
     hours = [0] * 24
     weekdays = [0] * 7
     lengths: list[int] = []
-    stamps: list[int] = []
+    anchors: list[int] = []
     for row in rows:
         tag = (row.tag or "").strip().lower()
         if tag:
@@ -104,7 +100,7 @@ def build(notes: Iterable[NoteLike]) -> JournalInsights:
         hours[utc.hour] += 1
         weekdays[utc.weekday()] += 1
         lengths.append(len(row.note or ""))
-        stamps.append(_epoch_ms(moment))
+        anchors.append(row.open_time_ms)
 
     tagged = sum(tag_counter.values())
     return JournalInsights(
@@ -118,6 +114,6 @@ def build(notes: Iterable[NoteLike]) -> JournalInsights:
         avg_note_length=round(sum(lengths) / len(lengths), 2),
         shortest_note_length=min(lengths),
         longest_note_length=max(lengths),
-        first_ms=min(stamps),
-        last_ms=max(stamps),
+        first_anchor_ms=min(anchors),
+        last_anchor_ms=max(anchors),
     )

@@ -157,6 +157,11 @@ def _segments(candles: list[Candle], labels: list[tuple[int, str]]) -> list[Segm
         else:
             runs.append([label, index, index, 1])
 
+    # The interval is not passed in, so it is inferred from the bars; a single
+    # bar has no step and its segment ends where it starts.
+    step_ms = (
+        candles[1].open_time_ms - candles[0].open_time_ms if len(candles) > 1 else 0
+    )
     segments: list[Segment] = []
     for label, start, end, bars in runs:
         start_index, end_index = int(start), int(end)
@@ -166,7 +171,9 @@ def _segments(candles: list[Candle], labels: list[tuple[int, str]]) -> list[Segm
             Segment(
                 regime=str(label),
                 start_ms=candles[start_index].open_time_ms,
-                end_ms=candles[end_index].open_time_ms,
+                # Exclusive end: the run covers the last bar's whole interval,
+                # so a start-to-end range display is not one bar short.
+                end_ms=candles[end_index].open_time_ms + step_ms,
                 bars=int(bars),
                 change_pct=round((last - base) / base * 100.0, 4) if base else 0.0,
             )

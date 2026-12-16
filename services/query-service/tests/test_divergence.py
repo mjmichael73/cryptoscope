@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from cryptoscope_shared.indicators import rsi_series
 from httpx import ASGITransport, AsyncClient
 
 from app.domain import divergence
@@ -95,6 +96,37 @@ def test_hidden_bearish_needs_a_lower_high_with_a_higher_rsi_high() -> None:
     hit = next(hit for hit in hits if hit.kind == "bearish_hidden")
     assert hit.price_delta < 0
     assert hit.rsi_delta > 0
+
+
+def test_an_outside_bar_is_both_a_high_and_a_low_pivot() -> None:
+    # The middle bar beats both neighbours on the high AND the low, which is
+    # what an engulfing bar looks like. Recording only the high would silently
+    # drop every low-side divergence at that bar.
+    def bar(index: int, high: float, low: float) -> Candle:
+        return Candle(
+            open_time_ms=index * 3_600_000,
+            open=(high + low) / 2,
+            high=high,
+            low=low,
+            close=(high + low) / 2,
+            volume=1.0,
+        )
+
+    candles = [
+        bar(0, 105, 95),
+        bar(1, 104, 96),
+        bar(2, 110, 90),
+        bar(3, 104, 96),
+        bar(4, 105, 95),
+    ]
+    rsi = rsi_series([candle.close for candle in candles], 2)
+
+    pivots = divergence._pivots(candles, rsi, 1, 1)
+
+    assert [(pivot.kind, pivot.index) for pivot in pivots] == [
+        ("high", 2),
+        ("low", 2),
+    ]
 
 
 def test_hits_are_ordered_by_time() -> None:
@@ -238,6 +270,7 @@ async def test_service_counts_both_directions() -> None:
         ({"right": 0}, "right"),
         ({"max_age_bars": 0}, "max_age_bars"),
         ({"limit": 0}, "limit"),
+        ({"to_ms": -1}, "to_ms"),
     ],
 )
 async def test_service_rejects_bad_parameters(

@@ -133,8 +133,8 @@ beforeEach(() => {
     avg_note_length: 0,
     shortest_note_length: 0,
     longest_note_length: 0,
-    first_ms: null,
-    last_ms: null,
+    first_anchor_ms: null,
+    last_anchor_ms: null,
   });
   getRegime.mockReset().mockResolvedValue({
     symbol: 'BTCUSDT',

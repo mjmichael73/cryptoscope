@@ -24,6 +24,7 @@ class Note:
     symbol: str
     tag: str
     note: str
+    open_time_ms: int
     created_at: datetime
 
 
@@ -35,8 +36,15 @@ def _note(
     tag: str = "",
     note: str = "setup",
     at: datetime = MONDAY,
+    anchor_ms: int = 60_000,
 ) -> Note:
-    return Note(symbol=symbol, tag=tag, note=note, created_at=at)
+    return Note(
+        symbol=symbol,
+        tag=tag,
+        note=note,
+        open_time_ms=anchor_ms,
+        created_at=at,
+    )
 
 
 def test_an_empty_journal_is_all_zeros() -> None:
@@ -51,8 +59,8 @@ def test_an_empty_journal_is_all_zeros() -> None:
     assert all(count == 0 for count in insights.hours)
     assert len(insights.weekdays) == 7
     assert insights.avg_note_length == 0.0
-    assert insights.first_ms is None
-    assert insights.last_ms is None
+    assert insights.first_anchor_ms is None
+    assert insights.last_anchor_ms is None
 
 
 def test_tags_are_counted_ranked_and_blank_counts_as_untagged() -> None:
@@ -124,14 +132,18 @@ def test_note_length_statistics() -> None:
     assert insights.longest_note_length == 6
 
 
-def test_the_span_is_the_first_and_last_anchor() -> None:
-    early = MONDAY
-    late = MONDAY + timedelta(days=3)
+def test_the_span_is_the_first_and_last_candle_anchor() -> None:
+    # A note can be written long after the candle it annotates, so the span
+    # follows the anchors, not created_at.
+    insights = journal.build(
+        [
+            _note(at=MONDAY + timedelta(days=3), anchor_ms=120_000),
+            _note(at=MONDAY, anchor_ms=480_000),
+        ]
+    )
 
-    insights = journal.build([_note(at=late), _note(at=early)])
-
-    assert insights.first_ms == int(early.timestamp() * 1000)
-    assert insights.last_ms == int(late.timestamp() * 1000)
+    assert insights.first_anchor_ms == 120_000
+    assert insights.last_anchor_ms == 480_000
 
 
 # --- service -----------------------------------------------------------------

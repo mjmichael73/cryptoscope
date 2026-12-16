@@ -90,6 +90,9 @@ def test_consecutive_bars_merge_into_one_segment() -> None:
     assert segment.change_pct == pytest.approx(
         (219.0 - 120.0) / 120.0 * 100.0
     )
+    # end_ms is exclusive: the run of N bars spans N intervals, so a range
+    # display does not stop one bar early.
+    assert segment.end_ms - segment.start_ms == segment.bars * STEP_MS
 
 
 def test_distribution_shares_sum_to_one_hundred() -> None:

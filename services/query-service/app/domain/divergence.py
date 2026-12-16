@@ -121,11 +121,14 @@ def _pivots(
             continue
         neighbours = candles[index - left : index + right + 1]
         current = candles[index]
+        # Independent checks, not elif: an outside (engulfing) bar can be a
+        # strict swing high and a strict swing low at once, and dropping the
+        # low would hide every low-side divergence at that bar.
         if current.high >= max(c.high for c in neighbours) and sum(
             1 for c in neighbours if c.high == current.high
         ) == 1:
             pivots.append(Pivot(index, current.open_time_ms, current.high, value, "high"))
-        elif current.low <= min(c.low for c in neighbours) and sum(
+        if current.low <= min(c.low for c in neighbours) and sum(
             1 for c in neighbours if c.low == current.low
         ) == 1:
             pivots.append(Pivot(index, current.open_time_ms, current.low, value, "low"))

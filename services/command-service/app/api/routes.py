@@ -569,8 +569,8 @@ async def get_journal_insights(
         avg_note_length=insights.avg_note_length,
         shortest_note_length=insights.shortest_note_length,
         longest_note_length=insights.longest_note_length,
-        first_ms=insights.first_ms,
-        last_ms=insights.last_ms,
+        first_anchor_ms=insights.first_anchor_ms,
+        last_anchor_ms=insights.last_anchor_ms,
     )
 
 

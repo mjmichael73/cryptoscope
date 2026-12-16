@@ -563,6 +563,7 @@ def _quality_row(row: data_quality.SeriesAudit) -> DataQualityRowOut:
         gap_count=row.gap_count,
         max_gap_ms=row.max_gap_ms,
         duplicates=row.duplicates,
+        off_grid=row.off_grid,
         zero_volume=row.zero_volume,
         coverage_pct=row.coverage_pct,
         stale=row.stale,

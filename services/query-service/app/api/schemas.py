@@ -435,6 +435,7 @@ class DataQualityRowOut(BaseModel):
     gap_count: int
     max_gap_ms: int
     duplicates: int
+    off_grid: int
     zero_volume: int
     coverage_pct: float
     stale: bool

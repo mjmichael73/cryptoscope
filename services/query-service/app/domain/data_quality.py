@@ -47,6 +47,7 @@ class SeriesAudit:
     gap_count: int
     max_gap_ms: int
     duplicates: int
+    off_grid: int
     zero_volume: int
     coverage_pct: float
     stale: bool
@@ -95,14 +96,21 @@ def audit_series(
     also checked for staleness.
     """
     if not candles:
-        return SeriesAudit(symbol, 0, 0, 0, 0, 0, 0, 0, 0.0, False, 0, "empty")
+        return SeriesAudit(
+            symbol, 0, 0, 0, 0, 0, 0, 0, 0, 0.0, False, 0, "empty"
+        )
 
     times = [candle.open_time_ms for candle in candles]
     first, last = min(times), max(times)
     unique = sorted(set(times))
     expected = (last - first) // step_ms + 1
-    stored = len(unique)
-    missing = expected - stored
+    # A timestamp that is not a whole number of steps from the first bar
+    # cannot fill a grid position; counting it as stored would push coverage
+    # above 100 and missing below zero, hiding exactly the corruption the
+    # audit exists to find.
+    off_grid = sum(1 for moment in unique if (moment - first) % step_ms != 0)
+    aligned = len(unique) - off_grid
+    missing = max(expected - aligned, 0)
     gap_count = 0
     max_gap_ms = 0
     for previous, current in zip(unique, unique[1:]):
@@ -113,12 +121,12 @@ def audit_series(
 
     stale_after_ms = STALE_AFTER_INTERVALS * step_ms
     stale = now_ms is not None and now_ms - last > stale_after_ms
-    coverage = stored / expected * 100.0 if expected else 0.0
+    coverage = min(aligned / expected * 100.0, 100.0) if expected else 0.0
     status = (
         "stale"
         if stale
         else "degraded"
-        if missing > 0 or len(times) != stored
+        if missing > 0 or off_grid > 0 or len(times) != len(unique)
         else "ok"
     )
     return SeriesAudit(
@@ -128,7 +136,8 @@ def audit_series(
         missing_bars=missing,
         gap_count=gap_count,
         max_gap_ms=max_gap_ms,
-        duplicates=len(times) - stored,
+        duplicates=len(times) - len(unique),
+        off_grid=off_grid,
         zero_volume=sum(1 for candle in candles if candle.volume <= 0),
         coverage_pct=round(coverage, 2),
         stale=stale,

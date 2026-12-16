@@ -232,8 +232,8 @@ export interface JournalInsights {
   avg_note_length: number;
   shortest_note_length: number;
   longest_note_length: number;
-  first_ms: number | null;
-  last_ms: number | null;
+  first_anchor_ms: number | null;
+  last_anchor_ms: number | null;
 }
 
 /** One symbol's candle-grid check. */
@@ -245,6 +245,7 @@ export interface DataQualityRow {
   gap_count: number;
   max_gap_ms: number;
   duplicates: number;
+  off_grid: number;
   zero_volume: number;
   coverage_pct: number;
   stale: boolean;

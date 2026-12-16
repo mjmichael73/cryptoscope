@@ -115,6 +115,7 @@ export default function DataQualityPanel({ interval }: Props) {
                   <th className="px-2 py-1 text-right">Coverage</th>
                   <th className="px-2 py-1">Gaps</th>
                   <th className="px-2 py-1 text-right">Dupes</th>
+                  <th className="px-2 py-1 text-right">Off-grid</th>
                   <th className="px-2 py-1 text-right">Zero vol</th>
                   <th className="py-1 pl-2">Status</th>
                 </tr>
@@ -137,6 +138,11 @@ export default function DataQualityPanel({ interval }: Props) {
                     <td className="px-2 py-1 text-gray-400">{gapLabel(row)}</td>
                     <td className="px-2 py-1 text-right font-mono text-gray-400">
                       {row.duplicates}
+                    </td>
+                    <td
+                      className={`px-2 py-1 text-right font-mono ${row.off_grid > 0 ? "text-amber-400" : "text-gray-400"}`}
+                    >
+                      {row.off_grid}
                     </td>
                     <td className="px-2 py-1 text-right font-mono text-gray-400">
                       {row.zero_volume}

@@ -16,6 +16,7 @@ function row(overrides: Partial<DataQualityRow> = {}): DataQualityRow {
     gap_count: 1,
     max_gap_ms: 240_000,
     duplicates: 0,
+    off_grid: 0,
     zero_volume: 0,
     coverage_pct: 76.92,
     stale: false,
@@ -70,6 +71,17 @@ describe('DataQualityPanel', () => {
     expect(rows[0]).toHaveTextContent('76.9%');
     expect(rows[0]).toHaveTextContent('1 gap');
     expect(rows[1]).toHaveTextContent('100.0%');
+  });
+
+  it('shows off-grid timestamps instead of hiding them', async () => {
+    getDataQuality.mockResolvedValue(
+      report({ rows: [row({ off_grid: 2, status: 'degraded' })] }),
+    );
+    render(<DataQualityPanel interval="1m" />);
+
+    const [row_] = await screen.findAllByTestId('quality-row');
+    expect(row_).toHaveTextContent('2');
+    expect(row_).toHaveTextContent('degraded');
   });
 
   it('marks a stale series in the table', async () => {
