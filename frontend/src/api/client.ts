@@ -28,6 +28,7 @@ import type {
   IndicatorPoint,
   IndicatorSeries,
   JournalInsights,
+  KalmanReport,
   LargePrint,
   LevelsSnapshot,
   LiquidityReport,
@@ -344,6 +345,15 @@ export const client = {
     if (options.volumeMult) p.set('volume_mult', String(options.volumeMult));
     if (options.followBars) p.set('follow_bars', String(options.followBars));
     return api(`/v1/cascades?${p}`);
+  },
+  getKalman(
+    symbol: string,
+    interval: string,
+    options: { responsiveness?: number } = {},
+  ): Promise<KalmanReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (options.responsiveness) p.set('responsiveness', String(options.responsiveness));
+    return api(`/v1/kalman?${p}`);
   },
   getSeasonality(
     symbol: string,

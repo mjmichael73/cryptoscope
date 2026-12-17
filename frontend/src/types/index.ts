@@ -1149,3 +1149,34 @@ export interface CascadesReport {
   short_events: number;
   events: CascadeEvent[];
 }
+
+/** One filtered bar from the Kalman trend filter. */
+export interface KalmanPoint {
+  open_time_ms: number;
+  level: number;
+  slope: number;
+  /** One standard deviation of the next observation. */
+  sigma: number;
+  trend: "up" | "down" | "flat";
+}
+
+/** The filtered window with the parameters that produced it. */
+export interface KalmanReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  responsiveness: number;
+  measurement_std: number;
+  process_noise: number;
+  final_level: number;
+  final_slope: number;
+  final_slope_pct: number;
+  slope_std: number;
+  trend: "up" | "down" | "flat";
+  up_bars: number;
+  down_bars: number;
+  flat_bars: number;
+  points: KalmanPoint[];
+}

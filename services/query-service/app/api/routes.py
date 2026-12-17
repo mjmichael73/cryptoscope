@@ -52,6 +52,8 @@ from app.api.schemas import (
     HurstPointOut,
     IndicatorBatchOut,
     IndicatorPointOut,
+    KalmanOut,
+    KalmanPointOut,
     LargePrintListOut,
     LargePrintOut,
     LevelOut,
@@ -102,6 +104,7 @@ from app.domain import (
     divergence,
     fibonacci,
     hurst,
+    kalman,
     levels,
     liquidity,
     monte_carlo,
@@ -949,6 +952,59 @@ async def get_cascades(
                 follow_through_pct=event.follow_through_pct,
             )
             for event in result.events
+        ],
+    )
+
+
+@router.get("/kalman", response_model=KalmanOut)
+async def get_kalman(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    responsiveness: float = Query(
+        default=kalman.DEFAULT_RESPONSIVENESS,
+        ge=kalman.MIN_RESPONSIVENESS,
+        le=kalman.MAX_RESPONSIVENESS,
+    ),
+) -> KalmanOut:
+    """Filter closes through a local linear trend Kalman filter.
+
+    The state carries a level and a slope per bar; bands are the filter's own
+    one-standard-deviation interval, and a slope is labelled directional only
+    when it clears its own uncertainty.
+    """
+    result = await _service(request).kalman_trend(
+        tenant.id, symbol, interval, from_ms, to_ms, responsiveness
+    )
+    return KalmanOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        responsiveness=result.responsiveness,
+        measurement_std=result.measurement_std,
+        process_noise=result.process_noise,
+        final_level=result.final_level,
+        final_slope=result.final_slope,
+        final_slope_pct=result.final_slope_pct,
+        slope_std=result.slope_std,
+        trend=result.trend,
+        up_bars=result.up_bars,
+        down_bars=result.down_bars,
+        flat_bars=result.flat_bars,
+        points=[
+            KalmanPointOut(
+                open_time_ms=point.open_time_ms,
+                level=point.level,
+                slope=point.slope,
+                sigma=point.sigma,
+                trend=point.trend,
+            )
+            for point in result.points
         ],
     )
 

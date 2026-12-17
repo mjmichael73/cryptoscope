@@ -834,3 +834,35 @@ class CascadesOut(BaseModel):
     long_events: int
     short_events: int
     events: list[CascadeEventOut]
+
+
+class KalmanPointOut(BaseModel):
+    """One filtered bar: state estimate, uncertainty, and its label."""
+
+    open_time_ms: int
+    level: float
+    slope: float
+    sigma: float
+    trend: str
+
+
+class KalmanOut(BaseModel):
+    """The filtered window with the parameters that produced it."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    responsiveness: float
+    measurement_std: float
+    process_noise: float
+    final_level: float
+    final_slope: float
+    final_slope_pct: float
+    slope_std: float
+    trend: str
+    up_bars: int
+    down_bars: int
+    flat_bars: int
+    points: list[KalmanPointOut]

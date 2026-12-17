@@ -21,6 +21,7 @@ from app.domain import (
     footprint,
     hurst,
     indicators,
+    kalman,
     levels,
     liquidity,
     monte_carlo,
@@ -748,6 +749,33 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return cascades.build(candles, *checked)
+
+    async def kalman_trend(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        responsiveness: float = kalman.DEFAULT_RESPONSIVENESS,
+    ) -> kalman.KalmanReport:
+        """Filter closes through a local linear trend Kalman filter.
+
+        ``responsiveness`` scales the process noise: larger values follow the
+        newest price faster and widen the uncertainty bands.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        checked = kalman.checked_responsiveness(responsiveness)
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return kalman.build(candles, checked)
 
     async def session_breakdown(
         self,
