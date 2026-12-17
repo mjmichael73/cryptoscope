@@ -1095,3 +1095,28 @@ export interface VolatilityConeReport {
   horizons: number[];
   rows: ConeRow[];
 }
+
+/** One output bar of an alternative chart form. */
+export interface TransformedBar {
+  open_time_ms: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  direction: "up" | "down" | null;
+}
+
+/** The transformed series plus the parameters it was built with. */
+export interface ChartTypesReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  kind: "heikin-ashi" | "renko" | "kagi";
+  source_bars: number;
+  output_bars: number;
+  truncated: boolean;
+  brick_size: number | null;
+  reversal_size: number | null;
+  bars: TransformedBar[];
+}

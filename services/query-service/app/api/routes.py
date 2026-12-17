@@ -27,6 +27,7 @@ from app.api.schemas import (
     AssetSearchOut,
     CandleOut,
     CandlePatternOut,
+    ChartTypesOut,
     ConeRowOut,
     CorrelationOut,
     DataQualityOut,
@@ -85,12 +86,14 @@ from app.api.schemas import (
     SymbolSearchOut,
     SymbolsOut,
     SymbolSummaryOut,
+    TransformedBarOut,
     VolatilityConeOut,
     VolumeBinOut,
     VolumeProfileOut,
 )
 from app.domain import (
     anchored_vwap,
+    chart_types,
     correlation,
     data_quality,
     divergence,
@@ -813,6 +816,60 @@ async def get_volatility_cone(
                 label=row.label,
             )
             for row in result.rows
+        ],
+    )
+
+
+@router.get("/chart-types", response_model=ChartTypesOut)
+async def get_chart_types(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    kind: str = Query(default=chart_types.DEFAULT_KIND),
+    brick_pct: float = Query(
+        default=chart_types.DEFAULT_BRICK_PCT,
+        ge=chart_types.MIN_PCT,
+        le=chart_types.MAX_PCT,
+    ),
+    reversal_pct: float = Query(
+        default=chart_types.DEFAULT_REVERSAL_PCT,
+        ge=chart_types.MIN_PCT,
+        le=chart_types.MAX_PCT,
+    ),
+) -> ChartTypesOut:
+    """Transform candles into Heikin-Ashi, Renko, or Kagi.
+
+    ``kind`` is ``heikin-ashi`` (smoothed bars), ``renko`` (bricks sized by
+    ``brick_pct`` of the first close), or ``kagi`` (a line that reverses by
+    ``reversal_pct``). The derived absolute sizes are echoed back.
+    """
+    result = await _service(request).chart_transform(
+        tenant.id, symbol, interval, from_ms, to_ms, kind, brick_pct, reversal_pct
+    )
+    return ChartTypesOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        kind=result.kind,
+        source_bars=result.source_bars,
+        output_bars=result.output_bars,
+        truncated=result.truncated,
+        brick_size=result.brick_size,
+        reversal_size=result.reversal_size,
+        bars=[
+            TransformedBarOut(
+                open_time_ms=bar.open_time_ms,
+                open=bar.open,
+                high=bar.high,
+                low=bar.low,
+                close=bar.close,
+                direction=bar.direction,
+            )
+            for bar in result.bars
         ],
     )
 

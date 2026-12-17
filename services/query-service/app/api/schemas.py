@@ -776,3 +776,30 @@ class VolatilityConeOut(BaseModel):
     returns: int
     horizons: list[int]
     rows: list[ConeRowOut]
+
+
+class TransformedBarOut(BaseModel):
+    """One output bar of an alternative chart form."""
+
+    open_time_ms: int
+    open: float
+    high: float
+    low: float
+    close: float
+    direction: str | None
+
+
+class ChartTypesOut(BaseModel):
+    """The transformed series plus the parameters it was built with."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    kind: str
+    source_bars: int
+    output_bars: int
+    truncated: bool
+    brick_size: float | None
+    reversal_size: float | None
+    bars: list[TransformedBarOut]

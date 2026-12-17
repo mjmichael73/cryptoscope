@@ -17,6 +17,7 @@ import MonteCarloPanel from "../components/MonteCarloPanel";
 import HurstPanel from "../components/HurstPanel";
 import LiquidityPanel from "../components/LiquidityPanel";
 import VolatilityConePanel from "../components/VolatilityConePanel";
+import ChartTypesPanel from "../components/ChartTypesPanel";
 import VolumeProfilePanel from "../components/VolumeProfilePanel";
 import IndicatorChart, {
   type IndicatorChartSeries,
@@ -748,6 +749,7 @@ export default function MarketData() {
       <HurstPanel symbol={symbol} interval={interval_} />
       <LiquidityPanel symbol={symbol} interval={interval_} />
       <VolatilityConePanel symbol={symbol} interval={interval_} />
+      <ChartTypesPanel symbol={symbol} interval={interval_} />
       <MtfAlignmentPanel symbol={symbol} />
       <RegimePanel symbol={symbol} interval={interval_} />
       <NotesPanel

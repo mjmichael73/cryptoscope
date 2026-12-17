@@ -12,6 +12,7 @@ import type {
   Candle,
   ChartAnalysis,
   ChartNote,
+  ChartTypesReport,
   ChartWorkspace,
   CopilotConversation,
   CopilotMessage,
@@ -314,6 +315,17 @@ export const client = {
     const p = new URLSearchParams({ symbol, interval });
     if (horizons && horizons.length > 0) p.set('horizons', horizons.join(','));
     return api(`/v1/volatility-cone?${p}`);
+  },
+  getChartTypes(
+    symbol: string,
+    interval: string,
+    kind: "heikin-ashi" | "renko" | "kagi" = "heikin-ashi",
+    options: { brickPct?: number; reversalPct?: number } = {},
+  ): Promise<ChartTypesReport> {
+    const p = new URLSearchParams({ symbol, interval, kind });
+    if (options.brickPct) p.set('brick_pct', String(options.brickPct));
+    if (options.reversalPct) p.set('reversal_pct', String(options.reversalPct));
+    return api(`/v1/chart-types?${p}`);
   },
   getSeasonality(
     symbol: string,

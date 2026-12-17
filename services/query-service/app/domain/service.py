@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 
 from app.domain import (
     anchored_vwap,
+    chart_types,
     correlation,
     data_quality,
     divergence,
@@ -678,6 +679,40 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return volatility_cone.build(candles, interval, checked)
+
+    async def chart_transform(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        kind: str = chart_types.DEFAULT_KIND,
+        brick_pct: float = chart_types.DEFAULT_BRICK_PCT,
+        reversal_pct: float = chart_types.DEFAULT_REVERSAL_PCT,
+    ) -> chart_types.ChartTransform:
+        """Transform one candle window into Heikin-Ashi, Renko, or Kagi.
+
+        ``brick_pct`` sizes Renko bricks and ``reversal_pct`` sizes the Kagi
+        reversal, each as a percentage of the first close; both are validated
+        whichever kind is requested so a typo never hides in another kind.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        checked_kind = chart_types.checked_kind(kind)
+        checked_brick = chart_types.checked_pct(brick_pct, "brick_pct")
+        checked_reversal = chart_types.checked_pct(reversal_pct, "reversal_pct")
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return chart_types.build(
+            candles, checked_kind, checked_brick, checked_reversal
+        )
 
     async def session_breakdown(
         self,
