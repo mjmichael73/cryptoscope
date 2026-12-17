@@ -19,6 +19,7 @@ from app.domain import (
     correlation,
     data_quality,
     divergence,
+    entropy,
     fibonacci,
     footprint,
     garch,
@@ -926,6 +927,32 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return half_life.build(candles)
+
+    async def permutation_entropy(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+    ) -> entropy.EntropyReport:
+        """Measure the ordinal-pattern entropy of the window's closes.
+
+        Low normalized entropy means the same few shapes repeat, so the next
+        bar's ordering is relatively predictable; near one means the window
+        behaves like noise.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return entropy.build(candles)
 
     async def kalman_trend(
         self,

@@ -1026,6 +1026,36 @@ class HalfLifeOut(BaseModel):
     points: list[HalfLifePointOut]
 
 
+class PatternShareOut(BaseModel):
+    """One ordinal pattern and how often it occurred."""
+
+    pattern: str
+    count: int
+    share: float
+
+
+class EntropyOut(BaseModel):
+    """The ordinal-pattern entropy gauge with its distribution."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    order: int
+    windows: int
+    skipped: int
+    ties: int
+    entropy: float
+    max_entropy: float
+    normalized: float
+    predictability: float
+    effective_patterns: float
+    dominant_pattern: str
+    dominant_share: float
+    distribution: list[PatternShareOut]
+
+
 class KalmanPointOut(BaseModel):
     """One filtered bar: state estimate, uncertainty, and its label."""
 

@@ -148,6 +148,7 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/vpin", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/kyle-lambda", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/half-life", g.proxyToQuery)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/entropy", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/cointegration", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/lead-lag", g.proxyToQuery)
 	// Large-print markers are served by query-service from the large_prints

@@ -1284,6 +1284,34 @@ export interface HalfLifeReport {
   points: HalfLifePoint[];
 }
 
+/** One ordinal pattern and how often it occurred. */
+export interface PatternShare {
+  pattern: string;
+  count: number;
+  share: number;
+}
+
+/** The ordinal-pattern entropy gauge with its distribution. */
+export interface EntropyReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  order: number;
+  windows: number;
+  skipped: number;
+  ties: number;
+  entropy: number;
+  max_entropy: number;
+  normalized: number;
+  predictability: number;
+  effective_patterns: number;
+  dominant_pattern: string;
+  dominant_share: number;
+  distribution: PatternShare[];
+}
+
 /** The cointegration pair fit and the trading signal it implies. */
 export interface CointegrationReport {
   symbol: string;

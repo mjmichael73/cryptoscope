@@ -106,6 +106,8 @@ from app.api.schemas import (
     ImpactPointOut,
     HalfLifeOut,
     HalfLifePointOut,
+    EntropyOut,
+    PatternShareOut,
 )
 from app.domain import (
     anchored_vwap,
@@ -116,6 +118,7 @@ from app.domain import (
     correlation,
     data_quality,
     divergence,
+    entropy,
     fibonacci,
     garch,
     half_life,
@@ -1237,6 +1240,51 @@ async def get_half_life(
         points=[
             HalfLifePointOut(open_time_ms=point.open_time_ms, z_score=point.z_score)
             for point in result.points
+        ],
+    )
+
+
+@router.get("/entropy", response_model=EntropyOut)
+async def get_entropy(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+) -> EntropyOut:
+    """Measure the ordinal-pattern entropy of overlapping closes.
+
+    ``normalized`` scales Shannon entropy by its uniform maximum, so
+    ``predictability`` is 1 - normalized: how much the window's ordering
+    repeats. ``ties`` counts windows with repeated values (a flat window is one
+    repeated pattern with every window tied).
+    """
+    result = await _service(request).permutation_entropy(
+        tenant.id, symbol, interval, from_ms, to_ms
+    )
+    return EntropyOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        order=result.order,
+        windows=result.windows,
+        skipped=result.skipped,
+        ties=result.ties,
+        entropy=result.entropy,
+        max_entropy=result.max_entropy,
+        normalized=result.normalized,
+        predictability=result.predictability,
+        effective_patterns=result.effective_patterns,
+        dominant_pattern=result.dominant_pattern,
+        dominant_share=result.dominant_share,
+        distribution=[
+            PatternShareOut(
+                pattern=row.pattern, count=row.count, share=row.share
+            )
+            for row in result.distribution
         ],
     )
 

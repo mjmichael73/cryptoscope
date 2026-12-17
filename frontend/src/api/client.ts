@@ -25,6 +25,7 @@ import type {
   DeliveryAttempt,
   DepthBook,
   DivergenceRadarReport,
+  EntropyReport,
   FibonacciReport,
   GarchReport,
   HalfLifeReport,
@@ -387,6 +388,10 @@ export const client = {
   getHalfLife(symbol: string, interval: string): Promise<HalfLifeReport> {
     const p = new URLSearchParams({ symbol, interval });
     return api(`/v1/half-life?${p}`);
+  },
+  getEntropy(symbol: string, interval: string): Promise<EntropyReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    return api(`/v1/entropy?${p}`);
   },
   getCointegration(
     symbol: string,
