@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 
 from app.domain import (
     anchored_vwap,
+    cascades,
     chart_types,
     correlation,
     data_quality,
@@ -713,6 +714,40 @@ class QueryService:
         return chart_types.build(
             candles, checked_kind, checked_brick, checked_reversal
         )
+
+    async def cascade_events(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        wick_body_ratio: float = cascades.DEFAULT_WICK_BODY,
+        wick_atr: float = cascades.DEFAULT_WICK_ATR,
+        volume_mult: float = cascades.DEFAULT_VOLUME_MULT,
+        follow_bars: int = cascades.DEFAULT_FOLLOW_BARS,
+    ) -> cascades.CascadeReport:
+        """Cluster wick-and-volume flushes into liquidation events.
+
+        A bar is a candidate when its dominant wick is large against both its
+        body and ATR on abnormal volume; same-direction candidates within a
+        few bars merge. ``follow_bars`` sets the return measured after each
+        cluster.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        checked = cascades.checked_params(
+            wick_body_ratio, wick_atr, volume_mult, follow_bars
+        )
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return cascades.build(candles, *checked)
 
     async def session_breakdown(
         self,

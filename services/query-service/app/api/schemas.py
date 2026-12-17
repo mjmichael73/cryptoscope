@@ -803,3 +803,34 @@ class ChartTypesOut(BaseModel):
     brick_size: float | None
     reversal_size: float | None
     bars: list[TransformedBarOut]
+
+
+class CascadeEventOut(BaseModel):
+    """One clustered liquidation flush and what happened after it."""
+
+    direction: str
+    start_ms: int
+    end_ms: int
+    bars: int
+    volume: float
+    max_wick_pct: float
+    low: float
+    high: float
+    follow_through_pct: float | None
+
+
+class CascadesOut(BaseModel):
+    """Every event in the window with the thresholds that produced them."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    wick_body_ratio: float
+    wick_atr: float
+    volume_mult: float
+    follow_bars: int
+    long_events: int
+    short_events: int
+    events: list[CascadeEventOut]

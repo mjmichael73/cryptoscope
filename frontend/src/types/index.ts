@@ -1120,3 +1120,32 @@ export interface ChartTypesReport {
   reversal_size: number | null;
   bars: TransformedBar[];
 }
+
+/** One clustered liquidation flush and what happened after it. */
+export interface CascadeEvent {
+  direction: "long-liquidation" | "short-liquidation";
+  start_ms: number;
+  end_ms: number;
+  bars: number;
+  volume: number;
+  max_wick_pct: number;
+  low: number;
+  high: number;
+  follow_through_pct: number | null;
+}
+
+/** Every event in the window with the thresholds that produced them. */
+export interface CascadesReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  wick_body_ratio: number;
+  wick_atr: number;
+  volume_mult: number;
+  follow_bars: number;
+  long_events: number;
+  short_events: number;
+  events: CascadeEvent[];
+}

@@ -10,6 +10,7 @@ import type {
   BackfillJob,
   BacktestRun,
   Candle,
+  CascadesReport,
   ChartAnalysis,
   ChartNote,
   ChartTypesReport,
@@ -326,6 +327,23 @@ export const client = {
     if (options.brickPct) p.set('brick_pct', String(options.brickPct));
     if (options.reversalPct) p.set('reversal_pct', String(options.reversalPct));
     return api(`/v1/chart-types?${p}`);
+  },
+  getCascades(
+    symbol: string,
+    interval: string,
+    options: {
+      wickBodyRatio?: number;
+      wickAtr?: number;
+      volumeMult?: number;
+      followBars?: number;
+    } = {},
+  ): Promise<CascadesReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (options.wickBodyRatio) p.set('wick_body_ratio', String(options.wickBodyRatio));
+    if (options.wickAtr) p.set('wick_atr', String(options.wickAtr));
+    if (options.volumeMult) p.set('volume_mult', String(options.volumeMult));
+    if (options.followBars) p.set('follow_bars', String(options.followBars));
+    return api(`/v1/cascades?${p}`);
   },
   getSeasonality(
     symbol: string,

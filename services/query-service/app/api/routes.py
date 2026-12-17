@@ -27,6 +27,8 @@ from app.api.schemas import (
     AssetSearchOut,
     CandleOut,
     CandlePatternOut,
+    CascadeEventOut,
+    CascadesOut,
     ChartTypesOut,
     ConeRowOut,
     CorrelationOut,
@@ -93,6 +95,7 @@ from app.api.schemas import (
 )
 from app.domain import (
     anchored_vwap,
+    cascades,
     chart_types,
     correlation,
     data_quality,
@@ -870,6 +873,82 @@ async def get_chart_types(
                 direction=bar.direction,
             )
             for bar in result.bars
+        ],
+    )
+
+
+@router.get("/cascades", response_model=CascadesOut)
+async def get_cascades(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    wick_body_ratio: float = Query(
+        default=cascades.DEFAULT_WICK_BODY,
+        ge=cascades.MIN_WICK_BODY,
+        le=cascades.MAX_WICK_BODY,
+    ),
+    wick_atr: float = Query(
+        default=cascades.DEFAULT_WICK_ATR,
+        ge=cascades.MIN_WICK_ATR,
+        le=cascades.MAX_WICK_ATR,
+    ),
+    volume_mult: float = Query(
+        default=cascades.DEFAULT_VOLUME_MULT,
+        ge=cascades.MIN_VOLUME_MULT,
+        le=cascades.MAX_VOLUME_MULT,
+    ),
+    follow_bars: int = Query(
+        default=cascades.DEFAULT_FOLLOW_BARS,
+        ge=cascades.MIN_FOLLOW_BARS,
+        le=cascades.MAX_FOLLOW_BARS,
+    ),
+) -> CascadesOut:
+    """Cluster wick-and-volume flushes into liquidation cascade events.
+
+    A bar is a candidate when its dominant wick is at least ``wick_body_ratio``
+    bodies and ``wick_atr`` ATRs on volume at least ``volume_mult`` times its
+    recent average; same-direction candidates within a few bars merge into one
+    event, and ``follow_bars`` sets the return measured after each cluster.
+    """
+    result = await _service(request).cascade_events(
+        tenant.id,
+        symbol,
+        interval,
+        from_ms,
+        to_ms,
+        wick_body_ratio,
+        wick_atr,
+        volume_mult,
+        follow_bars,
+    )
+    return CascadesOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        wick_body_ratio=wick_body_ratio,
+        wick_atr=wick_atr,
+        volume_mult=volume_mult,
+        follow_bars=follow_bars,
+        long_events=result.long_events,
+        short_events=result.short_events,
+        events=[
+            CascadeEventOut(
+                direction=event.direction,
+                start_ms=event.start_ms,
+                end_ms=event.end_ms,
+                bars=event.bars,
+                volume=event.volume,
+                max_wick_pct=event.max_wick_pct,
+                low=event.low,
+                high=event.high,
+                follow_through_pct=event.follow_through_pct,
+            )
+            for event in result.events
         ],
     )
 
