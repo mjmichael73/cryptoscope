@@ -749,3 +749,30 @@ class LiquidityOut(BaseModel):
     roll_bps: float | None
     grade: str
     points: list[SpreadPointOut]
+
+
+class ConeRowOut(BaseModel):
+    """One horizon's volatility distribution and current rank."""
+
+    horizon: int
+    samples: int
+    current_vol_pct: float | None
+    percentile: float | None
+    min_vol_pct: float | None
+    median_vol_pct: float | None
+    max_vol_pct: float | None
+    expected_move_pct: float | None
+    label: str
+
+
+class VolatilityConeOut(BaseModel):
+    """Every requested horizon with its rank and expected move."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    returns: int
+    horizons: list[int]
+    rows: list[ConeRowOut]

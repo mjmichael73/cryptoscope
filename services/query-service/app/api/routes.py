@@ -27,6 +27,7 @@ from app.api.schemas import (
     AssetSearchOut,
     CandleOut,
     CandlePatternOut,
+    ConeRowOut,
     CorrelationOut,
     DataQualityOut,
     DataQualityRowOut,
@@ -84,6 +85,7 @@ from app.api.schemas import (
     SymbolSearchOut,
     SymbolsOut,
     SymbolSummaryOut,
+    VolatilityConeOut,
     VolumeBinOut,
     VolumeProfileOut,
 )
@@ -103,6 +105,7 @@ from app.domain import (
     screening,
     sessions,
     smc,
+    volatility_cone,
     volume_profile,
 )
 from app.domain.service import QueryService
@@ -759,6 +762,57 @@ async def get_liquidity(
                 corwin_schultz_bps=point.corwin_schultz_bps,
             )
             for point in result.points
+        ],
+    )
+
+
+@router.get("/volatility-cone", response_model=VolatilityConeOut)
+async def get_volatility_cone(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    horizons: str = Query(default=",".join(str(h) for h in volatility_cone.DEFAULT_HORIZONS)),
+) -> VolatilityConeOut:
+    """Realized volatility per horizon ranked against its own history.
+
+    ``horizons`` is a comma-separated list of window sizes in bars (2-200,
+    at most six). Percentile 0 means the calmest window seen and 100 the
+    most volatile; the expected move is one sigma over the horizon.
+    """
+    try:
+        requested = [int(part) for part in horizons.split(",") if part.strip()]
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="horizons must be comma-separated integers",
+        ) from exc
+    result = await _service(request).volatility_cone(
+        tenant.id, symbol, interval, from_ms, to_ms, requested
+    )
+    return VolatilityConeOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        returns=result.returns,
+        horizons=list(result.horizons),
+        rows=[
+            ConeRowOut(
+                horizon=row.horizon,
+                samples=row.samples,
+                current_vol_pct=row.current_vol_pct,
+                percentile=row.percentile,
+                min_vol_pct=row.min_vol_pct,
+                median_vol_pct=row.median_vol_pct,
+                max_vol_pct=row.max_vol_pct,
+                expected_move_pct=row.expected_move_pct,
+                label=row.label,
+            )
+            for row in result.rows
         ],
     )
 

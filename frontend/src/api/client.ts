@@ -52,6 +52,7 @@ import type {
   Strategy,
   StrategyBacktest,
   SymbolSummary,
+  VolatilityConeReport,
   VolumeProfile,
   Watchlist,
 } from '../types';
@@ -304,6 +305,15 @@ export const client = {
     if (fromMs) p.set('from_ms', String(fromMs));
     if (toMs) p.set('to_ms', String(toMs));
     return api(`/v1/liquidity?${p}`);
+  },
+  getVolatilityCone(
+    symbol: string,
+    interval: string,
+    horizons?: number[],
+  ): Promise<VolatilityConeReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (horizons && horizons.length > 0) p.set('horizons', horizons.join(','));
+    return api(`/v1/volatility-cone?${p}`);
   },
   getSeasonality(
     symbol: string,

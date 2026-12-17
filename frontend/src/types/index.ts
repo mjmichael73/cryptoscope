@@ -1070,3 +1070,28 @@ export interface LiquidityReport {
   grade: "tight" | "normal" | "wide" | "unknown";
   points: LiquidityPoint[];
 }
+
+/** One horizon's realized-volatility distribution and current rank. */
+export interface ConeRow {
+  horizon: number;
+  samples: number;
+  current_vol_pct: number | null;
+  percentile: number | null;
+  min_vol_pct: number | null;
+  median_vol_pct: number | null;
+  max_vol_pct: number | null;
+  expected_move_pct: number | null;
+  label: "calm" | "normal" | "elevated" | "extreme" | "insufficient";
+}
+
+/** Every requested horizon with its rank and expected move. */
+export interface VolatilityConeReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  returns: number;
+  horizons: number[];
+  rows: ConeRow[];
+}

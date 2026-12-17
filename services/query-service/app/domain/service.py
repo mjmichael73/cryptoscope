@@ -33,6 +33,7 @@ from app.domain import (
     seasonality,
     sessions,
     smc,
+    volatility_cone,
     volume_profile,
 )
 from app.domain.errors import UnavailableError, ValidationError
@@ -645,6 +646,38 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return liquidity.build(candles)
+
+    async def volatility_cone(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        horizons: list[int] | None = None,
+    ) -> volatility_cone.VolatilityConeReport:
+        """Rank current realized volatility per horizon against its history.
+
+        Volatility is annualized with the interval's bar count, so readings
+        are comparable across intervals; the expected move is the one-sigma
+        price range over each horizon.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        checked = volatility_cone.checked_horizons(
+            horizons
+            if horizons is not None
+            else list(volatility_cone.DEFAULT_HORIZONS)
+        )
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return volatility_cone.build(candles, interval, checked)
 
     async def session_breakdown(
         self,
