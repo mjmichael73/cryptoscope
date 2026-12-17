@@ -22,6 +22,7 @@ import CascadesPanel from "../components/CascadesPanel";
 import KalmanPanel from "../components/KalmanPanel";
 import GarchPanel from "../components/GarchPanel";
 import CointegrationPanel from "../components/CointegrationPanel";
+import LeadLagPanel from "../components/LeadLagPanel";
 import VolumeProfilePanel from "../components/VolumeProfilePanel";
 import IndicatorChart, {
   type IndicatorChartSeries,
@@ -758,6 +759,7 @@ export default function MarketData() {
       <KalmanPanel symbol={symbol} interval={interval_} />
       <GarchPanel symbol={symbol} interval={interval_} />
       <CointegrationPanel symbol={symbol} interval={interval_} />
+      <LeadLagPanel symbol={symbol} interval={interval_} />
       <MtfAlignmentPanel symbol={symbol} />
       <RegimePanel symbol={symbol} interval={interval_} />
       <NotesPanel

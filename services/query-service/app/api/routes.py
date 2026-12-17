@@ -56,9 +56,11 @@ from app.api.schemas import (
     IndicatorPointOut,
     KalmanOut,
     KalmanPointOut,
+    LagCorrelationOut,
     LargePrintListOut,
     LargePrintOut,
     LevelOut,
+    LeadLagOut,
     LevelsOut,
     LiquidityOut,
     MarketPairSearchOut,
@@ -109,6 +111,7 @@ from app.domain import (
     garch,
     hurst,
     kalman,
+    lead_lag,
     levels,
     liquidity,
     monte_carlo,
@@ -956,6 +959,52 @@ async def get_cascades(
                 follow_through_pct=event.follow_through_pct,
             )
             for event in result.events
+        ],
+    )
+
+
+@router.get("/lead-lag", response_model=LeadLagOut)
+async def get_lead_lag(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    symbol_b: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    max_lag: int = Query(
+        default=lead_lag.DEFAULT_MAX_LAG,
+        ge=lead_lag.MIN_MAX_LAG,
+        le=lead_lag.MAX_MAX_LAG,
+    ),
+) -> LeadLagOut:
+    """Cross-correlate two series' aligned returns over a lag range.
+
+    A positive ``best_lag`` means the first symbol leads the second. Each
+    profile row needs a minimum overlap, so short windows cannot manufacture
+    a lead from a handful of pairs.
+    """
+    result = await _service(request).lead_lag(
+        tenant.id, symbol, symbol_b, interval, from_ms, to_ms, max_lag
+    )
+    return LeadLagOut(
+        symbol=symbol.strip().upper(),
+        symbol_b=symbol_b.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        returns=result.returns,
+        skipped=result.skipped,
+        max_lag=result.max_lag,
+        best_lag=result.best_lag,
+        best_corr=result.best_corr,
+        zero_lag_corr=result.zero_lag_corr,
+        direction=result.direction,
+        profile=[
+            LagCorrelationOut(
+                lag=row.lag, correlation=row.correlation, pairs=row.pairs
+            )
+            for row in result.profile
         ],
     )
 

@@ -32,6 +32,7 @@ import type {
   JournalInsights,
   KalmanReport,
   LargePrint,
+  LeadLagReport,
   LevelsSnapshot,
   LiquidityReport,
   MarketPairCoin,
@@ -373,6 +374,16 @@ export const client = {
   ): Promise<CointegrationReport> {
     const p = new URLSearchParams({ symbol, symbol_b: symbolB, interval });
     return api(`/v1/cointegration?${p}`);
+  },
+  getLeadLag(
+    symbol: string,
+    symbolB: string,
+    interval: string,
+    options: { maxLag?: number } = {},
+  ): Promise<LeadLagReport> {
+    const p = new URLSearchParams({ symbol, symbol_b: symbolB, interval });
+    if (options.maxLag) p.set('max_lag', String(options.maxLag));
+    return api(`/v1/lead-lag?${p}`);
   },
   getSeasonality(
     symbol: string,

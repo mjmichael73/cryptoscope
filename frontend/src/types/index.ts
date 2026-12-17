@@ -1223,3 +1223,27 @@ export interface CointegrationReport {
   z_score: number;
   signal: "long-spread" | "short-spread" | "neutral";
 }
+
+/** Correlation at one lag; positive lag means the first symbol leads. */
+export interface LagCorrelation {
+  lag: number;
+  correlation: number;
+  pairs: number;
+}
+
+/** The full lag profile and its strongest entry. */
+export interface LeadLagReport {
+  symbol: string;
+  symbol_b: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  returns: number;
+  skipped: number;
+  max_lag: number;
+  best_lag: number;
+  best_corr: number;
+  zero_lag_corr: number;
+  direction: "symbol leads" | "symbol_b leads" | "synchronous";
+  profile: LagCorrelation[];
+}

@@ -24,6 +24,7 @@ from app.domain import (
     hurst,
     indicators,
     kalman,
+    lead_lag,
     levels,
     liquidity,
     monte_carlo,
@@ -751,6 +752,39 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return cascades.build(candles, *checked)
+
+    async def lead_lag(
+        self,
+        tenant_id: str,
+        symbol: str,
+        symbol_b: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        max_lag: int = lead_lag.DEFAULT_MAX_LAG,
+    ) -> lead_lag.LeadLagReport:
+        """Cross-correlate two series' aligned returns over a lag range.
+
+        A positive best lag means the first symbol leads the second. Only
+        shared timestamps are paired; nothing is interpolated.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if not symbol_b.strip():
+            raise ValidationError("symbol_b is required")
+        leg = symbol.strip().upper()
+        other = symbol_b.strip().upper()
+        if leg == other:
+            raise ValidationError("symbol_b must differ from symbol")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        checked = lead_lag.checked_max_lag(max_lag)
+        candles_a = await self._repo.candles(tenant_id, leg, interval, from_ms, to_ms)
+        candles_b = await self._repo.candles(tenant_id, other, interval, from_ms, to_ms)
+        return lead_lag.build(candles_a, candles_b, checked)
 
     async def cointegration_scan(
         self,

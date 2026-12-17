@@ -836,6 +836,32 @@ class CascadesOut(BaseModel):
     events: list[CascadeEventOut]
 
 
+class LagCorrelationOut(BaseModel):
+    """Correlation at one lag; positive lag means the first symbol leads."""
+
+    lag: int
+    correlation: float
+    pairs: int
+
+
+class LeadLagOut(BaseModel):
+    """The full lag profile and its strongest entry."""
+
+    symbol: str
+    symbol_b: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    returns: int
+    skipped: int
+    max_lag: int
+    best_lag: int
+    best_corr: float
+    zero_lag_corr: float
+    direction: str
+    profile: list[LagCorrelationOut]
+
+
 class CointegrationOut(BaseModel):
     """The pair fit and the trading signal it implies."""
 
