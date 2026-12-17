@@ -1024,3 +1024,26 @@ export interface PatternStatsReport {
   horizons: number[];
   rows: PatternEdge[];
 }
+
+/** One lag's mean rescaled range, the evidence behind the Hurst fit. */
+export interface HurstPoint {
+  lag: number;
+  chunks: number;
+  mean_rs: number;
+}
+
+/** Hurst estimate with its label and regression quality. */
+export interface HurstReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  returns: number;
+  min_lag: number;
+  max_lag: number;
+  hurst: number | null;
+  classification: "trending" | "random" | "mean-reverting" | "insufficient";
+  r_squared: number | null;
+  points: HurstPoint[];
+}

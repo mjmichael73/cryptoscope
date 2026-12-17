@@ -699,3 +699,28 @@ class PatternStatsOut(BaseModel):
     hits: int
     horizons: list[int]
     rows: list[PatternEdgeOut]
+
+
+class HurstPointOut(BaseModel):
+    """One lag's mean rescaled range."""
+
+    lag: int
+    chunks: int
+    mean_rs: float
+
+
+class HurstOut(BaseModel):
+    """The Hurst estimate, its label, and the points it was fitted from."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    returns: int
+    min_lag: int
+    max_lag: int
+    hurst: float | None
+    classification: str
+    r_squared: float | None
+    points: list[HurstPointOut]

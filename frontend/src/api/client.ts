@@ -22,6 +22,7 @@ import type {
   DepthBook,
   DivergenceRadarReport,
   FibonacciReport,
+  HurstReport,
   IndicatorPoint,
   IndicatorSeries,
   JournalInsights,
@@ -280,6 +281,17 @@ export const client = {
     if (fromMs) p.set('from_ms', String(fromMs));
     if (toMs) p.set('to_ms', String(toMs));
     return api(`/v1/pattern-stats?${p}`);
+  },
+  getHurst(
+    symbol: string,
+    interval: string,
+    minLag?: number,
+    maxLag?: number,
+  ): Promise<HurstReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (minLag) p.set('min_lag', String(minLag));
+    if (maxLag) p.set('max_lag', String(maxLag));
+    return api(`/v1/hurst?${p}`);
   },
   getSeasonality(
     symbol: string,

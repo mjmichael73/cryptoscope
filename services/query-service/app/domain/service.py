@@ -17,6 +17,7 @@ from app.domain import (
     divergence,
     fibonacci,
     footprint,
+    hurst,
     indicators,
     levels,
     monte_carlo,
@@ -589,6 +590,35 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return fibonacci.build(candles, checked)
+
+    async def hurst_gauge(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        min_lag: int = hurst.DEFAULT_MIN_LAG,
+        max_lag: int = hurst.DEFAULT_MAX_LAG,
+    ) -> hurst.HurstReport:
+        """Estimate whether returns persist or mean-revert by R/S analysis.
+
+        Lags are window sizes in returns; a lag needs at least two chunks and
+        the fit needs at least three usable lags, so a short window reports no
+        estimate rather than a misleading one.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        checked_min, checked_max = hurst.checked_lags(min_lag, max_lag)
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return hurst.build(candles, checked_min, checked_max)
 
     async def session_breakdown(
         self,

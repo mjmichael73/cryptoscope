@@ -44,6 +44,8 @@ from app.api.schemas import (
     FibLevelOut,
     FibonacciOut,
     FootprintOut,
+    HurstOut,
+    HurstPointOut,
     IndicatorBatchOut,
     IndicatorPointOut,
     LargePrintListOut,
@@ -89,6 +91,7 @@ from app.domain import (
     data_quality,
     divergence,
     fibonacci,
+    hurst,
     levels,
     monte_carlo,
     mtf,
@@ -669,6 +672,49 @@ async def get_fibonacci(
             _fib_level_out(result.nearest_level) if result.nearest_level else None
         ),
         distance_pct=result.distance_pct,
+    )
+
+
+@router.get("/hurst", response_model=HurstOut)
+async def get_hurst(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    min_lag: int = Query(
+        default=hurst.DEFAULT_MIN_LAG, ge=hurst.MIN_LAG, le=hurst.MAX_LAG
+    ),
+    max_lag: int = Query(
+        default=hurst.DEFAULT_MAX_LAG, ge=hurst.MIN_LAG, le=hurst.MAX_LAG
+    ),
+) -> HurstOut:
+    """Hurst exponent from rescaled-range analysis with its label and fit.
+
+    ``min_lag``/``max_lag`` bound the window sizes in returns; the estimate is
+    ``null`` with classification ``insufficient`` when fewer than three lags
+    have enough chunks, as on a flat or very short series.
+    """
+    result = await _service(request).hurst_gauge(
+        tenant.id, symbol, interval, from_ms, to_ms, min_lag, max_lag
+    )
+    return HurstOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        returns=result.returns,
+        min_lag=result.min_lag,
+        max_lag=result.max_lag,
+        hurst=result.hurst,
+        classification=result.classification,
+        r_squared=result.r_squared,
+        points=[
+            HurstPointOut(lag=point.lag, chunks=point.chunks, mean_rs=point.mean_rs)
+            for point in result.points
+        ],
     )
 
 
