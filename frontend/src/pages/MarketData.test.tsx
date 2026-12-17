@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MarketData from './MarketData';
 
-const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getSeasonality, getMtfAlignment, getRegime, getJournalInsights, getVolumeProfile, getSmc, getFibonacci, getSessions, getMonteCarlo, getHurst, getLiquidity, getVolatilityCone, getChartTypes, getCascades, getKalman, getGarch, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace, listChartNotes, createChartNote, deleteChartNote } = vi.hoisted(() => ({
+const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getSeasonality, getMtfAlignment, getRegime, getJournalInsights, getVolumeProfile, getSmc, getFibonacci, getSessions, getMonteCarlo, getHurst, getLiquidity, getVolatilityCone, getChartTypes, getCascades, getKalman, getGarch, getCointegration, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace, listChartNotes, createChartNote, deleteChartNote } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
   getCandles: vi.fn(),
   getIndicators: vi.fn(),
@@ -30,6 +30,7 @@ const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrd
   getCascades: vi.fn(),
   getKalman: vi.fn(),
   getGarch: vi.fn(),
+  getCointegration: vi.fn(),
   listChartWorkspaces: vi.fn(),
   createChartWorkspace: vi.fn(),
   deleteChartWorkspace: vi.fn(),
@@ -39,7 +40,7 @@ const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrd
 }));
 
 vi.mock('../api/client', () => ({
-  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getSeasonality, getMtfAlignment, getRegime, getJournalInsights, getVolumeProfile, getSmc, getFibonacci, getSessions, getMonteCarlo, getHurst, getLiquidity, getVolatilityCone, getChartTypes, getCascades, getKalman, getGarch, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace, listChartNotes, createChartNote, deleteChartNote },
+  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getSeasonality, getMtfAlignment, getRegime, getJournalInsights, getVolumeProfile, getSmc, getFibonacci, getSessions, getMonteCarlo, getHurst, getLiquidity, getVolatilityCone, getChartTypes, getCascades, getKalman, getGarch, getCointegration, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace, listChartNotes, createChartNote, deleteChartNote },
 }));
 
 vi.mock('../hooks/useCandleStream', () => ({
@@ -262,6 +263,26 @@ beforeEach(() => {
     brick_size: null,
     reversal_size: null,
     bars: [],
+  });
+  getCointegration.mockReset().mockResolvedValue({
+    symbol: 'BTCUSDT',
+    symbol_b: 'ETHUSDT',
+    interval: '1m',
+    from_ms: 0,
+    to_ms: 0,
+    bars: 0,
+    skipped: 0,
+    hedge_ratio: 0,
+    intercept: 0,
+    adf_stat: 0,
+    adf_critical_5: -3.34,
+    adf_critical_10: -3.04,
+    stationary: false,
+    half_life: null,
+    spread_mean: 0,
+    spread_std: 0,
+    z_score: 0,
+    signal: 'neutral',
   });
   getGarch.mockReset().mockResolvedValue({
     symbol: 'BTCUSDT',

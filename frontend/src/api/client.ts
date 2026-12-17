@@ -18,6 +18,7 @@ import type {
   CopilotConversation,
   CopilotMessage,
   CopilotReply,
+  CointegrationReport,
   CorrelationSnapshot,
   DataQualityReport,
   DeliveryAttempt,
@@ -364,6 +365,14 @@ export const client = {
     const p = new URLSearchParams({ symbol, interval });
     if (options.horizon) p.set('horizon', String(options.horizon));
     return api(`/v1/garch?${p}`);
+  },
+  getCointegration(
+    symbol: string,
+    symbolB: string,
+    interval: string,
+  ): Promise<CointegrationReport> {
+    const p = new URLSearchParams({ symbol, symbol_b: symbolB, interval });
+    return api(`/v1/cointegration?${p}`);
   },
   getSeasonality(
     symbol: string,

@@ -14,6 +14,7 @@ from app.domain import (
     anchored_vwap,
     cascades,
     chart_types,
+    cointegration,
     correlation,
     data_quality,
     divergence,
@@ -750,6 +751,37 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return cascades.build(candles, *checked)
+
+    async def cointegration_scan(
+        self,
+        tenant_id: str,
+        symbol: str,
+        symbol_b: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+    ) -> cointegration.CointegrationReport:
+        """Fit a hedge ratio between two series and test the spread.
+
+        Both legs are read for the same tenant and aligned on candle open
+        time; the ADF statistic decides whether the gap is stationary.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if not symbol_b.strip():
+            raise ValidationError("symbol_b is required")
+        leg = symbol.strip().upper()
+        other = symbol_b.strip().upper()
+        if leg == other:
+            raise ValidationError("symbol_b must differ from symbol")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        candles_a = await self._repo.candles(tenant_id, leg, interval, from_ms, to_ms)
+        candles_b = await self._repo.candles(tenant_id, other, interval, from_ms, to_ms)
+        return cointegration.build(candles_a, candles_b)
 
     async def garch_forecast(
         self,

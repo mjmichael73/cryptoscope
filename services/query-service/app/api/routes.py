@@ -31,6 +31,7 @@ from app.api.schemas import (
     CascadesOut,
     ChartTypesOut,
     ConeRowOut,
+    CointegrationOut,
     CorrelationOut,
     DataQualityOut,
     DataQualityRowOut,
@@ -100,6 +101,7 @@ from app.domain import (
     anchored_vwap,
     cascades,
     chart_types,
+    cointegration,
     correlation,
     data_quality,
     divergence,
@@ -955,6 +957,47 @@ async def get_cascades(
             )
             for event in result.events
         ],
+    )
+
+
+@router.get("/cointegration", response_model=CointegrationOut)
+async def get_cointegration(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    symbol_b: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+) -> CointegrationOut:
+    """Test whether a pair's spread is stationary and where it sits now.
+
+    The hedge ratio comes from regressing the first leg on the second; the ADF
+    statistic on the residual decides ``stationary``, the AR(1) fit gives the
+    ``half_life``, and the newest spread's z-score labels the ``signal``.
+    """
+    result = await _service(request).cointegration_scan(
+        tenant.id, symbol, symbol_b, interval, from_ms, to_ms
+    )
+    return CointegrationOut(
+        symbol=symbol.strip().upper(),
+        symbol_b=symbol_b.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        skipped=result.skipped,
+        hedge_ratio=result.hedge_ratio,
+        intercept=result.intercept,
+        adf_stat=result.adf_stat,
+        adf_critical_5=result.adf_critical_5,
+        adf_critical_10=result.adf_critical_10,
+        stationary=result.stationary,
+        half_life=result.half_life,
+        spread_mean=result.spread_mean,
+        spread_std=result.spread_std,
+        z_score=result.z_score,
+        signal=result.signal,
     )
 
 

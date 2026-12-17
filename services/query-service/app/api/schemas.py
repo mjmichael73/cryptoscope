@@ -836,6 +836,29 @@ class CascadesOut(BaseModel):
     events: list[CascadeEventOut]
 
 
+class CointegrationOut(BaseModel):
+    """The pair fit and the trading signal it implies."""
+
+    symbol: str
+    symbol_b: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    skipped: int
+    hedge_ratio: float
+    intercept: float
+    adf_stat: float
+    adf_critical_5: float
+    adf_critical_10: float
+    stationary: bool
+    half_life: float | None
+    spread_mean: float
+    spread_std: float
+    z_score: float
+    signal: str
+
+
 class GarchOut(BaseModel):
     """The fitted GARCH(1,1) model with its annualized forecast path."""
 

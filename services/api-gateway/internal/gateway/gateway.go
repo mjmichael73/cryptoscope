@@ -145,6 +145,7 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/cascades", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/kalman", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/garch", g.proxyToQuery)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/cointegration", g.proxyToQuery)
 	// Large-print markers are served by query-service from the large_prints
 	// table, so the same internal-token proxy applies.
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/large-prints", g.proxyToQuery)

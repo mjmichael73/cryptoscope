@@ -1201,3 +1201,25 @@ export interface GarchReport {
   forecast: number[];
   terminal_vol: number;
 }
+
+/** The cointegration pair fit and the trading signal it implies. */
+export interface CointegrationReport {
+  symbol: string;
+  symbol_b: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  skipped: number;
+  hedge_ratio: number;
+  intercept: number;
+  adf_stat: number;
+  adf_critical_5: number;
+  adf_critical_10: number;
+  stationary: boolean;
+  half_life: number | null;
+  spread_mean: number;
+  spread_std: number;
+  z_score: number;
+  signal: "long-spread" | "short-spread" | "neutral";
+}
