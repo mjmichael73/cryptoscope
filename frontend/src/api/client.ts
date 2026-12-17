@@ -40,6 +40,7 @@ import type {
   LevelsSnapshot,
   LiquidityReport,
   MarketPairCoin,
+  MarkovRegimeReport,
   MonteCarloReport,
   MtfAlignmentReport,
   NotificationChannel,
@@ -392,6 +393,10 @@ export const client = {
   getEntropy(symbol: string, interval: string): Promise<EntropyReport> {
     const p = new URLSearchParams({ symbol, interval });
     return api(`/v1/entropy?${p}`);
+  },
+  getMarkovRegime(symbol: string, interval: string): Promise<MarkovRegimeReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    return api(`/v1/markov-regime?${p}`);
   },
   getCointegration(
     symbol: string,

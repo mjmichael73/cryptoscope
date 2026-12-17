@@ -25,6 +25,7 @@ import VpinPanel from "../components/VpinPanel";
 import KyleLambdaPanel from "../components/KyleLambdaPanel";
 import HalfLifePanel from "../components/HalfLifePanel";
 import EntropyPanel from "../components/EntropyPanel";
+import MarkovRegimePanel from "../components/MarkovRegimePanel";
 import CointegrationPanel from "../components/CointegrationPanel";
 import LeadLagPanel from "../components/LeadLagPanel";
 import BookImbalancePanel from "../components/BookImbalancePanel";
@@ -767,6 +768,7 @@ export default function MarketData() {
       <KyleLambdaPanel symbol={symbol} interval={interval_} />
       <HalfLifePanel symbol={symbol} interval={interval_} />
       <EntropyPanel symbol={symbol} interval={interval_} />
+      <MarkovRegimePanel symbol={symbol} interval={interval_} />
       <CointegrationPanel symbol={symbol} interval={interval_} />
       <LeadLagPanel symbol={symbol} interval={interval_} />
       <BookImbalancePanel symbol={symbol} />

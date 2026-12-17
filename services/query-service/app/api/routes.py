@@ -108,6 +108,8 @@ from app.api.schemas import (
     HalfLifePointOut,
     EntropyOut,
     PatternShareOut,
+    MarkovRegimeOut,
+    RegimeStateOut,
 )
 from app.domain import (
     anchored_vwap,
@@ -128,6 +130,7 @@ from app.domain import (
     lead_lag,
     levels,
     liquidity,
+    markov_regime,
     monte_carlo,
     mtf,
     pattern_stats,
@@ -1285,6 +1288,55 @@ async def get_entropy(
                 pattern=row.pattern, count=row.count, share=row.share
             )
             for row in result.distribution
+        ],
+    )
+
+
+@router.get("/markov-regime", response_model=MarkovRegimeOut)
+async def get_markov_regime(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+) -> MarkovRegimeOut:
+    """Estimate the down/flat/up regime transition chain.
+
+    Bars within half a standard deviation of zero are flat. The diagonal of
+    ``counts`` over each row is persistence, ``stationary`` is the long-run
+    share of each regime, and ``next_state`` is the most likely successor of
+    the current one.
+    """
+    result = await _service(request).markov_regime(
+        tenant.id, symbol, interval, from_ms, to_ms
+    )
+    return MarkovRegimeOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        returns=result.returns,
+        threshold_bps=result.threshold_bps,
+        switching_rate=result.switching_rate,
+        current_state=result.current_state,
+        next_state=result.next_state,
+        next_state_probability=result.next_state_probability,
+        counts=[list(row) for row in result.counts],
+        states=[
+            RegimeStateOut(
+                state=row.state,
+                observations=row.observations,
+                transitions=row.transitions,
+                persistence=row.persistence,
+                expected_duration=row.expected_duration,
+                stationary=row.stationary,
+                next_down=row.next_down,
+                next_flat=row.next_flat,
+                next_up=row.next_up,
+            )
+            for row in result.states
         ],
     )
 

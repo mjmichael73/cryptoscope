@@ -31,6 +31,7 @@ from app.domain import (
     lead_lag,
     levels,
     liquidity,
+    markov_regime,
     monte_carlo,
     mtf,
     orderflow,
@@ -953,6 +954,32 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return entropy.build(candles)
+
+    async def markov_regime(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+    ) -> markov_regime.MarkovReport:
+        """Estimate the down/flat/up regime chain for the window.
+
+        Persistence is the diagonal of the transition matrix, so its
+        complement is how often the regime changes and 1/(1-p) is the expected
+        duration.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return markov_regime.build(candles)
 
     async def kalman_trend(
         self,

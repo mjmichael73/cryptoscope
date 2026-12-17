@@ -1056,6 +1056,38 @@ class EntropyOut(BaseModel):
     distribution: list[PatternShareOut]
 
 
+class RegimeStateOut(BaseModel):
+    """One regime's persistence, duration, and outgoing probabilities."""
+
+    state: str
+    observations: int
+    transitions: int
+    persistence: float
+    expected_duration: float | None
+    stationary: float
+    next_down: float
+    next_flat: float
+    next_up: float
+
+
+class MarkovRegimeOut(BaseModel):
+    """The regime transition chain with its stationary distribution."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    returns: int
+    threshold_bps: float
+    switching_rate: float
+    current_state: str
+    next_state: str
+    next_state_probability: float
+    counts: list[list[int]]
+    states: list[RegimeStateOut]
+
+
 class KalmanPointOut(BaseModel):
     """One filtered bar: state estimate, uncertainty, and its label."""
 

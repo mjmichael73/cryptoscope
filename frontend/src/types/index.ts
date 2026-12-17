@@ -1312,6 +1312,36 @@ export interface EntropyReport {
   distribution: PatternShare[];
 }
 
+/** One regime's persistence, duration, and outgoing probabilities. */
+export interface RegimeRow {
+  state: "down" | "flat" | "up";
+  observations: number;
+  transitions: number;
+  persistence: number;
+  expected_duration: number | null;
+  stationary: number;
+  next_down: number;
+  next_flat: number;
+  next_up: number;
+}
+
+/** The regime transition chain with its stationary distribution. */
+export interface MarkovRegimeReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  returns: number;
+  threshold_bps: number;
+  switching_rate: number;
+  current_state: "down" | "flat" | "up";
+  next_state: "down" | "flat" | "up";
+  next_state_probability: number;
+  counts: number[][];
+  states: RegimeRow[];
+}
+
 /** The cointegration pair fit and the trading signal it implies. */
 export interface CointegrationReport {
   symbol: string;
