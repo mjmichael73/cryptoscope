@@ -48,6 +48,7 @@ from app.api.schemas import (
     FibLevelOut,
     FibonacciOut,
     FootprintOut,
+    GarchOut,
     HurstOut,
     HurstPointOut,
     IndicatorBatchOut,
@@ -103,6 +104,7 @@ from app.domain import (
     data_quality,
     divergence,
     fibonacci,
+    garch,
     hurst,
     kalman,
     levels,
@@ -953,6 +955,49 @@ async def get_cascades(
             )
             for event in result.events
         ],
+    )
+
+
+@router.get("/garch", response_model=GarchOut)
+async def get_garch(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    horizon: int = Query(
+        default=garch.DEFAULT_HORIZON,
+        ge=garch.MIN_HORIZON,
+        le=garch.MAX_HORIZON,
+    ),
+) -> GarchOut:
+    """Fit GARCH(1,1) and forecast volatility ``horizon`` bars ahead.
+
+    ``persistence`` is ``alpha + beta``: how many bars a shock takes to decay.
+    The forecast path converges to ``long_run_vol`` when it is below one.
+    """
+    result = await _service(request).garch_forecast(
+        tenant.id, symbol, interval, from_ms, to_ms, horizon
+    )
+    return GarchOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        returns=result.returns,
+        horizon=result.horizon,
+        omega=result.omega,
+        alpha=result.alpha,
+        beta=result.beta,
+        persistence=result.persistence,
+        log_likelihood=result.log_likelihood,
+        long_run_vol=result.long_run_vol,
+        latest_vol=result.latest_vol,
+        realized_vol=result.realized_vol,
+        forecast=list(result.forecast),
+        terminal_vol=result.terminal_vol,
     )
 
 

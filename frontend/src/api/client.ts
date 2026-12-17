@@ -24,6 +24,7 @@ import type {
   DepthBook,
   DivergenceRadarReport,
   FibonacciReport,
+  GarchReport,
   HurstReport,
   IndicatorPoint,
   IndicatorSeries,
@@ -354,6 +355,15 @@ export const client = {
     const p = new URLSearchParams({ symbol, interval });
     if (options.responsiveness) p.set('responsiveness', String(options.responsiveness));
     return api(`/v1/kalman?${p}`);
+  },
+  getGarch(
+    symbol: string,
+    interval: string,
+    options: { horizon?: number } = {},
+  ): Promise<GarchReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (options.horizon) p.set('horizon', String(options.horizon));
+    return api(`/v1/garch?${p}`);
   },
   getSeasonality(
     symbol: string,

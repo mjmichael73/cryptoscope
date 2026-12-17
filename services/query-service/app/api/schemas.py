@@ -836,6 +836,28 @@ class CascadesOut(BaseModel):
     events: list[CascadeEventOut]
 
 
+class GarchOut(BaseModel):
+    """The fitted GARCH(1,1) model with its annualized forecast path."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    returns: int
+    horizon: int
+    omega: float
+    alpha: float
+    beta: float
+    persistence: float
+    log_likelihood: float
+    long_run_vol: float
+    latest_vol: float
+    realized_vol: float
+    forecast: list[float]
+    terminal_vol: float
+
+
 class KalmanPointOut(BaseModel):
     """One filtered bar: state estimate, uncertainty, and its label."""
 

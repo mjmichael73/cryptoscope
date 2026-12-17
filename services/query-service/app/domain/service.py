@@ -19,6 +19,7 @@ from app.domain import (
     divergence,
     fibonacci,
     footprint,
+    garch,
     hurst,
     indicators,
     kalman,
@@ -749,6 +750,34 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return cascades.build(candles, *checked)
+
+    async def garch_forecast(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        horizon: int = garch.DEFAULT_HORIZON,
+    ) -> garch.GarchReport:
+        """Fit GARCH(1,1) to the window and forecast ``horizon`` bars.
+
+        The fit is variance-targeted maximum likelihood, so the long-run
+        volatility is the window's own sample level and the forecast says how
+        fast the latest reading decays toward it.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        checked = garch.checked_horizon(horizon)
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return garch.build(candles, interval, checked)
 
     async def kalman_trend(
         self,

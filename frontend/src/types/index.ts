@@ -1180,3 +1180,24 @@ export interface KalmanReport {
   flat_bars: number;
   points: KalmanPoint[];
 }
+
+/** The fitted GARCH(1,1) model with its annualized forecast path. */
+export interface GarchReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  returns: number;
+  horizon: number;
+  omega: number;
+  alpha: number;
+  beta: number;
+  persistence: number;
+  log_likelihood: number;
+  long_run_vol: number;
+  latest_vol: number;
+  realized_vol: number;
+  forecast: number[];
+  terminal_vol: number;
+}
