@@ -1202,6 +1202,32 @@ export interface GarchReport {
   terminal_vol: number;
 }
 
+/** One equal-volume bucket and the flow it contained. */
+export interface VpinBucket {
+  index: number;
+  buy_volume: number;
+  sell_volume: number;
+  imbalance: number;
+}
+
+/** The window's volume-bucketed toxicity read with every bucket. */
+export interface VpinReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  buckets: number;
+  bucket_volume: number;
+  volume: number;
+  buy_share: number;
+  mean_vpin: number;
+  latest_vpin: number;
+  max_vpin: number;
+  toxicity: "toxic" | "elevated" | "calm";
+  points: VpinBucket[];
+}
+
 /** The cointegration pair fit and the trading signal it implies. */
 export interface CointegrationReport {
   symbol: string;

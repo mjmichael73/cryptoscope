@@ -21,6 +21,7 @@ import ChartTypesPanel from "../components/ChartTypesPanel";
 import CascadesPanel from "../components/CascadesPanel";
 import KalmanPanel from "../components/KalmanPanel";
 import GarchPanel from "../components/GarchPanel";
+import VpinPanel from "../components/VpinPanel";
 import CointegrationPanel from "../components/CointegrationPanel";
 import LeadLagPanel from "../components/LeadLagPanel";
 import BookImbalancePanel from "../components/BookImbalancePanel";
@@ -759,6 +760,7 @@ export default function MarketData() {
       <CascadesPanel symbol={symbol} interval={interval_} />
       <KalmanPanel symbol={symbol} interval={interval_} />
       <GarchPanel symbol={symbol} interval={interval_} />
+      <VpinPanel symbol={symbol} interval={interval_} />
       <CointegrationPanel symbol={symbol} interval={interval_} />
       <LeadLagPanel symbol={symbol} interval={interval_} />
       <BookImbalancePanel symbol={symbol} />

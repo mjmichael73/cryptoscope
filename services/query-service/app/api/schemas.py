@@ -938,6 +938,34 @@ class GarchOut(BaseModel):
     terminal_vol: float
 
 
+class VpinBucketOut(BaseModel):
+    """One equal-volume bucket and the flow it contained."""
+
+    index: int
+    buy_volume: float
+    sell_volume: float
+    imbalance: float
+
+
+class VpinOut(BaseModel):
+    """The window's volume-bucketed toxicity read with every bucket."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    buckets: int
+    bucket_volume: float
+    volume: float
+    buy_share: float
+    mean_vpin: float
+    latest_vpin: float
+    max_vpin: float
+    toxicity: str
+    points: list[VpinBucketOut]
+
+
 class KalmanPointOut(BaseModel):
     """One filtered bar: state estimate, uncertainty, and its label."""
 

@@ -42,6 +42,7 @@ from app.domain import (
     smc,
     volatility_cone,
     volume_profile,
+    vpin,
 )
 from app.domain.errors import UnavailableError, ValidationError
 from app.domain.models import Candle, DepthSnapshot, IndicatorPoint, LargePrint, SymbolSummary
@@ -845,6 +846,33 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return garch.build(candles, interval, checked)
+
+    async def vpin_toxicity(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+        buckets: int = vpin.DEFAULT_BUCKETS,
+    ) -> vpin.VpinReport:
+        """Score the window's equal-volume buckets by taker-buy imbalance.
+
+        ``buckets`` sets the resolution: the window's volume is split into that
+        many buckets, so the mean is comparable across windows and symbols.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        checked = vpin.checked_buckets(buckets)
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return vpin.build(candles, checked)
 
     async def kalman_trend(
         self,

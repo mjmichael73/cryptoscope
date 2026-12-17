@@ -61,6 +61,7 @@ import type {
   SymbolSummary,
   VolatilityConeReport,
   VolumeProfile,
+  VpinReport,
   Watchlist,
 } from '../types';
 
@@ -367,6 +368,15 @@ export const client = {
     const p = new URLSearchParams({ symbol, interval });
     if (options.horizon) p.set('horizon', String(options.horizon));
     return api(`/v1/garch?${p}`);
+  },
+  getVpin(
+    symbol: string,
+    interval: string,
+    options: { buckets?: number } = {},
+  ): Promise<VpinReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (options.buckets) p.set('buckets', String(options.buckets));
+    return api(`/v1/vpin?${p}`);
   },
   getCointegration(
     symbol: string,

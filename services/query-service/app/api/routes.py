@@ -100,6 +100,8 @@ from app.api.schemas import (
     VolatilityConeOut,
     VolumeBinOut,
     VolumeProfileOut,
+    VpinBucketOut,
+    VpinOut,
 )
 from app.domain import (
     anchored_vwap,
@@ -126,6 +128,7 @@ from app.domain import (
     smc,
     volatility_cone,
     volume_profile,
+    vpin,
 )
 from app.domain.service import QueryService
 from app.infra.asset_search import search_assets, search_market_pairs
@@ -1093,6 +1096,53 @@ async def get_garch(
         realized_vol=result.realized_vol,
         forecast=list(result.forecast),
         terminal_vol=result.terminal_vol,
+    )
+
+
+@router.get("/vpin", response_model=VpinOut)
+async def get_vpin(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+    buckets: int = Query(
+        default=vpin.DEFAULT_BUCKETS, ge=vpin.MIN_BUCKETS, le=vpin.MAX_BUCKETS
+    ),
+) -> VpinOut:
+    """Score volume-synchronized buckets by taker-buy imbalance (VPIN).
+
+    Each bucket carries equal volume, so the mean is comparable across symbols.
+    ``toxicity`` is ``toxic`` at a mean of 0.4 or more, ``elevated`` at 0.2, and
+    ``calm`` below that; ``buy_share`` exposes windows with no taker split.
+    """
+    result = await _service(request).vpin_toxicity(
+        tenant.id, symbol, interval, from_ms, to_ms, buckets
+    )
+    return VpinOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        buckets=result.buckets,
+        bucket_volume=result.bucket_volume,
+        volume=result.volume,
+        buy_share=result.buy_share,
+        mean_vpin=result.mean_vpin,
+        latest_vpin=result.latest_vpin,
+        max_vpin=result.max_vpin,
+        toxicity=result.toxicity,
+        points=[
+            VpinBucketOut(
+                index=point.index,
+                buy_volume=point.buy_volume,
+                sell_volume=point.sell_volume,
+                imbalance=point.imbalance,
+            )
+            for point in result.points
+        ],
     )
 
 
