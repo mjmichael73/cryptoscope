@@ -724,3 +724,28 @@ class HurstOut(BaseModel):
     classification: str
     r_squared: float | None
     points: list[HurstPointOut]
+
+
+class SpreadPointOut(BaseModel):
+    """One bar's high-low spread estimate."""
+
+    open_time_ms: int
+    corwin_schultz_bps: float
+
+
+class LiquidityOut(BaseModel):
+    """Spread distribution, the Roll estimate, and the grade it implies."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    samples: int
+    mean_bps: float | None
+    median_bps: float | None
+    p25_bps: float | None
+    p75_bps: float | None
+    roll_bps: float | None
+    grade: str
+    points: list[SpreadPointOut]

@@ -52,6 +52,7 @@ from app.api.schemas import (
     LargePrintOut,
     LevelOut,
     LevelsOut,
+    LiquidityOut,
     MarketPairSearchOut,
     MonteCarloOut,
     MonteCarloStepOut,
@@ -79,6 +80,7 @@ from app.api.schemas import (
     SessionsOut,
     ScreenerRowOut,
     SmcOut,
+    SpreadPointOut,
     SymbolSearchOut,
     SymbolsOut,
     SymbolSummaryOut,
@@ -93,6 +95,7 @@ from app.domain import (
     fibonacci,
     hurst,
     levels,
+    liquidity,
     monte_carlo,
     mtf,
     pattern_stats,
@@ -713,6 +716,48 @@ async def get_hurst(
         r_squared=result.r_squared,
         points=[
             HurstPointOut(lag=point.lag, chunks=point.chunks, mean_rs=point.mean_rs)
+            for point in result.points
+        ],
+    )
+
+
+@router.get("/liquidity", response_model=LiquidityOut)
+async def get_liquidity(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+) -> LiquidityOut:
+    """Effective spread in basis points estimated from OHLC bars.
+
+    The Corwin-Schultz high-low estimator gives the per-bar series and the
+    distribution; Roll's serial-covariance estimator is reported when price
+    changes are negatively autocorrelated. A window with no bar range reports
+    no estimate instead of a zero spread.
+    """
+    result = await _service(request).liquidity_report(
+        tenant.id, symbol, interval, from_ms, to_ms
+    )
+    return LiquidityOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        samples=result.samples,
+        mean_bps=result.mean_bps,
+        median_bps=result.median_bps,
+        p25_bps=result.p25_bps,
+        p75_bps=result.p75_bps,
+        roll_bps=result.roll_bps,
+        grade=result.grade,
+        points=[
+            SpreadPointOut(
+                open_time_ms=point.open_time_ms,
+                corwin_schultz_bps=point.corwin_schultz_bps,
+            )
             for point in result.points
         ],
     )

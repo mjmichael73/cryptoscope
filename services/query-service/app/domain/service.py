@@ -20,6 +20,7 @@ from app.domain import (
     hurst,
     indicators,
     levels,
+    liquidity,
     monte_carlo,
     mtf,
     orderflow,
@@ -619,6 +620,31 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return hurst.build(candles, checked_min, checked_max)
+
+    async def liquidity_report(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+    ) -> liquidity.LiquidityReport:
+        """Estimate the effective spread from bar ranges and serial covariance.
+
+        Both estimators are inferred from OHLC only; a window with no bar
+        range reports no estimate rather than a zero spread.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return liquidity.build(candles)
 
     async def session_breakdown(
         self,

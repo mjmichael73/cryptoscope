@@ -1047,3 +1047,26 @@ export interface HurstReport {
   r_squared: number | null;
   points: HurstPoint[];
 }
+
+/** One bar's high-low spread estimate in basis points. */
+export interface LiquidityPoint {
+  open_time_ms: number;
+  corwin_schultz_bps: number;
+}
+
+/** Spread distribution, the Roll estimate, and the implied grade. */
+export interface LiquidityReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  samples: number;
+  mean_bps: number | null;
+  median_bps: number | null;
+  p25_bps: number | null;
+  p75_bps: number | null;
+  roll_bps: number | null;
+  grade: "tight" | "normal" | "wide" | "unknown";
+  points: LiquidityPoint[];
+}

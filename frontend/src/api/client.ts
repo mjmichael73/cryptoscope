@@ -28,6 +28,7 @@ import type {
   JournalInsights,
   LargePrint,
   LevelsSnapshot,
+  LiquidityReport,
   MarketPairCoin,
   MonteCarloReport,
   MtfAlignmentReport,
@@ -292,6 +293,17 @@ export const client = {
     if (minLag) p.set('min_lag', String(minLag));
     if (maxLag) p.set('max_lag', String(maxLag));
     return api(`/v1/hurst?${p}`);
+  },
+  getLiquidity(
+    symbol: string,
+    interval: string,
+    fromMs?: number,
+    toMs?: number,
+  ): Promise<LiquidityReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (fromMs) p.set('from_ms', String(fromMs));
+    if (toMs) p.set('to_ms', String(toMs));
+    return api(`/v1/liquidity?${p}`);
   },
   getSeasonality(
     symbol: string,
