@@ -1247,3 +1247,32 @@ export interface LeadLagReport {
   direction: "symbol leads" | "symbol_b leads" | "synchronous";
   profile: LagCorrelation[];
 }
+
+/** One valid depth snapshot summarized. */
+export interface ImbalancePoint {
+  ts_ms: number;
+  imbalance: number;
+  spread_bps: number;
+  mid: number;
+  best_bid_size: number;
+  best_ask_size: number;
+}
+
+/** The window's book-pressure summary with each contributing snapshot. */
+export interface BookImbalanceReport {
+  symbol: string;
+  snapshots: number;
+  skipped: number;
+  sources: string[];
+  mean_imbalance: number;
+  median_imbalance: number;
+  latest_imbalance: number;
+  trend: number;
+  pressure: "buyers" | "sellers" | "balanced";
+  mean_spread_bps: number;
+  latest_spread_bps: number;
+  mid_drift_bps: number;
+  best_bid_size: number;
+  best_ask_size: number;
+  points: ImbalancePoint[];
+}

@@ -25,6 +25,7 @@ from app.api.schemas import (
     AnchoredVwapOut,
     AnchoredVwapPointOut,
     AssetSearchOut,
+    BookImbalanceOut,
     CandleOut,
     CandlePatternOut,
     CascadeEventOut,
@@ -52,6 +53,7 @@ from app.api.schemas import (
     GarchOut,
     HurstOut,
     HurstPointOut,
+    ImbalancePointOut,
     IndicatorBatchOut,
     IndicatorPointOut,
     KalmanOut,
@@ -101,6 +103,7 @@ from app.api.schemas import (
 )
 from app.domain import (
     anchored_vwap,
+    book_imbalance,
     cascades,
     chart_types,
     cointegration,
@@ -1511,6 +1514,49 @@ async def get_large_prints(
             )
             for p in prints
         ]
+    )
+
+
+@router.get("/book-imbalance", response_model=BookImbalanceOut)
+async def get_book_imbalance(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    limit: int = Query(default=60, ge=1),
+) -> BookImbalanceOut:
+    """Summarize resting liquidity pressure from stored depth snapshots.
+
+    The mean imbalance names the dominant side, the trend says whether that
+    pressure is building, and the spread is the cost of crossing the book.
+    Crossed or empty snapshots are skipped and counted.
+    """
+    result = await _service(request).book_imbalance(tenant.id, symbol, limit)
+    return BookImbalanceOut(
+        symbol=symbol.strip().upper(),
+        snapshots=result.snapshots,
+        skipped=result.skipped,
+        sources=list(result.sources),
+        mean_imbalance=result.mean_imbalance,
+        median_imbalance=result.median_imbalance,
+        latest_imbalance=result.latest_imbalance,
+        trend=result.trend,
+        pressure=result.pressure,
+        mean_spread_bps=result.mean_spread_bps,
+        latest_spread_bps=result.latest_spread_bps,
+        mid_drift_bps=result.mid_drift_bps,
+        best_bid_size=result.best_bid_size,
+        best_ask_size=result.best_ask_size,
+        points=[
+            ImbalancePointOut(
+                ts_ms=point.ts_ms,
+                imbalance=point.imbalance,
+                spread_bps=point.spread_bps,
+                mid=point.mid,
+                best_bid_size=point.best_bid_size,
+                best_ask_size=point.best_ask_size,
+            )
+            for point in result.points
+        ],
     )
 
 

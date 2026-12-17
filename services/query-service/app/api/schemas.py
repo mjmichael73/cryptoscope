@@ -844,6 +844,37 @@ class LagCorrelationOut(BaseModel):
     pairs: int
 
 
+class ImbalancePointOut(BaseModel):
+    """One valid depth snapshot summarized."""
+
+    ts_ms: int
+    imbalance: float
+    spread_bps: float
+    mid: float
+    best_bid_size: float
+    best_ask_size: float
+
+
+class BookImbalanceOut(BaseModel):
+    """The window's pressure summary with each contributing snapshot."""
+
+    symbol: str
+    snapshots: int
+    skipped: int
+    sources: list[str]
+    mean_imbalance: float
+    median_imbalance: float
+    latest_imbalance: float
+    trend: float
+    pressure: str
+    mean_spread_bps: float
+    latest_spread_bps: float
+    mid_drift_bps: float
+    best_bid_size: float
+    best_ask_size: float
+    points: list[ImbalancePointOut]
+
+
 class LeadLagOut(BaseModel):
     """The full lag profile and its strongest entry."""
 

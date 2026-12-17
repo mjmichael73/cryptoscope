@@ -9,6 +9,7 @@ import type {
   AssetSearchCoin,
   BackfillJob,
   BacktestRun,
+  BookImbalanceReport,
   Candle,
   CascadesReport,
   ChartAnalysis,
@@ -384,6 +385,14 @@ export const client = {
     const p = new URLSearchParams({ symbol, symbol_b: symbolB, interval });
     if (options.maxLag) p.set('max_lag', String(options.maxLag));
     return api(`/v1/lead-lag?${p}`);
+  },
+  getBookImbalance(
+    symbol: string,
+    options: { limit?: number } = {},
+  ): Promise<BookImbalanceReport> {
+    const p = new URLSearchParams({ symbol });
+    if (options.limit) p.set('limit', String(options.limit));
+    return api(`/v1/book-imbalance?${p}`);
   },
   getSeasonality(
     symbol: string,

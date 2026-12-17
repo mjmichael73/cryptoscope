@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 
 from app.domain import (
     anchored_vwap,
+    book_imbalance,
     cascades,
     chart_types,
     cointegration,
@@ -1020,6 +1021,23 @@ class QueryService:
         return await self._repo.large_prints(
             tenant_id, symbol.strip().upper(), from_ms, to_ms, min_notional, limit
         )
+
+    async def book_imbalance(
+        self, tenant_id: str, symbol: str, limit: int = 60
+    ) -> book_imbalance.BookImbalanceReport:
+        """Summarize resting liquidity pressure from the newest depth snapshots.
+
+        ``limit`` bounds how many stored books are read; the report skips
+        crossed or empty snapshots and says how many it dropped.
+        """
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if limit < 1 or limit > MAX_DEPTH_SNAPSHOTS:
+            raise ValidationError(f"limit must be between 1 and {MAX_DEPTH_SNAPSHOTS}")
+        snapshots = await self._repo.depth(
+            tenant_id, symbol.strip().upper(), limit
+        )
+        return book_imbalance.build(snapshots)
 
     async def get_depth(
         self, tenant_id: str, symbol: str, limit: int = 60
