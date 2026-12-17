@@ -1228,6 +1228,34 @@ export interface VpinReport {
   points: VpinBucket[];
 }
 
+/** One bar's return paired with its normalized signed flow. */
+export interface ImpactPoint {
+  open_time_ms: number;
+  return_bps: number;
+  flow: number;
+}
+
+/** The flow-impact regression with its fit quality and label. */
+export interface KyleLambdaReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  returns: number;
+  skipped: number;
+  mean_volume: number;
+  buy_share: number;
+  lambda_bps: number;
+  intercept_bps: number;
+  stderr: number;
+  t_stat: number;
+  r_squared: number;
+  impact_1sigma_bps: number;
+  impact_label: "flow-driven" | "mixed" | "noise-dominated";
+  points: ImpactPoint[];
+}
+
 /** The cointegration pair fit and the trading signal it implies. */
 export interface CointegrationReport {
   symbol: string;

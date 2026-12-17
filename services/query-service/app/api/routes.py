@@ -102,6 +102,8 @@ from app.api.schemas import (
     VolumeProfileOut,
     VpinBucketOut,
     VpinOut,
+    KyleLambdaOut,
+    ImpactPointOut,
 )
 from app.domain import (
     anchored_vwap,
@@ -116,6 +118,7 @@ from app.domain import (
     garch,
     hurst,
     kalman,
+    kyle_lambda,
     lead_lag,
     levels,
     liquidity,
@@ -1140,6 +1143,52 @@ async def get_vpin(
                 buy_volume=point.buy_volume,
                 sell_volume=point.sell_volume,
                 imbalance=point.imbalance,
+            )
+            for point in result.points
+        ],
+    )
+
+
+@router.get("/kyle-lambda", response_model=KyleLambdaOut)
+async def get_kyle_lambda(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+) -> KyleLambdaOut:
+    """Regress bar returns on signed taker flow (Kyle's lambda).
+
+    ``lambda_bps`` is the return, in basis points, of one average bar of net
+    buying; ``t_stat`` and ``r_squared`` say whether the slope is real, and
+    ``impact_1sigma_bps`` is what a one-sigma flow burst is worth.
+    """
+    result = await _service(request).kyle_lambda(
+        tenant.id, symbol, interval, from_ms, to_ms
+    )
+    return KyleLambdaOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        returns=result.returns,
+        skipped=result.skipped,
+        mean_volume=result.mean_volume,
+        buy_share=result.buy_share,
+        lambda_bps=result.lambda_bps,
+        intercept_bps=result.intercept_bps,
+        stderr=result.stderr,
+        t_stat=result.t_stat,
+        r_squared=result.r_squared,
+        impact_1sigma_bps=result.impact_1sigma_bps,
+        impact_label=result.impact_label,
+        points=[
+            ImpactPointOut(
+                open_time_ms=point.open_time_ms,
+                return_bps=point.return_bps,
+                flow=point.flow,
             )
             for point in result.points
         ],

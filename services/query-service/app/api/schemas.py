@@ -966,6 +966,36 @@ class VpinOut(BaseModel):
     points: list[VpinBucketOut]
 
 
+class ImpactPointOut(BaseModel):
+    """One bar's return paired with its normalized signed flow."""
+
+    open_time_ms: int
+    return_bps: float
+    flow: float
+
+
+class KyleLambdaOut(BaseModel):
+    """The flow-impact regression with its fit quality and label."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    returns: int
+    skipped: int
+    mean_volume: float
+    buy_share: float
+    lambda_bps: float
+    intercept_bps: float
+    stderr: float
+    t_stat: float
+    r_squared: float
+    impact_1sigma_bps: float
+    impact_label: str
+    points: list[ImpactPointOut]
+
+
 class KalmanPointOut(BaseModel):
     """One filtered bar: state estimate, uncertainty, and its label."""
 

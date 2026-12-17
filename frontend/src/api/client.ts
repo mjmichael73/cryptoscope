@@ -32,6 +32,7 @@ import type {
   IndicatorSeries,
   JournalInsights,
   KalmanReport,
+  KyleLambdaReport,
   LargePrint,
   LeadLagReport,
   LevelsSnapshot,
@@ -377,6 +378,10 @@ export const client = {
     const p = new URLSearchParams({ symbol, interval });
     if (options.buckets) p.set('buckets', String(options.buckets));
     return api(`/v1/vpin?${p}`);
+  },
+  getKyleLambda(symbol: string, interval: string): Promise<KyleLambdaReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    return api(`/v1/kyle-lambda?${p}`);
   },
   getCointegration(
     symbol: string,

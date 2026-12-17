@@ -25,6 +25,7 @@ from app.domain import (
     hurst,
     indicators,
     kalman,
+    kyle_lambda,
     lead_lag,
     levels,
     liquidity,
@@ -873,6 +874,31 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return vpin.build(candles, checked)
+
+    async def kyle_lambda(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+    ) -> kyle_lambda.KyleLambdaReport:
+        """Regress bar returns on normalized signed taker flow.
+
+        The slope is the window's price impact in basis points per average bar
+        of net buying; its t-statistic and R² say how much to trust it.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return kyle_lambda.build(candles)
 
     async def kalman_trend(
         self,
