@@ -1256,6 +1256,34 @@ export interface KyleLambdaReport {
   points: ImpactPoint[];
 }
 
+/** One close's stretch against the fitted process. */
+export interface HalfLifePoint {
+  open_time_ms: number;
+  z_score: number;
+}
+
+/** The OU fit: reversion speed, stretch, and the band it implies. */
+export interface HalfLifeReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  prices: number;
+  skipped: number;
+  phi: number;
+  theta: number;
+  half_life: number | null;
+  long_run_price: number;
+  sigma: number;
+  stationary_sigma: number;
+  z_score: number;
+  band_lower: number;
+  band_upper: number;
+  label: "mean_reverting" | "random_walk" | "trending";
+  points: HalfLifePoint[];
+}
+
 /** The cointegration pair fit and the trading signal it implies. */
 export interface CointegrationReport {
   symbol: string;

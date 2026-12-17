@@ -27,6 +27,7 @@ import type {
   DivergenceRadarReport,
   FibonacciReport,
   GarchReport,
+  HalfLifeReport,
   HurstReport,
   IndicatorPoint,
   IndicatorSeries,
@@ -382,6 +383,10 @@ export const client = {
   getKyleLambda(symbol: string, interval: string): Promise<KyleLambdaReport> {
     const p = new URLSearchParams({ symbol, interval });
     return api(`/v1/kyle-lambda?${p}`);
+  },
+  getHalfLife(symbol: string, interval: string): Promise<HalfLifeReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    return api(`/v1/half-life?${p}`);
   },
   getCointegration(
     symbol: string,

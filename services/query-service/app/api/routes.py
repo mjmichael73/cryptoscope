@@ -104,6 +104,8 @@ from app.api.schemas import (
     VpinOut,
     KyleLambdaOut,
     ImpactPointOut,
+    HalfLifeOut,
+    HalfLifePointOut,
 )
 from app.domain import (
     anchored_vwap,
@@ -116,6 +118,7 @@ from app.domain import (
     divergence,
     fibonacci,
     garch,
+    half_life,
     hurst,
     kalman,
     kyle_lambda,
@@ -1190,6 +1193,49 @@ async def get_kyle_lambda(
                 return_bps=point.return_bps,
                 flow=point.flow,
             )
+            for point in result.points
+        ],
+    )
+
+
+@router.get("/half-life", response_model=HalfLifeOut)
+async def get_half_life(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: FromMsParam = 0,
+    to_ms: ToMsParam = 2**63 - 1,
+) -> HalfLifeOut:
+    """Fit an Ornstein-Uhlenbeck process to log closes.
+
+    ``half_life`` is how many bars a deviation takes to lose half its size
+    (null when ``phi`` is at or above one), ``z_score`` is the latest price's
+    stretch against the fitted process, and the band is its ±2σ envelope.
+    """
+    result = await _service(request).half_life(
+        tenant.id, symbol, interval, from_ms, to_ms
+    )
+    return HalfLifeOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        bars=result.bars,
+        prices=result.prices,
+        skipped=result.skipped,
+        phi=result.phi,
+        theta=result.theta,
+        half_life=result.half_life,
+        long_run_price=result.long_run_price,
+        sigma=result.sigma,
+        stationary_sigma=result.stationary_sigma,
+        z_score=result.z_score,
+        band_lower=result.band_lower,
+        band_upper=result.band_upper,
+        label=result.label,
+        points=[
+            HalfLifePointOut(open_time_ms=point.open_time_ms, z_score=point.z_score)
             for point in result.points
         ],
     )

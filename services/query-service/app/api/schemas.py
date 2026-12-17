@@ -996,6 +996,36 @@ class KyleLambdaOut(BaseModel):
     points: list[ImpactPointOut]
 
 
+class HalfLifePointOut(BaseModel):
+    """One close's stretch against the fitted process."""
+
+    open_time_ms: int
+    z_score: float
+
+
+class HalfLifeOut(BaseModel):
+    """The OU fit: reversion speed, stretch, and the band it implies."""
+
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    prices: int
+    skipped: int
+    phi: float
+    theta: float
+    half_life: float | None
+    long_run_price: float
+    sigma: float
+    stationary_sigma: float
+    z_score: float
+    band_lower: float
+    band_upper: float
+    label: str
+    points: list[HalfLifePointOut]
+
+
 class KalmanPointOut(BaseModel):
     """One filtered bar: state estimate, uncertainty, and its label."""
 

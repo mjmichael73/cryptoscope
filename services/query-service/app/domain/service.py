@@ -22,6 +22,7 @@ from app.domain import (
     fibonacci,
     footprint,
     garch,
+    half_life,
     hurst,
     indicators,
     kalman,
@@ -899,6 +900,32 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return kyle_lambda.build(candles)
+
+    async def half_life(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+    ) -> half_life.HalfLifeReport:
+        """Fit an Ornstein-Uhlenbeck process to the window's log closes.
+
+        The half-life says how many bars a deviation takes to lose half its
+        size; the z-score says how stretched the latest price is against the
+        fitted process.
+        """
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
+        )
+        return half_life.build(candles)
 
     async def kalman_trend(
         self,

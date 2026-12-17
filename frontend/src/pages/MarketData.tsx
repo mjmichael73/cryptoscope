@@ -23,6 +23,7 @@ import KalmanPanel from "../components/KalmanPanel";
 import GarchPanel from "../components/GarchPanel";
 import VpinPanel from "../components/VpinPanel";
 import KyleLambdaPanel from "../components/KyleLambdaPanel";
+import HalfLifePanel from "../components/HalfLifePanel";
 import CointegrationPanel from "../components/CointegrationPanel";
 import LeadLagPanel from "../components/LeadLagPanel";
 import BookImbalancePanel from "../components/BookImbalancePanel";
@@ -763,6 +764,7 @@ export default function MarketData() {
       <GarchPanel symbol={symbol} interval={interval_} />
       <VpinPanel symbol={symbol} interval={interval_} />
       <KyleLambdaPanel symbol={symbol} interval={interval_} />
+      <HalfLifePanel symbol={symbol} interval={interval_} />
       <CointegrationPanel symbol={symbol} interval={interval_} />
       <LeadLagPanel symbol={symbol} interval={interval_} />
       <BookImbalancePanel symbol={symbol} />
