@@ -1,12 +1,81 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import CandleChart from './CandleChart';
-import type { Candle } from '../types';
+import type {
+  Candle,
+  PaChartPattern,
+  PaStructureEvent,
+  PaSwing,
+  PaTrendline,
+} from '../types';
 
 const candles: Candle[] = [
   { open_time_ms: 1_700_000_000_000, open: 100, high: 110, low: 90, close: 105, volume: 10 },
   { open_time_ms: 1_700_000_060_000, open: 105, high: 115, low: 95, close: 100, volume: 8 },
 ];
+
+const paSwings: PaSwing[] = [
+  {
+    kind: 'high',
+    price: 110,
+    open_time_ms: candles[0].open_time_ms,
+    confirmed_at_ms: candles[0].open_time_ms,
+    label: 'HH',
+  },
+  {
+    kind: 'low',
+    price: 95,
+    open_time_ms: candles[1].open_time_ms,
+    confirmed_at_ms: candles[1].open_time_ms,
+    label: 'HL',
+  },
+];
+
+const paEvent: PaStructureEvent = {
+  kind: 'bos',
+  direction: 'bullish',
+  level: 105,
+  swing_time_ms: candles[0].open_time_ms,
+  open_time_ms: candles[1].open_time_ms,
+  close: 106,
+  confluence: [],
+};
+
+const paTrendline: PaTrendline = {
+  kind: 'support',
+  slope_per_bar: 1,
+  start_ms: candles[0].open_time_ms,
+  end_ms: candles[1].open_time_ms,
+  points: [
+    { open_time_ms: candles[0].open_time_ms, price: 92 },
+    { open_time_ms: candles[1].open_time_ms, price: 97 },
+  ],
+  touches: 2,
+  broken: false,
+  broken_at_ms: null,
+  channel_offset: 10,
+  channel_points: [
+    { open_time_ms: candles[0].open_time_ms, price: 102 },
+    { open_time_ms: candles[1].open_time_ms, price: 107 },
+  ],
+};
+
+const paPattern: PaChartPattern = {
+  name: 'double_top',
+  family: 'reversal',
+  direction: 'bearish',
+  status: 'forming',
+  points: [
+    { open_time_ms: candles[0].open_time_ms, price: 110 },
+    { open_time_ms: candles[1].open_time_ms, price: 95 },
+  ],
+  trigger: 95,
+  invalidation: 110,
+  target: 80,
+  breakout_ms: null,
+  touches: 2,
+  confluence: [],
+};
 
 describe('CandleChart', () => {
   it('shows the empty state without candles', () => {
@@ -61,5 +130,29 @@ describe('CandleChart', () => {
     );
 
     expect(container.querySelectorAll('.recharts-reference-line').length).toBe(2);
+  });
+
+  it('renders swing labels and structure-break lines', () => {
+    const { container } = render(
+      <CandleChart candles={candles} paSwings={paSwings} paEvents={[paEvent]} />,
+    );
+
+    expect(screen.getByText('HH')).toBeInTheDocument();
+    expect(screen.getByText('HL')).toBeInTheDocument();
+    // The close line plus one event segment.
+    expect(container.querySelectorAll('.recharts-line').length).toBe(2);
+  });
+
+  it('draws trendline, channel, and pattern segments as their own lines', () => {
+    const { container } = render(
+      <CandleChart
+        candles={candles}
+        paTrendlines={[paTrendline]}
+        paPatterns={[paPattern]}
+      />,
+    );
+
+    // The close line, trendline, channel, and one pattern segment.
+    expect(container.querySelectorAll('.recharts-line').length).toBe(4);
   });
 });

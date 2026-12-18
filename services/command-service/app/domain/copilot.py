@@ -9,9 +9,12 @@ are pure, so the loop is testable without a model or a network.
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import dataclass
 from typing import Any
+
+from cryptoscope_shared.comparators import Comparator
 
 # A question is bounded so one message cannot become an unbounded prompt.
 MAX_QUESTION_CHARS = 2_000
@@ -33,6 +36,15 @@ TOOL_NAMES = {
     "screener",
     "symbols",
 }
+
+# Write tools never execute from the model's output alone: they persist a draft
+# that the user must confirm through a separate route.
+DRAFT_TOOL_NAMES = {
+    "draft_watchlist_item",
+    "draft_alert_rule",
+}
+
+ALL_TOOL_NAMES = TOOL_NAMES | DRAFT_TOOL_NAMES
 
 INTERVALS = {"1m", "5m", "1h", "1d"}
 
@@ -59,13 +71,18 @@ _SYMBOL = re.compile(r"\b[A-Z]{2,10}(?:USDT|USD)\b")
 _INTERVAL = re.compile(r"\b(1m|5m|1h|1d)\b")
 
 PLANNING_SYSTEM = (
-    "You route a market-data question to one read-only tool. Reply with only "
-    "a JSON object, no prose: {\"tool\": one of "
-    + ", ".join(sorted(TOOL_NAMES))
+    "You route a market-data question to one tool. Reply with only a JSON "
+    "object, no prose: {\"tool\": one of "
+    + ", ".join(sorted(ALL_TOOL_NAMES))
     + ", \"symbol\": optional pair like BTCUSDT, \"interval\": optional one of "
     + ", ".join(sorted(INTERVALS))
-    + ", \"indicator\": optional name for the indicator tool}. "
-    "Choose symbols or indicator only when the question names them."
+    + ", \"indicator\": optional name for the indicator tool, "
+    "\"watchlist_id\": optional id for draft_watchlist_item, "
+    "\"comparator\": and \"threshold\": optional for draft_alert_rule}. "
+    "Read tools answer questions; draft tools only prepare a write that the "
+    "user must confirm, so use them when the user asks to add a watchlist item "
+    "or create an alert rule. Choose symbols or indicator only when the "
+    "question names them."
 )
 
 ANSWER_SYSTEM = (
@@ -82,6 +99,10 @@ class ToolCall:
     symbol: str | None = None
     interval: str | None = None
     indicator: str | None = None
+    # Draft-only fields; read tools ignore them.
+    watchlist_id: str | None = None
+    comparator: str | None = None
+    threshold: float | None = None
 
 
 def planning_prompt(question: str) -> str:
@@ -106,14 +127,32 @@ def parse_tool_request(text: str) -> ToolCall | None:
     if not isinstance(data, dict):
         return None
     tool = str(data.get("tool", "")).strip().lower()
-    if tool not in TOOL_NAMES:
+    if tool not in ALL_TOOL_NAMES:
         return None
     symbol = _symbol(data.get("symbol"))
     interval = _interval(data.get("interval"))
     indicator = str(data.get("indicator", "")).strip().lower() or None
     if indicator is not None and indicator not in INDICATORS:
         indicator = None
-    return ToolCall(tool=tool, symbol=symbol, interval=interval, indicator=indicator)
+    watchlist_id = str(data.get("watchlist_id", "")).strip() or None
+    comparator = str(data.get("comparator", "")).strip().lower() or None
+    if comparator is not None and comparator not in {c.value for c in Comparator}:
+        comparator = None
+    threshold: float | None = None
+    if data.get("threshold") is not None:
+        try:
+            threshold = float(data["threshold"])
+        except (TypeError, ValueError):
+            threshold = None
+    return ToolCall(
+        tool=tool,
+        symbol=symbol,
+        interval=interval,
+        indicator=indicator,
+        watchlist_id=watchlist_id,
+        comparator=comparator,
+        threshold=threshold,
+    )
 
 
 def fallback_tool(question: str) -> ToolCall | None:
@@ -319,6 +358,49 @@ def answer_prompt(question: str, call: ToolCall | None, context: str | None) -> 
         f"(symbol={call.symbol}, interval={call.interval}, "
         f"indicator={call.indicator})\nTool result:\n{context[:MAX_CONTEXT_CHARS]}"
     )
+
+
+def draft_payload(call: ToolCall) -> dict[str, Any] | None:
+    """The persisted intent for a draft tool, or None when it is incomplete.
+
+    A draft is a write proposal, so every field the confirm step needs must be
+    present before it is stored; the user then confirms or cancels it.
+    """
+    if call.tool == "draft_watchlist_item":
+        if not call.watchlist_id or not call.symbol:
+            return None
+        return {"watchlist_id": call.watchlist_id, "symbol": call.symbol}
+    if call.tool == "draft_alert_rule":
+        if not call.symbol or not call.comparator or call.threshold is None:
+            return None
+        return {
+            "symbol": call.symbol,
+            "comparator": call.comparator,
+            "threshold": call.threshold,
+            "interval": call.interval or "1m",
+        }
+    return None
+
+
+def draft_summary(call: ToolCall) -> str:
+    """One line describing a draft for the answer prompt and the UI."""
+    if call.tool == "draft_watchlist_item":
+        return f"Add {call.symbol} to watchlist {call.watchlist_id}"
+    if call.tool == "draft_alert_rule":
+        return (
+            f"Create alert rule: {call.symbol} {call.comparator} "
+            f"{call.threshold} on {call.interval or '1m'}"
+        )
+    return call.tool
+
+
+def estimate_tokens(*texts: str) -> int:
+    """Rough provider-independent token count (~4 characters per token).
+
+    Used for the per-tenant budget ledger; it deliberately over-counts short
+    strings rather than under-counting a long prompt.
+    """
+    return sum(max(1, math.ceil(len(text) / 4)) for text in texts if text)
 
 
 def _symbol(raw: Any) -> str | None:

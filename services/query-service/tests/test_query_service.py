@@ -136,3 +136,70 @@ async def test_search_symbols_rejects_overlong_query():
     service = QueryService(FakeReadRepository())
     with pytest.raises(ValidationError):
         await service.search_symbols(TENANT_ID, "A" * 101, 50)
+
+
+async def test_price_action_defaults_to_the_last_500_bars_and_scopes_every_read():
+    import time
+
+    now_ms = int(time.time() * 1000)
+    repo = FakeReadRepository(
+        candles=make_candles([100 + i for i in range(40)], start_ms=now_ms - 40 * 60_000)
+    )
+    service = QueryService(repo)
+
+    before = int(time.time() * 1000)
+    report = await service.price_action(TENANT_ID, "btcusdt", "1m")
+    after = int(time.time() * 1000)
+
+    assert report.bars == 40
+    chart_call, *mtf_calls = repo.calls
+    assert chart_call[0] == TENANT_ID
+    assert chart_call[1] == "BTCUSDT"
+    assert chart_call[2] == "1m"
+    assert before <= chart_call[4] <= after
+    assert chart_call[4] - chart_call[3] == 500 * 60_000
+    assert [call[2] for call in mtf_calls] == ["5m", "1h", "1d"]
+    assert all(call[4] == chart_call[4] for call in mtf_calls)
+    assert all(call[0] == TENANT_ID and call[1] == "BTCUSDT" for call in mtf_calls)
+    assert mtf_calls[0][4] - mtf_calls[0][3] == 200 * 300_000
+
+
+async def test_price_action_uses_an_explicit_window_and_caps_it():
+    repo = FakeReadRepository(candles=make_candles([100] * 5))
+    service = QueryService(repo)
+
+    await service.price_action(
+        TENANT_ID, "BTCUSDT", "1m", 0, 10 * 60_000, intervals=["5m"]
+    )
+    assert repo.calls[0][3:5] == (0, 10 * 60_000)
+
+    repo.calls.clear()
+    with pytest.raises(ValidationError):
+        await service.price_action(
+            TENANT_ID, "BTCUSDT", "1m", 0, 5_001 * 60_000, intervals=["5m"]
+        )
+    assert repo.calls == []
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"interval": "7m"},
+        {"from_ms": 10, "to_ms": 5},
+        {"from_ms": -1},
+        {"symbol": "  "},
+        {"intervals": ["7m"]},
+        {"bars": 10},
+        {"lookback": 0},
+        {"tolerance_pct": 9},
+    ],
+)
+async def test_price_action_rejects_bad_parameters_before_reading(kwargs):
+    repo = FakeReadRepository(candles=make_candles([100] * 5))
+    service = QueryService(repo)
+    args = {"symbol": "BTCUSDT", "interval": "1m", **kwargs}
+
+    with pytest.raises(ValidationError):
+        await service.price_action(TENANT_ID, **args)
+
+    assert repo.calls == []

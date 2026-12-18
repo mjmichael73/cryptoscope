@@ -12,6 +12,12 @@ import {
   YAxis,
 } from "recharts";
 import { alignPrintsToCandles, largestPrintPerCandle } from "../lib/prints";
+import {
+  eventLines,
+  patternLines,
+  swingMarks,
+  trendlineLines,
+} from "../lib/priceActionOverlays";
 import type {
   BacktestTrigger,
   Candle,
@@ -20,6 +26,10 @@ import type {
   FibLevel,
   IndicatorPoint,
   LargePrint,
+  PaChartPattern,
+  PaStructureEvent,
+  PaSwing,
+  PaTrendline,
   PriceLevel,
 } from "../types";
 
@@ -56,6 +66,39 @@ interface Props {
   zones?: ChartZone[];
   /** Fibonacci ladder prices drawn as labelled horizontal lines. */
   fibLevels?: FibLevel[];
+  /** Price-action swing pivots labeled HH/HL/LH/LL. */
+  paSwings?: PaSwing[];
+  /** BOS/CHoCH segments from the broken swing to the break candle. */
+  paEvents?: PaStructureEvent[];
+  /** Fitted support/resistance lines and their channels. */
+  paTrendlines?: PaTrendline[];
+  /** Classical chart-pattern outlines. */
+  paPatterns?: PaChartPattern[];
+}
+
+interface SwingLabelProps {
+  cx?: number;
+  cy?: number;
+  payload?: { pa_swing_label?: string; pa_swing_tone?: "high" | "low" };
+}
+
+/** Text label for one swing pivot, above a high and below a low. */
+function SwingLabel({ cx, cy, payload }: SwingLabelProps) {
+  if (cx === undefined || cy === undefined || !payload?.pa_swing_label) {
+    return null;
+  }
+  const above = payload.pa_swing_tone === "high";
+  return (
+    <text
+      x={cx}
+      y={above ? cy - 6 : cy + 12}
+      textAnchor="middle"
+      fontSize={9}
+      fill={above ? "#f87171" : "#4ade80"}
+    >
+      {payload.pa_swing_label}
+    </text>
+  );
 }
 
 function formatTime(ms: number): string {
@@ -73,6 +116,10 @@ export default function CandleChart({
   notes = [],
   zones = [],
   fibLevels = [],
+  paSwings = [],
+  paEvents = [],
+  paTrendlines = [],
+  paPatterns = [],
 }: Props) {
   // Recharts draws one point per row and series, so a bar with several prints
   // shows its largest buy and largest sell; the count is stated in the page.
@@ -104,7 +151,19 @@ export default function CandleChart({
   const notePriceByOpen = new Map(
     notes.map((note) => [note.open_time_ms, note.price]),
   );
-  const data = candles.map((c) => {
+  // Price-action segments are interpolated onto candle rows so the line only
+  // exists between its anchors; the x axis is HH:MM and repeats across days,
+  // so category-axis reference segments would attach to the wrong bar.
+  const paLines = [
+    ...eventLines(paEvents, candles),
+    ...trendlineLines(paTrendlines, candles),
+    ...patternLines(paPatterns, candles),
+  ];
+  const swingByOpen = new Map(
+    swingMarks(paSwings).map((mark) => [mark.open_time_ms, mark]),
+  );
+  const data = candles.map((c, index) => {
+    const swing = swingByOpen.get(c.open_time_ms);
     const row: Record<string, string | number | undefined> = {
       ...c,
       t: formatTime(c.open_time_ms),
@@ -116,9 +175,15 @@ export default function CandleChart({
       pattern_bearish: patternByOpen.get(c.open_time_ms)?.bearish,
       pattern_neutral: patternByOpen.get(c.open_time_ms)?.neutral,
       note_price: notePriceByOpen.get(c.open_time_ms),
+      pa_swing_price: swing?.price,
+      pa_swing_label: swing?.label,
+      pa_swing_tone: swing?.tone,
     };
     for (const overlay of overlayValues) {
       row[overlay.key] = overlay.values.get(c.open_time_ms);
+    }
+    for (const line of paLines) {
+      row[line.key] = line.values[index];
     }
     return row;
   });
@@ -173,6 +238,29 @@ export default function CandleChart({
             isAnimationActive={false}
           />
         ))}
+        {paLines.map((line) => (
+          <Line
+            key={line.key}
+            type="linear"
+            dataKey={line.key}
+            name={line.label}
+            stroke={line.color}
+            strokeWidth={1.5}
+            strokeDasharray={line.dashed ? "4 4" : undefined}
+            dot={false}
+            connectNulls={false}
+            isAnimationActive={false}
+          />
+        ))}
+        {paSwings.length > 0 && (
+          <Scatter
+            dataKey="pa_swing_price"
+            name="Swing"
+            fill="#94a3b8"
+            shape={<SwingLabel />}
+            isAnimationActive={false}
+          />
+        )}
         {zones.map((zone, index) => (
           <ReferenceArea
             key={`zone-${zone.kind}-${zone.top}-${zone.bottom}-${index}`}
