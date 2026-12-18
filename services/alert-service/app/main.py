@@ -4,6 +4,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from typing import Any
 
+import httpx
 from cryptoscope_shared.internal_auth import InternalAuthMiddleware
 from cryptoscope_shared.kafka import JsonConsumer, JsonProducer
 from cryptoscope_shared.logging import configure_logging
@@ -19,6 +20,7 @@ from app.infra.db import build_engine, build_session_factory
 from app.infra.derivatives_store import DerivativePoller
 from app.infra.history import PriceHistory
 from app.infra.history_store import load_recent
+from app.infra.market_digest_store import MarketDigestWorker
 from app.infra.notification_worker import NotificationWorker
 from app.infra.notify import (
     EmailChannel,
@@ -154,6 +156,23 @@ async def lifespan(app: FastAPI) -> Any:
         else None
     )
 
+    # Daily market digests: a scheduled summary delivered through the same
+    # channels and stored so the API can serve it afterwards.
+    digest_query_client = httpx.AsyncClient(
+        base_url=settings.query_service_url, timeout=10.0
+    )
+    market_digest_worker = MarketDigestWorker(
+        session_factory=app.state.session_factory,
+        query_client=digest_query_client,
+        logger=logger,
+        timezone=settings.market_digest_timezone,
+        internal_token=settings.internal_auth_token,
+        interval_seconds=settings.market_digest_poll_seconds,
+        deliver=notification_worker.send_market_digest,
+    )
+    app.state.market_digest_worker = market_digest_worker
+    market_digest_task = asyncio.create_task(market_digest_worker.run())
+
     logger.info("alert service started", port=settings.http_port)
     try:
         yield
@@ -162,15 +181,18 @@ async def lifespan(app: FastAPI) -> Any:
         backfill_task.cancel()
         backtest_task.cancel()
         notification_task.cancel()
+        market_digest_task.cancel()
         if derivative_task is not None:
             derivative_task.cancel()
         await asyncio.gather(
             backfill_task,
             backtest_task,
             notification_task,
+            market_digest_task,
             *([derivative_task] if derivative_task is not None else []),
             return_exceptions=True,
         )
+        await digest_query_client.aclose()
         await consumer.stop()
         await producer.stop()
         await engine.dispose()

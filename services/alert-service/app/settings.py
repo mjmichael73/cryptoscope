@@ -94,6 +94,13 @@ class Settings(BaseServiceSettings):
         default="https://fapi.binance.com", alias="BINANCE_FUTURES_URL"
     )
 
+    # Daily market digest schedule: the hour is per tenant, the timezone and
+    # poll cadence are deployment-wide.
+    market_digest_timezone: str = Field(default="UTC", alias="MARKET_DIGEST_TIMEZONE")
+    market_digest_poll_seconds: float = Field(
+        default=60.0, alias="MARKET_DIGEST_POLL_SECONDS"
+    )
+
     @property
     def sqlalchemy_dsn(self) -> str:
         dsn = self.postgres_dsn

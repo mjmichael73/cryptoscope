@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { client } from "../api/client";
+import MarketDigestPanel from "../components/MarketDigestPanel";
 import type {
   DeliveryAttempt,
   NotificationChannel,
@@ -302,6 +303,8 @@ export default function Notifications() {
           ))}
         </ul>
       </section>
+
+      <MarketDigestPanel />
     </div>
   );
 }

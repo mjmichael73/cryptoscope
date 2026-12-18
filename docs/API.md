@@ -280,6 +280,17 @@ Channels, routing, quiet hours, digests, and delivery history are tenant-owned a
 
 A trigger and its queued deliveries are written in the same transaction, so a slow or failing provider can never delay or drop a trigger. A background worker dispatches the queue, records every attempt, and retries with backoff; a rule with no explicit routing keeps the previous global fan-out. Quiet hours (`quiet_hours_enabled`, `quiet_start_minute`, `quiet_end_minute`, tenant `timezone`) hold a delivery until the window ends rather than discarding it, and never suppress the trigger row. With `digest_enabled` set, triggers held for a digest are delivered in one message per channel at `digest_hour` local time, recorded in `notification-digests` with their trigger count; the triggers stay visible in `/v1/triggers` either way.
 
+## Market digest
+
+The alert-service digest worker runs every `MARKET_DIGEST_POLL_SECONDS` (default 60). A tenant is due when its schedule row is enabled, the configured local hour (in `MARKET_DIGEST_TIMEZONE`, default `UTC`) matches, and no report exists for that local date yet - the stored report date, not an in-memory timer, is the once-a-day guard. A due digest gathers the tenant's watchlist symbols, marks open portfolio positions to the screener's newest closes, counts alert triggers from the last 24 hours, and ranks the strongest movers by absolute 24h change. The rendered summary is stored and sent through every enabled notification channel as a digest (the same text the trigger digest uses, so email, Slack, Telegram, and webhook all render it); a failed delivery keeps the stored report, which stays downloadable. The digest is opt-in: no schedule row means no digest, and `enabled: false` is the opt-out.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /v1/market-digest-settings` | `{"enabled": bool, "hour": int}`; opt-in defaults (`false`, `8`) until saved |
+| `PUT /v1/market-digest-settings` | Upsert the schedule; body `{ "enabled": bool, "hour": 0-23 }` |
+| `GET /v1/market-digests?limit=30` | Stored reports, newest first: `[{"id","digest_date","status","created_at"}]`; `limit` is 1-100 |
+| `GET /v1/market-digests/{report_id}` | One report with its `content` text; another tenant's report is `404` |
+
 ## Admin operations
 
 | Method and path | Purpose |

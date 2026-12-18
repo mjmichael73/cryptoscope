@@ -67,6 +67,9 @@ def _patch_lifespan(monkeypatch, *, load_error: Exception | None = None):
                 self.cancelled = True
                 raise
 
+        async def send_market_digest(self, tenant_id, text):
+            return True
+
     async def load_recent(*args):
         if load_error is not None:
             raise load_error
@@ -83,6 +86,7 @@ def _patch_lifespan(monkeypatch, *, load_error: Exception | None = None):
     monkeypatch.setattr(main_module, "BackfillWorker", FakeWorker)
     monkeypatch.setattr(main_module, "BacktestWorker", FakeWorker)
     monkeypatch.setattr(main_module, "NotificationWorker", FakeWorker)
+    monkeypatch.setattr(main_module, "MarketDigestWorker", FakeWorker)
     monkeypatch.setattr(main_module, "load_recent", load_recent)
     monkeypatch.setattr(main_module, "setup_tracing", lambda *a, **k: None)
     monkeypatch.setattr(main_module, "configure_logging", lambda *a: FakeLogger())

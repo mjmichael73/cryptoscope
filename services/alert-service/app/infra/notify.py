@@ -39,11 +39,17 @@ class TriggerPayload:
 
 @dataclass
 class DigestPayload:
-    """An overnight summary of persisted triggers for one tenant."""
+    """An overnight summary of persisted triggers for one tenant.
+
+    ``market_summary`` carries the rendered daily market digest (movers,
+    portfolio PnL, alert activity). Channels append it to the trigger lines,
+    so one payload renders the same words everywhere.
+    """
 
     tenant_id: str
     digest_date: str
     triggers: list[TriggerPayload]
+    market_summary: str = ""
 
 
 class NotificationChannel(ABC):
@@ -72,6 +78,9 @@ def _digest_lines(digest: DigestPayload) -> list[str]:
             f"- {trigger.symbol} {trigger.comparator} {trigger.threshold} "
             f"(was {trigger.current_value}) at {trigger.triggered_at}"
         )
+    if digest.market_summary:
+        lines.append("")
+        lines.append(digest.market_summary)
     return lines
 
 

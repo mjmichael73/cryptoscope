@@ -28,6 +28,10 @@ from app.api.schemas import (
     DerivativeSampleOut,
     DigestOut,
     HealthResponse,
+    MarketDigestDetailOut,
+    MarketDigestOut,
+    MarketDigestSettingsIn,
+    MarketDigestSettingsOut,
     NotificationChannelIn,
     NotificationChannelOut,
     NotificationChannelUpdate,
@@ -56,7 +60,7 @@ from app.domain.notifications import (
     NotificationConfigError,
     QuietHours,
 )
-from app.infra import notification_store
+from app.infra import market_digest_store, notification_store
 from app.infra.backfill import INTERVAL_MS, compute_window, fetch_closes
 from app.infra.backfill_store import (
     cancel_job,
@@ -1150,3 +1154,56 @@ async def list_derivative_samples(
     async with session_factory() as session:
         rows = await list_samples(session, symbol.strip().upper(), limit, since_ms)
     return [_derivative_out(row) for row in rows]
+
+
+def _market_digest_out(row: Any) -> MarketDigestOut:
+    return MarketDigestOut(
+        id=row.id,
+        digest_date=row.digest_date,
+        status=row.status,
+        created_at=row.created_at,
+    )
+
+
+@router.get("/v1/market-digest-settings", response_model=MarketDigestSettingsOut)
+async def get_market_digest_settings(
+    session_factory: SessionFactory, tenant: Tenant
+) -> MarketDigestSettingsOut:
+    """The tenant's digest schedule; opt-in until it is saved."""
+    row = await market_digest_store.get_settings(session_factory, tenant.id)
+    return MarketDigestSettingsOut(
+        enabled=row.enabled if row is not None else False,
+        hour=row.hour if row is not None else 8,
+    )
+
+
+@router.put("/v1/market-digest-settings", response_model=MarketDigestSettingsOut)
+async def put_market_digest_settings(
+    body: MarketDigestSettingsIn, session_factory: SessionFactory, tenant: Tenant
+) -> MarketDigestSettingsOut:
+    """Upsert the schedule; ``enabled`` is the per-tenant opt-out switch."""
+    row = await market_digest_store.save_settings(
+        session_factory, tenant.id, enabled=body.enabled, hour=body.hour
+    )
+    return MarketDigestSettingsOut(enabled=row.enabled, hour=row.hour)
+
+
+@router.get("/v1/market-digests", response_model=list[MarketDigestOut])
+async def list_market_digests(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    limit: int = Query(default=30, ge=1, le=100),
+) -> list[MarketDigestOut]:
+    rows = await market_digest_store.list_reports(session_factory, tenant.id, limit)
+    return [_market_digest_out(row) for row in rows]
+
+
+@router.get("/v1/market-digests/{report_id}", response_model=MarketDigestDetailOut)
+async def get_market_digest(
+    report_id: str, session_factory: SessionFactory, tenant: Tenant
+) -> MarketDigestDetailOut:
+    row = await market_digest_store.get_report(session_factory, tenant.id, report_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="market digest not found")
+    base = _market_digest_out(row)
+    return MarketDigestDetailOut(**base.model_dump(), content=row.content)

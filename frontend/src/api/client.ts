@@ -45,6 +45,9 @@ import type {
   LiquidityReport,
   MarketPairCoin,
   MarkovRegimeReport,
+  MarketDigest,
+  MarketDigestDetail,
+  MarketDigestSettings,
   MonteCarloReport,
   MtfAlignmentReport,
   NotificationChannel,
@@ -1098,6 +1101,25 @@ export const client = {
 
   publicShare(token: string): Promise<PublicShare> {
     return api(`/v1/public/shares/${encodeURIComponent(token)}`);
+  },
+
+  getMarketDigestSettings(): Promise<MarketDigestSettings> {
+    return api('/v1/market-digest-settings');
+  },
+
+  saveMarketDigestSettings(input: MarketDigestSettings): Promise<MarketDigestSettings> {
+    return api('/v1/market-digest-settings', {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
+  },
+
+  listMarketDigests(): Promise<MarketDigest[]> {
+    return api('/v1/market-digests');
+  },
+
+  getMarketDigest(id: string): Promise<MarketDigestDetail> {
+    return api(`/v1/market-digests/${encodeURIComponent(id)}`);
   },
 
   /**

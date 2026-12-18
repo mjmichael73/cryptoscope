@@ -12,9 +12,10 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -374,4 +375,66 @@ class DerivativeSampleModel(Base):
     source: Mapped[str] = mapped_column(String(16), nullable=False, default="binance")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class MarketDigestSettingsModel(Base):
+    """Per-tenant schedule for the daily market digest.
+
+    A row exists only after the tenant configures it; ``enabled`` is the
+    opt-out switch, so turning the digest off keeps the hour for later.
+    """
+
+    __tablename__ = "market_digest_settings"
+
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    hour: Mapped[int] = mapped_column(Integer, nullable=False, default=8)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class MarketDigestReportModel(Base):
+    """One generated digest, kept for download after delivery."""
+
+    __tablename__ = "market_digest_reports"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False, index=True)
+    digest_date: Mapped[str] = mapped_column(String(10), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "digest_date", name="uq_market_digest_tenant_date"),
+    )
+
+
+class WatchlistReadModel(Base):
+    """Read-only view of the command service's watchlists table."""
+
+    __tablename__ = "watchlists"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    symbols: Mapped[list[str]] = mapped_column(ARRAY(String), nullable=False, default=list)
+
+
+class PortfolioPositionReadModel(Base):
+    """Read-only view of manually tracked positions for the digest."""
+
+    __tablename__ = "portfolio_positions"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    side: Mapped[str] = mapped_column(String(8), nullable=False, default="long")
+    quantity: Mapped[float] = mapped_column(Float, nullable=False)
+    average_cost: Mapped[float] = mapped_column(Float, nullable=False)
+    closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )

@@ -2268,3 +2268,42 @@ func TestShareManagementRoutesProxyToCommandService(t *testing.T) {
 		}
 	}
 }
+
+func TestMarketDigestRoutesProxyToAlertService(t *testing.T) {
+	cases := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/v1/market-digest-settings"},
+		{http.MethodPut, "/v1/market-digest-settings"},
+		{http.MethodGet, "/v1/market-digests"},
+		{http.MethodGet, "/v1/market-digests/d-1"},
+	}
+	requests := make(chan string, len(cases))
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.Method + " " + r.URL.RequestURI()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+
+	gw := New(nil, &config.Config{
+		DevMode:     true,
+		CommandHTTP: "http://localhost:18002",
+		QueryHTTP:   "http://localhost:18001",
+		AlertHTTP:   backend.URL,
+	}, newSlog(&strings.Builder{}), nil, nil)
+
+	for _, tc := range cases {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Header.Set("X-Tenant-Id", "tenant-test")
+		w := httptest.NewRecorder()
+		gw.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s %s: expected proxy 200, got %d", tc.method, tc.path, w.Code)
+		}
+		want := tc.method + " " + tc.path
+		if got := <-requests; got != want {
+			t.Fatalf("alert service received %q, want %q", got, want)
+		}
+	}
+}

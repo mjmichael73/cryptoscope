@@ -257,6 +257,12 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/notification-attempts", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/notification-digests", g.proxyToAlert)
 
+	// Daily market digest: schedule settings and the stored reports.
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/market-digest-settings", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Put("/v1/market-digest-settings", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/market-digests", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/market-digests/*", g.proxyToAlert)
+
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/backtests", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/backtests/{run_id}", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).

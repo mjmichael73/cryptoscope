@@ -830,3 +830,66 @@ class TestDerivativeRoutes:
         async with AsyncClient(transport=transport, base_url="http://test") as ac:
             resp = await ac.get("/v1/derivatives", params={"symbol": "BTCUSDT"})
         assert resp.status_code == 401
+
+
+class TestMarketDigestRoutes:
+    async def test_settings_round_trip(self, client: AsyncClient, monkeypatch) -> None:
+        from app.infra import market_digest_store
+
+        state = {"enabled": False, "hour": 8}
+
+        async def fake_get(session_factory, tenant_id):
+            return SimpleNamespace(**state)
+
+        async def fake_save(session_factory, tenant_id, *, enabled, hour):
+            state.update(enabled=enabled, hour=hour)
+            return SimpleNamespace(**state)
+
+        monkeypatch.setattr(market_digest_store, "get_settings", fake_get)
+        monkeypatch.setattr(market_digest_store, "save_settings", fake_save)
+
+        current = await client.get("/v1/market-digest-settings")
+        assert current.json() == {"enabled": False, "hour": 8}
+
+        saved = await client.put(
+            "/v1/market-digest-settings", json={"enabled": True, "hour": 21}
+        )
+        assert saved.json() == {"enabled": True, "hour": 21}
+
+    async def test_invalid_hour_is_rejected(self, client: AsyncClient) -> None:
+        response = await client.put(
+            "/v1/market-digest-settings", json={"enabled": True, "hour": 24}
+        )
+        assert response.status_code == 422
+
+    async def test_lists_and_reads_reports(
+        self, client: AsyncClient, monkeypatch
+    ) -> None:
+        from datetime import UTC, datetime
+
+        from app.infra import market_digest_store
+
+        row = SimpleNamespace(
+            id="d-1",
+            digest_date="2026-12-19",
+            status="sent",
+            created_at=datetime.now(UTC),
+            content="Market digest",
+        )
+
+        async def fake_list(session_factory, tenant_id, limit):
+            assert tenant_id == TENANT_A
+            return [row]
+
+        async def fake_get(session_factory, tenant_id, report_id):
+            return row if report_id == "d-1" else None
+
+        monkeypatch.setattr(market_digest_store, "list_reports", fake_list)
+        monkeypatch.setattr(market_digest_store, "get_report", fake_get)
+
+        listed = await client.get("/v1/market-digests")
+        assert [report["id"] for report in listed.json()] == ["d-1"]
+
+        detail = await client.get("/v1/market-digests/d-1")
+        assert detail.json()["content"] == "Market digest"
+        assert (await client.get("/v1/market-digests/missing")).status_code == 404

@@ -12,6 +12,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain.notifications import DigestSchedule, QuietHours
@@ -261,6 +262,47 @@ class NotificationWorker:
         if model.kind == "webhook":
             return WebhookChannel(secret)
         raise ValueError(f"unsupported notification channel kind: {model.kind}")
+
+    async def send_market_digest(self, tenant_id: str, text: str) -> bool:
+        """Send one rendered market digest through every enabled tenant channel.
+
+        Returns True when at least one channel accepted it. A channel failure
+        is logged and skipped, so one broken provider does not block the rest;
+        the stored report remains downloadable either way.
+        """
+        digest = DigestPayload(
+            tenant_id=tenant_id,
+            digest_date=datetime.now(UTC).date().isoformat(),
+            triggers=[],
+            market_summary=text,
+        )
+        async with self._session_factory() as session:
+            models = list(
+                (
+                    await session.execute(
+                        select(NotificationChannelModel).where(
+                            NotificationChannelModel.tenant_id == tenant_id,
+                            NotificationChannelModel.enabled.is_(True),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+
+        sent = False
+        for model in models:
+            try:
+                channel = self.build_channel(model)
+                if channel is not None and channel.send_digest(digest):
+                    sent = True
+            except Exception:
+                self._logger.exception(
+                    "market digest send failed",
+                    tenant_id=tenant_id,
+                    channel_id=model.id,
+                )
+        return sent
 
     async def send_due_digests(self, *, now: datetime | None = None) -> int:
         now = now or datetime.now(UTC)

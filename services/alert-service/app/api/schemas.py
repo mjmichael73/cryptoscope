@@ -368,3 +368,24 @@ class DerivativeSampleOut(BaseModel):
     open_interest: float | None = None
     long_short_ratio: float | None = None
     source: str
+
+
+class MarketDigestSettingsOut(BaseModel):
+    enabled: bool
+    hour: int
+
+
+class MarketDigestSettingsIn(BaseModel):
+    enabled: bool
+    hour: int = Field(ge=0, le=23)
+
+
+class MarketDigestOut(BaseModel):
+    id: str
+    digest_date: str
+    status: str
+    created_at: datetime
+
+
+class MarketDigestDetailOut(MarketDigestOut):
+    content: str

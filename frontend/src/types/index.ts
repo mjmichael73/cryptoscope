@@ -1640,3 +1640,19 @@ export interface PublicShare {
   created_at: string;
   expires_at: string | null;
 }
+
+export interface MarketDigest {
+  id: string;
+  digest_date: string;
+  status: string;
+  created_at: string;
+}
+
+export interface MarketDigestDetail extends MarketDigest {
+  content: string;
+}
+
+export interface MarketDigestSettings {
+  enabled: boolean;
+  hour: number;
+}
