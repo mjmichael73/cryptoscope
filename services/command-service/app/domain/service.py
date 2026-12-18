@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Protocol
 
 from cryptoscope_shared.comparators import (
@@ -30,14 +31,19 @@ from cryptoscope_shared.expressions import (
 
 from app.domain import copilot, events, journal
 from app.domain.commands import (
+    AddPortfolioPosition,
+    ClosePortfolioPosition,
     CreateAlertRule,
     CreateChartNote,
     CreateChartWorkspace,
     CreatePaperPortfolio,
+    CreatePortfolio,
     CreateStrategy,
     CreateWatchlist,
     UpdateChartNote,
     UpdateChartWorkspace,
+    UpdatePortfolio,
+    UpdatePortfolioPosition,
     UpdateWatchlist,
 )
 from app.domain.errors import NotFoundError, ValidationError
@@ -48,6 +54,8 @@ from app.domain.models import (
     CopilotConversation,
     CopilotMessage,
     PaperPortfolio,
+    Portfolio,
+    PortfolioPosition,
     Strategy,
     Watchlist,
 )
@@ -287,6 +295,185 @@ class CommandService:
         portfolio.status = "stopped"
         await self._repo.commit()
         return portfolio
+
+    async def create_portfolio(self, cmd: CreatePortfolio) -> str:
+        """Open a holdings book, returning the original id on a retried key."""
+        existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)
+        if existing is not None:
+            return existing
+
+        name = _validated_portfolio_name(cmd.name)
+        await self._reject_duplicate_portfolio(cmd.tenant_id, name)
+        portfolio = Portfolio(
+            id=str(uuid.uuid4()), tenant_id=cmd.tenant_id, name=name
+        )
+        await self._repo.add_portfolio(portfolio)
+        await self._repo.record_command(cmd.tenant_id, cmd.idempotency_key, portfolio.id)
+        await self._repo.commit()
+        return portfolio.id
+
+    async def list_portfolios(self, tenant_id: str) -> list[Portfolio]:
+        return await self._repo.list_portfolios(tenant_id)
+
+    async def get_portfolio(self, tenant_id: str, portfolio_id: str) -> Portfolio:
+        portfolio = await self._repo.get_portfolio(tenant_id, portfolio_id)
+        if portfolio is None:
+            raise NotFoundError("portfolio not found")
+        return portfolio
+
+    async def update_portfolio(self, cmd: UpdatePortfolio) -> Portfolio:
+        portfolio = await self.get_portfolio(cmd.tenant_id, cmd.portfolio_id)
+        name = _validated_portfolio_name(cmd.name)
+        await self._reject_duplicate_portfolio(
+            cmd.tenant_id, name, exclude_id=portfolio.id
+        )
+        portfolio.name = name
+        await self._repo.commit()
+        return portfolio
+
+    async def delete_portfolio(self, tenant_id: str, portfolio_id: str) -> None:
+        portfolio = await self.get_portfolio(tenant_id, portfolio_id)
+        await self._repo.delete_portfolio(portfolio)
+        await self._repo.commit()
+
+    async def _reject_duplicate_portfolio(
+        self, tenant_id: str, name: str, exclude_id: str | None = None
+    ) -> None:
+        for portfolio in await self._repo.list_portfolios(tenant_id):
+            if portfolio.name == name and portfolio.id != exclude_id:
+                raise ValidationError("a portfolio with that name already exists")
+
+    async def list_portfolio_positions(
+        self, tenant_id: str, portfolio_id: str
+    ) -> list[PortfolioPosition]:
+        await self.get_portfolio(tenant_id, portfolio_id)
+        return await self._repo.list_portfolio_positions(tenant_id, portfolio_id)
+
+    async def get_portfolio_position(
+        self, tenant_id: str, portfolio_id: str, position_id: str
+    ) -> PortfolioPosition:
+        position = await self._repo.get_portfolio_position(
+            tenant_id, portfolio_id, position_id
+        )
+        if position is None:
+            raise NotFoundError("position not found")
+        return position
+
+    async def add_portfolio_position(
+        self, cmd: AddPortfolioPosition
+    ) -> PortfolioPosition:
+        """Enter a holding; an open position on the same side is averaged into."""
+        await self.get_portfolio(cmd.tenant_id, cmd.portfolio_id)
+        symbol, side, quantity, price = _validated_position_entry(
+            cmd.symbol, cmd.side, cmd.quantity, cmd.price
+        )
+
+        existing = next(
+            (
+                position
+                for position in await self._repo.list_portfolio_positions(
+                    cmd.tenant_id, cmd.portfolio_id
+                )
+                if position.symbol == symbol
+                and position.side == side
+                and position.closed_at is None
+            ),
+            None,
+        )
+        if existing is not None:
+            total = existing.quantity + quantity
+            existing.average_cost = (
+                existing.average_cost * existing.quantity + price * quantity
+            ) / total
+            existing.quantity = total
+            await self._repo.update_portfolio_position(existing)
+            position = existing
+        else:
+            position = PortfolioPosition(
+                id=str(uuid.uuid4()),
+                tenant_id=cmd.tenant_id,
+                portfolio_id=cmd.portfolio_id,
+                symbol=symbol,
+                side=side,
+                quantity=quantity,
+                average_cost=price,
+                realized_pnl=0.0,
+            )
+            await self._repo.add_portfolio_position(position)
+        await self._repo.commit()
+
+        await self._publisher.publish(
+            events.portfolio_position_opened(
+                cmd.tenant_id,
+                cmd.portfolio_id,
+                position.id,
+                symbol,
+                side,
+                quantity,
+                price,
+            )
+        )
+        return position
+
+    async def update_portfolio_position(
+        self, cmd: UpdatePortfolioPosition
+    ) -> PortfolioPosition:
+        """Reconcile a position with the broker record (absolute values)."""
+        position = await self.get_portfolio_position(
+            cmd.tenant_id, cmd.portfolio_id, cmd.position_id
+        )
+        if cmd.quantity < 0:
+            raise ValidationError("quantity must not be negative")
+        if cmd.average_cost < 0:
+            raise ValidationError("average_cost must not be negative")
+
+        position.quantity = cmd.quantity
+        position.average_cost = cmd.average_cost
+        position.closed_at = datetime.now(UTC) if cmd.quantity == 0 else None
+        await self._repo.update_portfolio_position(position)
+        await self._repo.commit()
+        return position
+
+    async def close_portfolio_position(
+        self, cmd: ClosePortfolioPosition
+    ) -> PortfolioPosition:
+        """Close part or all of a position, realizing PnL against its cost."""
+        position = await self.get_portfolio_position(
+            cmd.tenant_id, cmd.portfolio_id, cmd.position_id
+        )
+        if cmd.quantity <= 0:
+            raise ValidationError("quantity must be positive")
+        if cmd.price <= 0:
+            raise ValidationError("price must be positive")
+        # Float quantities come from decimal user input, so allow a hair of
+        # rounding slack before rejecting a full close.
+        if cmd.quantity - position.quantity > 1e-9:
+            raise ValidationError("close quantity exceeds the open position")
+
+        if position.side == "long":
+            realized = (cmd.price - position.average_cost) * cmd.quantity
+        else:
+            realized = (position.average_cost - cmd.price) * cmd.quantity
+        position.quantity = max(position.quantity - cmd.quantity, 0.0)
+        if position.quantity == 0:
+            position.closed_at = datetime.now(UTC)
+        position.realized_pnl += realized
+        await self._repo.update_portfolio_position(position)
+        await self._repo.commit()
+
+        await self._publisher.publish(
+            events.portfolio_position_closed(
+                cmd.tenant_id,
+                cmd.portfolio_id,
+                position.id,
+                position.symbol,
+                position.side,
+                cmd.quantity,
+                cmd.price,
+                realized,
+            )
+        )
+        return position
 
     async def create_chart_workspace(self, cmd: CreateChartWorkspace) -> str:
         """Save a Market Data view, returning the original id on a retried key."""
@@ -659,3 +846,38 @@ def _validated_note_text(note: str, tag: str) -> tuple[str, str]:
             f"tag must be at most {MAX_NOTE_TAG_LENGTH} characters"
         )
     return text, clean_tag
+
+
+# A portfolio name is a short label shown in lists and selects.
+MAX_PORTFOLIO_NAME_LENGTH = 128
+POSITION_SIDES = {"long", "short"}
+
+
+def _validated_portfolio_name(name: str) -> str:
+    clean = name.strip()
+    if not clean:
+        raise ValidationError("portfolio name must not be empty")
+    if len(clean) > MAX_PORTFOLIO_NAME_LENGTH:
+        raise ValidationError(
+            f"portfolio name must be at most {MAX_PORTFOLIO_NAME_LENGTH} characters"
+        )
+    return clean
+
+
+def _validated_position_entry(
+    symbol: str, side: str, quantity: float, price: float
+) -> tuple[str, str, float, float]:
+    """Normalize one entry before it is averaged into a holding."""
+    clean_symbol = symbol.strip().upper()
+    if not clean_symbol:
+        raise ValidationError("symbol is required")
+    if len(clean_symbol) > 32:
+        raise ValidationError("symbol must be at most 32 characters")
+    clean_side = side.strip().lower()
+    if clean_side not in POSITION_SIDES:
+        raise ValidationError("side must be long or short")
+    if quantity <= 0:
+        raise ValidationError("quantity must be positive")
+    if price <= 0:
+        raise ValidationError("price must be positive")
+    return clean_symbol, clean_side, quantity, price

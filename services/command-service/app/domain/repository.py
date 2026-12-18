@@ -16,6 +16,8 @@ from app.domain.models import (
     CopilotConversation,
     CopilotMessage,
     PaperPortfolio,
+    Portfolio,
+    PortfolioPosition,
     Strategy,
     Watchlist,
 )
@@ -113,3 +115,25 @@ class WriteRepository(Protocol):
     async def get_paper_portfolio(
         self, tenant_id: str, portfolio_id: str
     ) -> PaperPortfolio | None: ...
+
+    async def add_portfolio(self, portfolio: Portfolio) -> None: ...
+
+    async def list_portfolios(self, tenant_id: str) -> list[Portfolio]: ...
+
+    async def get_portfolio(self, tenant_id: str, portfolio_id: str) -> Portfolio | None:
+        ...
+
+    async def delete_portfolio(self, portfolio: Portfolio) -> None: ...
+
+    async def add_portfolio_position(self, position: PortfolioPosition) -> None: ...
+
+    async def list_portfolio_positions(
+        self, tenant_id: str, portfolio_id: str
+    ) -> list[PortfolioPosition]: ...
+
+    async def get_portfolio_position(
+        self, tenant_id: str, portfolio_id: str, position_id: str
+    ) -> PortfolioPosition | None: ...
+
+    async def update_portfolio_position(self, position: PortfolioPosition) -> None:
+        ...

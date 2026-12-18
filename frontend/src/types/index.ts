@@ -1416,3 +1416,165 @@ export interface BookImbalanceReport {
   best_ask_size: number;
   points: ImbalancePoint[];
 }
+
+/** One confirmed swing pivot, labeled against the previous same-kind pivot. */
+export interface PaSwing {
+  kind: 'high' | 'low';
+  price: number;
+  open_time_ms: number;
+  /** When the pivot's fractal window completed, so it was usable. */
+  confirmed_at_ms: number;
+  label: 'HH' | 'HL' | 'LH' | 'LL' | null;
+}
+
+/** One nearby analysis object reinforcing (or contradicting) an anchor. */
+export interface PaConfluenceFactor {
+  source: 'levels' | 'smc' | 'fibonacci' | 'candle' | 'mtf';
+  detail: string;
+  distance_pct: number;
+  direction: 'bullish' | 'bearish' | 'neutral';
+}
+
+/** One candle close through a confirmed swing level. */
+export interface PaStructureEvent {
+  kind: 'bos' | 'choch';
+  direction: 'bullish' | 'bearish';
+  level: number;
+  swing_time_ms: number;
+  open_time_ms: number;
+  close: number;
+  confluence: PaConfluenceFactor[];
+}
+
+/** Market structure for one candle window. */
+export interface PaStructure {
+  trend: 'up' | 'down' | 'range';
+  bias: 'bullish' | 'bearish' | 'neutral';
+  swings: PaSwing[];
+  events: PaStructureEvent[];
+}
+
+/** One anchor of a drawn pattern or trendline. */
+export interface PaPatternPoint {
+  open_time_ms: number;
+  price: number;
+}
+
+/** One classical chart pattern and its lifecycle state. */
+export interface PaChartPattern {
+  name: string;
+  family: 'reversal' | 'continuation' | 'bilateral';
+  direction: 'bullish' | 'bearish' | 'neutral';
+  status: 'forming' | 'confirmed' | 'invalidated';
+  points: PaPatternPoint[];
+  trigger: number | null;
+  invalidation: number | null;
+  target: number | null;
+  breakout_ms: number | null;
+  touches: number;
+  confluence: PaConfluenceFactor[];
+}
+
+/** One fitted support/resistance line with its parallel channel. */
+export interface PaTrendline {
+  kind: 'support' | 'resistance';
+  slope_per_bar: number;
+  start_ms: number;
+  end_ms: number;
+  points: PaPatternPoint[];
+  touches: number;
+  broken: boolean;
+  broken_at_ms: number | null;
+  channel_offset: number | null;
+  channel_points: PaPatternPoint[];
+}
+
+/** One timeframe's structural reading. */
+export interface PaMtfInterval {
+  interval: string;
+  bars: number;
+  trend: 'up' | 'down' | 'range';
+  last_event: 'bos' | 'choch' | null;
+  bias: 'bullish' | 'bearish' | 'neutral';
+  score: number;
+}
+
+/** Duration-weighted agreement across timeframes. */
+export interface PaMtfConsensus {
+  score: number;
+  label: 'bullish' | 'bearish' | 'mixed';
+  aligned: number;
+  total: number;
+}
+
+/** Multi-timeframe structure alignment with named conflicts. */
+export interface PaMtfReport {
+  intervals: PaMtfInterval[];
+  consensus: PaMtfConsensus;
+  conflicts: string[];
+}
+
+/** The complete price-action read for one candle window. */
+export interface PriceActionReport {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  bars: number;
+  close: number;
+  structure: PaStructure;
+  patterns: PaChartPattern[];
+  trendlines: PaTrendline[];
+  mtf: PaMtfReport;
+}
+
+export type PortfolioSide = 'long' | 'short';
+
+export interface Portfolio {
+  id: string;
+  tenant_id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PortfolioPosition {
+  id: string;
+  portfolio_id: string;
+  tenant_id: string;
+  symbol: string;
+  side: PortfolioSide;
+  quantity: number;
+  average_cost: number;
+  realized_pnl: number;
+  opened_at: string;
+  closed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PortfolioDetail extends Portfolio {
+  positions: PortfolioPosition[];
+}
+
+export interface PortfolioValuationPosition {
+  symbol: string;
+  side: PortfolioSide;
+  quantity: number;
+  average_cost: number;
+  price: number;
+  market_value: number;
+  cost_basis: number;
+  unrealized_pnl: number;
+  unrealized_pnl_pct: number;
+  allocation_pct: number;
+}
+
+export interface PortfolioValuation {
+  as_of_ms: number;
+  positions: PortfolioValuationPosition[];
+  total_market_value: number;
+  total_cost_basis: number;
+  total_unrealized_pnl: number;
+  missing_symbols: string[];
+}

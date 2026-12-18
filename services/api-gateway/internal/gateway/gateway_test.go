@@ -879,6 +879,66 @@ func TestLevelsProxiesToQueryService(t *testing.T) {
 	}
 }
 
+func TestPriceActionProxiesToQueryService(t *testing.T) {
+	received := make(chan string, 1)
+	queryBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received <- r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("X-Tenant-Id") + " " + r.Header.Get("X-Internal-Auth")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"symbol":"BTCUSDT","structure":{}}`))
+	}))
+	defer queryBackend.Close()
+
+	gw := New(nil, &config.Config{
+		DevMode:           true,
+		QueryHTTP:         queryBackend.URL,
+		CommandHTTP:       "http://localhost:18002",
+		AlertHTTP:         "http://localhost:18003",
+		InternalAuthToken: "shared-token",
+	}, newSlog(&strings.Builder{}), nil, nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/price-action?symbol=BTCUSDT&interval=1h&intervals=1h,1d", nil)
+	req.Header.Set("X-Tenant-Id", "tenant-test")
+	w := httptest.NewRecorder()
+	gw.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected query proxy 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if got := w.Body.String(); !strings.Contains(got, `"structure":{}`) {
+		t.Fatalf("expected proxied price-action body, got %s", got)
+	}
+	want := "GET /v1/price-action?symbol=BTCUSDT&interval=1h&intervals=1h,1d tenant-test shared-token"
+	if got := <-received; got != want {
+		t.Fatalf("query service received %q, want %q", got, want)
+	}
+}
+
+func TestPriceActionForwardsUpstreamValidationError(t *testing.T) {
+	queryBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"detail":"unsupported interval: 7m"}`))
+	}))
+	defer queryBackend.Close()
+
+	gw := New(nil, &config.Config{
+		DevMode:           true,
+		QueryHTTP:         queryBackend.URL,
+		CommandHTTP:       "http://localhost:18002",
+		AlertHTTP:         "http://localhost:18003",
+		InternalAuthToken: "shared-token",
+	}, newSlog(&strings.Builder{}), nil, nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/price-action?symbol=BTCUSDT&interval=7m", nil)
+	req.Header.Set("X-Tenant-Id", "tenant-test")
+	w := httptest.NewRecorder()
+	gw.ServeHTTP(w, req)
+
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected upstream 422, got %d", w.Code)
+	}
+}
+
 func TestAnchoredVwapProxiesToQueryService(t *testing.T) {
 	received := make(chan string, 1)
 	queryBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2007,5 +2067,77 @@ func TestNotificationRoutesProxyToAlertService(t *testing.T) {
 				t.Fatalf("alert received %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func TestPortfolioRoutesProxyToCommandService(t *testing.T) {
+	cases := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/v1/portfolios"},
+		{http.MethodGet, "/v1/portfolios"},
+		{http.MethodGet, "/v1/portfolios/p-1"},
+		{http.MethodPut, "/v1/portfolios/p-1"},
+		{http.MethodDelete, "/v1/portfolios/p-1"},
+		{http.MethodPost, "/v1/portfolios/p-1/positions"},
+		{http.MethodGet, "/v1/portfolios/p-1/positions"},
+		{http.MethodPut, "/v1/portfolios/p-1/positions/pos-1"},
+		{http.MethodPost, "/v1/portfolios/p-1/positions/pos-1/close"},
+	}
+	requests := make(chan string, len(cases))
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("X-Tenant-Id")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+
+	gw := New(nil, &config.Config{
+		DevMode:     true,
+		CommandHTTP: backend.URL,
+		QueryHTTP:   "http://localhost:18001",
+		AlertHTTP:   "http://localhost:18003",
+	}, newSlog(&strings.Builder{}), nil, nil)
+
+	for _, tc := range cases {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Header.Set("X-Tenant-Id", "tenant-test")
+		w := httptest.NewRecorder()
+		gw.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s %s: expected proxy 200, got %d", tc.method, tc.path, w.Code)
+		}
+		want := tc.method + " " + tc.path + " tenant-test"
+		if got := <-requests; got != want {
+			t.Fatalf("command service received %q, want %q", got, want)
+		}
+	}
+}
+
+func TestPortfolioValuationRouteProxiesToQueryService(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/portfolio-valuation" {
+			http.Error(w, `{"error":"unexpected"}`, http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"total_market_value": 240.0})
+	}))
+	defer backend.Close()
+
+	gw := New(nil, &config.Config{
+		DevMode:     true,
+		CommandHTTP: "http://localhost:18002",
+		QueryHTTP:   backend.URL,
+		AlertHTTP:   "http://localhost:18003",
+	}, newSlog(&strings.Builder{}), nil, nil)
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/portfolio-valuation", strings.NewReader(`{"positions":[]}`))
+	req.Header.Set("X-Tenant-Id", "tenant-test")
+	w := httptest.NewRecorder()
+	gw.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 from valuation proxy, got %d: %s", w.Code, w.Body.String())
 	}
 }

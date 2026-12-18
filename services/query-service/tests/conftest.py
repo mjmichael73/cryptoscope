@@ -32,6 +32,7 @@ class FakeReadRepository:
         screener_series: dict[str, list[Candle]] | None = None,
         prints: list[LargePrint] | None = None,
         depth: list[DepthSnapshot] | None = None,
+        latest: dict[str, Candle] | None = None,
     ) -> None:
         self._candles = candles or []
         self._symbols = symbols or []
@@ -39,11 +40,13 @@ class FakeReadRepository:
         self._screener_series = screener_series or {}
         self._prints = prints or []
         self._depth = depth or []
+        self._latest = latest or {}
         self.calls: list[tuple] = []
         self.search_calls: list[tuple] = []
         self.screener_calls: list[tuple] = []
         self.print_calls: list[tuple] = []
         self.depth_calls: list[tuple] = []
+        self.latest_calls: list[tuple] = []
 
     async def candles(self, tenant_id, symbol, interval, from_ms, to_ms):
         self.calls.append((tenant_id, symbol, interval, from_ms, to_ms))
@@ -79,6 +82,10 @@ class FakeReadRepository:
     async def search_symbols(self, tenant_id, query, limit):
         self.search_calls.append((tenant_id, query, limit))
         return list(self._summaries)
+
+    async def latest_candles(self, tenant_id, symbols, interval):
+        self.latest_calls.append((tenant_id, list(symbols), interval))
+        return {s: c for s, c in self._latest.items() if s in symbols}
 
 
 @pytest.fixture

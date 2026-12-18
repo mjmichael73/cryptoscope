@@ -21,10 +21,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_idempotency_key, require_tenant
 from app.api.schemas import (
+    AddPortfolioPositionRequest,
     AlertTemplateOut,
     ChartNoteOut,
     ChartNoteRequest,
     ChartNoteUpdateRequest,
+    ClosePortfolioPositionRequest,
     JournalCountOut,
     JournalInsightsOut,
     ChartWorkspaceOut,
@@ -37,23 +39,33 @@ from app.api.schemas import (
     CreatedResponse,
     CreateCopilotConversationRequest,
     CreatePaperPortfolioRequest,
+    CreatePortfolioRequest,
     CreateStrategyRequest,
     CreateWatchlistRequest,
     PaperPortfolioOut,
+    PortfolioDetailOut,
+    PortfolioOut,
+    PortfolioPositionOut,
     StrategyOut,
+    UpdatePortfolioPositionRequest,
     UpdateWatchlistRequest,
     WatchlistOut,
 )
 from app.domain import copilot
 from app.domain.commands import (
+    AddPortfolioPosition,
+    ClosePortfolioPosition,
     CreateAlertRule,
     CreateChartNote,
     CreateChartWorkspace,
     CreatePaperPortfolio,
+    CreatePortfolio,
     CreateStrategy,
     CreateWatchlist,
     UpdateChartNote,
     UpdateChartWorkspace,
+    UpdatePortfolio,
+    UpdatePortfolioPosition,
     UpdateWatchlist,
 )
 from app.domain.models import (
@@ -62,6 +74,8 @@ from app.domain.models import (
     ChartWorkspace,
     CopilotMessage,
     PaperPortfolio,
+    Portfolio,
+    PortfolioPosition,
     Strategy,
 )
 from app.domain.service import CommandService
@@ -737,3 +751,181 @@ async def post_copilot_message(
         tenant.id, conversation_id, "assistant", answer, tool=tool_meta
     )
     return CopilotReplyOut(message=_copilot_message_out(message), tool=tool_meta)
+
+
+def _portfolio_out(portfolio: Portfolio) -> PortfolioOut:
+    return PortfolioOut(
+        id=portfolio.id,
+        tenant_id=portfolio.tenant_id,
+        name=portfolio.name,
+        created_at=portfolio.created_at,
+        updated_at=portfolio.updated_at,
+    )
+
+
+def _position_out(position: PortfolioPosition) -> PortfolioPositionOut:
+    return PortfolioPositionOut(
+        id=position.id,
+        portfolio_id=position.portfolio_id,
+        tenant_id=position.tenant_id,
+        symbol=position.symbol,
+        side=position.side,
+        quantity=position.quantity,
+        average_cost=position.average_cost,
+        realized_pnl=position.realized_pnl,
+        opened_at=position.opened_at,
+        closed_at=position.closed_at,
+        created_at=position.created_at,
+        updated_at=position.updated_at,
+    )
+
+
+@router.post(
+    "/portfolios",
+    response_model=CreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_portfolio(
+    body: CreatePortfolioRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CreatedResponse:
+    portfolio_id = await service.create_portfolio(
+        CreatePortfolio(
+            tenant_id=tenant.id,
+            idempotency_key=idempotency_key,
+            name=body.name,
+        )
+    )
+    return CreatedResponse(id=portfolio_id)
+
+
+@router.get("/portfolios", response_model=list[PortfolioOut])
+async def list_portfolios(
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> list[PortfolioOut]:
+    return [_portfolio_out(p) for p in await service.list_portfolios(tenant.id)]
+
+
+@router.get("/portfolios/{portfolio_id}", response_model=PortfolioDetailOut)
+async def get_portfolio(
+    portfolio_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> PortfolioDetailOut:
+    portfolio = await service.get_portfolio(tenant.id, portfolio_id)
+    positions = await service.list_portfolio_positions(tenant.id, portfolio_id)
+    summary = _portfolio_out(portfolio)
+    return PortfolioDetailOut(
+        **summary.model_dump(),
+        positions=[_position_out(position) for position in positions],
+    )
+
+
+@router.put("/portfolios/{portfolio_id}", response_model=PortfolioOut)
+async def update_portfolio(
+    portfolio_id: str,
+    body: CreatePortfolioRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> PortfolioOut:
+    portfolio = await service.update_portfolio(
+        UpdatePortfolio(
+            tenant_id=tenant.id, portfolio_id=portfolio_id, name=body.name
+        )
+    )
+    return _portfolio_out(portfolio)
+
+
+@router.delete("/portfolios/{portfolio_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_portfolio(
+    portfolio_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> None:
+    await service.delete_portfolio(tenant.id, portfolio_id)
+
+
+@router.post(
+    "/portfolios/{portfolio_id}/positions",
+    response_model=PortfolioPositionOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_portfolio_position(
+    portfolio_id: str,
+    body: AddPortfolioPositionRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> PortfolioPositionOut:
+    position = await service.add_portfolio_position(
+        AddPortfolioPosition(
+            tenant_id=tenant.id,
+            portfolio_id=portfolio_id,
+            symbol=body.symbol,
+            side=body.side,
+            quantity=body.quantity,
+            price=body.price,
+        )
+    )
+    return _position_out(position)
+
+
+@router.get(
+    "/portfolios/{portfolio_id}/positions",
+    response_model=list[PortfolioPositionOut],
+)
+async def list_portfolio_positions(
+    portfolio_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> list[PortfolioPositionOut]:
+    positions = await service.list_portfolio_positions(tenant.id, portfolio_id)
+    return [_position_out(position) for position in positions]
+
+
+@router.put(
+    "/portfolios/{portfolio_id}/positions/{position_id}",
+    response_model=PortfolioPositionOut,
+)
+async def update_portfolio_position(
+    portfolio_id: str,
+    position_id: str,
+    body: UpdatePortfolioPositionRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> PortfolioPositionOut:
+    position = await service.update_portfolio_position(
+        UpdatePortfolioPosition(
+            tenant_id=tenant.id,
+            portfolio_id=portfolio_id,
+            position_id=position_id,
+            quantity=body.quantity,
+            average_cost=body.average_cost,
+        )
+    )
+    return _position_out(position)
+
+
+@router.post(
+    "/portfolios/{portfolio_id}/positions/{position_id}/close",
+    response_model=PortfolioPositionOut,
+)
+async def close_portfolio_position(
+    portfolio_id: str,
+    position_id: str,
+    body: ClosePortfolioPositionRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> PortfolioPositionOut:
+    position = await service.close_portfolio_position(
+        ClosePortfolioPosition(
+            tenant_id=tenant.id,
+            portfolio_id=portfolio_id,
+            position_id=position_id,
+            quantity=body.quantity,
+            price=body.price,
+        )
+    )
+    return _position_out(position)

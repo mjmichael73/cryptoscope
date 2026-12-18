@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -376,4 +377,111 @@ class PaperPortfolio(Base):
     __table_args__ = (
         Index("ix_paper_portfolios_tenant", "tenant_id"),
         Index("ix_paper_portfolios_symbol", "symbol", "interval"),
+    )
+
+
+class CopilotDraft(Base):
+    """A proposed write action that waits for explicit user confirmation.
+
+    The copilot only records the intent; a separate confirm route executes it
+    through the ordinary command use case, so a model output can never write on
+    its own.
+    """
+
+    __tablename__ = "copilot_drafts"
+
+    id: Mapped[str] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(
+        UUIDType(), ForeignKey("tenants.id"), nullable=False
+    )
+    conversation_id: Mapped[str] = mapped_column(
+        UUIDType(), ForeignKey("copilot_conversations.id"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JsonDocument(), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+    __table_args__ = (
+        Index("ix_copilot_drafts_conversation", "conversation_id", "created_at"),
+    )
+
+
+class LlmUsage(Base):
+    """Per-tenant daily LLM token and cost totals, the copilot's budget ledger."""
+
+    __tablename__ = "llm_usage"
+
+    tenant_id: Mapped[str] = mapped_column(UUIDType(), primary_key=True)
+    day: Mapped[Any] = mapped_column(Date, primary_key=True)
+    tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    cost_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+
+class Portfolio(Base):
+    """A tenant-owned book of manually tracked holdings.
+
+    Unlike a paper portfolio (which follows a strategy), a portfolio here
+    records what the user actually holds: positions are entered by hand and
+    valued against market candles by query-service.
+    """
+
+    __tablename__ = "portfolios"
+
+    id: Mapped[str] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(
+        UUIDType(), ForeignKey("tenants.id"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "name", name="uq_portfolio_tenant_name"),
+        Index("ix_portfolio_tenant", "tenant_id"),
+    )
+
+
+class PortfolioPosition(Base):
+    """One side of one symbol inside a portfolio.
+
+    A position aggregates every entry of the same symbol and side into a
+    weighted average cost. Partial closes reduce ``quantity`` and accumulate
+    ``realized_pnl``; a position is closed when its quantity reaches zero.
+    """
+
+    __tablename__ = "portfolio_positions"
+
+    id: Mapped[str] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
+    portfolio_id: Mapped[str] = mapped_column(
+        UUIDType(), ForeignKey("portfolios.id", ondelete="CASCADE"), nullable=False
+    )
+    tenant_id: Mapped[str] = mapped_column(UUIDType(), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    side: Mapped[str] = mapped_column(String(8), nullable=False, default="long")
+    quantity: Mapped[float] = mapped_column(Float, nullable=False)
+    average_cost: Mapped[float] = mapped_column(Float, nullable=False)
+    realized_pnl: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "portfolio_id", "symbol", "side", name="uq_portfolio_position_symbol_side"
+        ),
+        Index("ix_portfolio_position_tenant", "tenant_id"),
     )

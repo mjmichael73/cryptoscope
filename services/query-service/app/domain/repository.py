@@ -17,6 +17,12 @@ class ReadRepository(Protocol):
         self, tenant_id: str, symbol: str, interval: str, from_ms: int, to_ms: int
     ) -> list[Candle]: ...
 
+    async def latest_candles(
+        self, tenant_id: str, symbols: list[str], interval: str
+    ) -> dict[str, Candle]:
+        """The newest candle per requested symbol, keyed by symbol."""
+        ...
+
     async def depth(
         self, tenant_id: str, symbol: str, limit: int
     ) -> list[DepthSnapshot]: ...

@@ -1118,3 +1118,138 @@ class KalmanOut(BaseModel):
     down_bars: int
     flat_bars: int
     points: list[KalmanPointOut]
+
+
+class PaSwingOut(BaseModel):
+    kind: str
+    price: float
+    open_time_ms: int
+    confirmed_at_ms: int
+    label: str | None
+
+
+class PaConfluenceOut(BaseModel):
+    source: str
+    detail: str
+    distance_pct: float
+    direction: str
+
+
+class PaStructureEventOut(BaseModel):
+    kind: str
+    direction: str
+    level: float
+    swing_time_ms: int
+    open_time_ms: int
+    close: float
+    confluence: list[PaConfluenceOut]
+
+
+class PaStructureOut(BaseModel):
+    trend: str
+    bias: str
+    swings: list[PaSwingOut]
+    events: list[PaStructureEventOut]
+
+
+class PaPatternPointOut(BaseModel):
+    open_time_ms: int
+    price: float
+
+
+class PaChartPatternOut(BaseModel):
+    name: str
+    family: str
+    direction: str
+    status: str
+    points: list[PaPatternPointOut]
+    trigger: float | None
+    invalidation: float | None
+    target: float | None
+    breakout_ms: int | None
+    touches: int
+    confluence: list[PaConfluenceOut]
+
+
+class PaTrendlineOut(BaseModel):
+    kind: str
+    slope_per_bar: float
+    start_ms: int
+    end_ms: int
+    points: list[PaPatternPointOut]
+    touches: int
+    broken: bool
+    broken_at_ms: int | None
+    channel_offset: float | None
+    channel_points: list[PaPatternPointOut]
+
+
+class PaMtfIntervalOut(BaseModel):
+    interval: str
+    bars: int
+    trend: str
+    last_event: str | None
+    bias: str
+    score: float
+
+
+class PaMtfConsensusOut(BaseModel):
+    score: float
+    label: str
+    aligned: int
+    total: int
+
+
+class PaMtfOut(BaseModel):
+    intervals: list[PaMtfIntervalOut]
+    consensus: PaMtfConsensusOut
+    conflicts: list[str]
+
+
+class PriceActionOut(BaseModel):
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    bars: int
+    close: float
+    structure: PaStructureOut
+    patterns: list[PaChartPatternOut]
+    trendlines: list[PaTrendlineOut]
+    mtf: PaMtfOut
+
+
+class PortfolioHoldingIn(BaseModel):
+    """One holding to value; the same shape the command side stores."""
+
+    symbol: str
+    side: str = "long"
+    quantity: float
+    average_cost: float
+
+
+class PortfolioValuationRequest(BaseModel):
+    positions: list[PortfolioHoldingIn]
+    interval: str = "1m"
+
+
+class PortfolioPositionValuationOut(BaseModel):
+    symbol: str
+    side: str
+    quantity: float
+    average_cost: float
+    price: float
+    market_value: float
+    cost_basis: float
+    unrealized_pnl: float
+    unrealized_pnl_pct: float
+    allocation_pct: float
+
+
+class PortfolioValuationOut(BaseModel):
+    as_of_ms: int
+    positions: list[PortfolioPositionValuationOut]
+    total_market_value: float
+    total_cost_basis: float
+    total_unrealized_pnl: float
+    missing_symbols: list[str]

@@ -7,7 +7,7 @@ resource row consistent.
 
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.models import (
@@ -17,6 +17,8 @@ from app.domain.models import (
     CopilotConversation,
     CopilotMessage,
     PaperPortfolio,
+    Portfolio,
+    PortfolioPosition,
     ProcessedCommand,
     Strategy,
     Watchlist,
@@ -260,3 +262,68 @@ class SqlAlchemyWriteRepository:
             )
         )
         return result.scalar_one_or_none()
+
+    async def add_portfolio(self, portfolio: Portfolio) -> None:
+        self._session.add(portfolio)
+        await self._session.flush()
+
+    async def list_portfolios(self, tenant_id: str) -> list[Portfolio]:
+        result = await self._session.execute(
+            select(Portfolio)
+            .where(Portfolio.tenant_id == tenant_id)
+            .order_by(Portfolio.created_at.desc())
+        )
+        return list(result.scalars().all())
+
+    async def get_portfolio(self, tenant_id: str, portfolio_id: str) -> Portfolio | None:
+        result = await self._session.execute(
+            select(Portfolio).where(
+                Portfolio.id == portfolio_id,
+                Portfolio.tenant_id == tenant_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def delete_portfolio(self, portfolio: Portfolio) -> None:
+        # Positions are deleted explicitly: SQLite tests do not enforce the
+        # foreign key's ON DELETE CASCADE, and the API promises the children go
+        # with their parent on every backend.
+        await self._session.execute(
+            delete(PortfolioPosition).where(
+                PortfolioPosition.portfolio_id == portfolio.id
+            )
+        )
+        await self._session.delete(portfolio)
+        await self._session.flush()
+
+    async def add_portfolio_position(self, position: PortfolioPosition) -> None:
+        self._session.add(position)
+        await self._session.flush()
+
+    async def list_portfolio_positions(
+        self, tenant_id: str, portfolio_id: str
+    ) -> list[PortfolioPosition]:
+        result = await self._session.execute(
+            select(PortfolioPosition)
+            .where(
+                PortfolioPosition.tenant_id == tenant_id,
+                PortfolioPosition.portfolio_id == portfolio_id,
+            )
+            .order_by(PortfolioPosition.opened_at, PortfolioPosition.symbol)
+        )
+        return list(result.scalars().all())
+
+    async def get_portfolio_position(
+        self, tenant_id: str, portfolio_id: str, position_id: str
+    ) -> PortfolioPosition | None:
+        result = await self._session.execute(
+            select(PortfolioPosition).where(
+                PortfolioPosition.id == position_id,
+                PortfolioPosition.portfolio_id == portfolio_id,
+                PortfolioPosition.tenant_id == tenant_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def update_portfolio_position(self, position: PortfolioPosition) -> None:
+        await self._session.flush()

@@ -52,6 +52,12 @@ import type {
   PaperPortfolio,
   PatternReport,
   PatternStatsReport,
+  Portfolio,
+  PortfolioDetail,
+  PortfolioPosition,
+  PortfolioSide,
+  PortfolioValuation,
+  PriceActionReport,
   RegimeReport,
   RiskReport,
   ReplayTriggers,
@@ -480,6 +486,30 @@ export const client = {
   ): Promise<MtfAlignmentReport> {
     const p = new URLSearchParams({ symbol, intervals, bars: String(bars) });
     return api(`/v1/mtf-alignment?${p}`);
+  },
+
+  getPriceAction(
+    symbol: string,
+    interval: string,
+    options: {
+      fromMs?: number;
+      toMs?: number;
+      lookback?: number;
+      tolerancePct?: number;
+      intervals?: string;
+      bars?: number;
+    } = {},
+  ): Promise<PriceActionReport> {
+    const p = new URLSearchParams({ symbol, interval });
+    if (options.fromMs !== undefined) p.set('from_ms', String(options.fromMs));
+    if (options.toMs !== undefined) p.set('to_ms', String(options.toMs));
+    if (options.lookback !== undefined) p.set('lookback', String(options.lookback));
+    if (options.tolerancePct !== undefined) {
+      p.set('tolerance_pct', String(options.tolerancePct));
+    }
+    if (options.intervals) p.set('intervals', options.intervals);
+    if (options.bars !== undefined) p.set('bars', String(options.bars));
+    return api(`/v1/price-action?${p}`);
   },
 
   getJournalInsights(): Promise<JournalInsights> {
@@ -952,6 +982,74 @@ export const client = {
     return fetch(`${GATEWAY}/v1/candles/export?${p}`, { headers }).then((res) => {
       if (!res.ok) throw new Error(`Export failed: ${res.status}`);
       return res.blob();
+    });
+  },
+
+  listPortfolios(): Promise<Portfolio[]> {
+    return api('/v1/portfolios');
+  },
+
+  createPortfolio(name: string): Promise<{ id: string }> {
+    return api('/v1/portfolios', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  getPortfolio(id: string): Promise<PortfolioDetail> {
+    return api(`/v1/portfolios/${encodeURIComponent(id)}`);
+  },
+
+  updatePortfolio(id: string, name: string): Promise<Portfolio> {
+    return api(`/v1/portfolios/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  deletePortfolio(id: string): Promise<void> {
+    return api(`/v1/portfolios/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  addPortfolioPosition(
+    portfolioId: string,
+    input: { symbol: string; side: PortfolioSide; quantity: number; price: number },
+  ): Promise<PortfolioPosition> {
+    return api(`/v1/portfolios/${encodeURIComponent(portfolioId)}/positions`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updatePortfolioPosition(
+    portfolioId: string,
+    positionId: string,
+    input: { quantity: number; average_cost: number },
+  ): Promise<PortfolioPosition> {
+    return api(
+      `/v1/portfolios/${encodeURIComponent(portfolioId)}/positions/${encodeURIComponent(positionId)}`,
+      { method: 'PUT', body: JSON.stringify(input) },
+    );
+  },
+
+  closePortfolioPosition(
+    portfolioId: string,
+    positionId: string,
+    input: { quantity: number; price: number },
+  ): Promise<PortfolioPosition> {
+    return api(
+      `/v1/portfolios/${encodeURIComponent(portfolioId)}/positions/${encodeURIComponent(positionId)}/close`,
+      { method: 'POST', body: JSON.stringify(input) },
+    );
+  },
+
+  valuePortfolio(
+    positions: { symbol: string; side: PortfolioSide; quantity: number; average_cost: number }[],
+    interval = '1m',
+  ): Promise<PortfolioValuation> {
+    return api('/v1/portfolio-valuation', {
+      method: 'POST',
+      body: JSON.stringify({ positions, interval }),
     });
   },
 };

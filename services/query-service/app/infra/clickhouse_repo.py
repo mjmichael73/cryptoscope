@@ -113,6 +113,45 @@ class ClickHouseReadRepository:
             for row in rows
         ]
 
+    async def latest_candles(
+        self, tenant_id: str, symbols: list[str], interval: str
+    ) -> dict[str, Candle]:
+        """The newest candle per symbol in one query.
+
+        ``LIMIT 1 BY symbol`` takes the first row of each symbol after the
+        descending sort, so a portfolio valuation costs one read instead of
+        one per holding.
+        """
+        if not symbols:
+            return {}
+        query = """
+            SELECT symbol, open_time, open, high, low, close, volume, buy_volume
+            FROM candles
+            WHERE tenant_id = %(tenant_id)s
+              AND interval = %(interval)s
+              AND symbol IN %(symbols)s
+            ORDER BY symbol, open_time DESC
+            LIMIT 1 BY symbol
+        """
+        params = {
+            "tenant_id": tenant_id,
+            "interval": interval,
+            "symbols": symbols,
+        }
+        rows = await self._pool.query(query, params)
+        return {
+            str(row[0]): Candle(
+                open_time_ms=int(row[1]),
+                open=float(row[2]),
+                high=float(row[3]),
+                low=float(row[4]),
+                close=float(row[5]),
+                volume=float(row[6]),
+                buy_volume=float(row[7]),
+            )
+            for row in rows
+        }
+
     async def screener_candles(
         self, tenant_id: str, interval: str, from_ms: int, to_ms: int
     ) -> dict[str, list[Candle]]:

@@ -13,6 +13,7 @@ import Dashboard from './pages/Dashboard';
 import Health from './pages/Health';
 import Login from './pages/Login';
 import MarketData from './pages/MarketData';
+import Portfolio from './pages/Portfolio';
 import Replay from './pages/Replay';
 import Screener from './pages/Screener';
 import StrategyLab from './pages/StrategyLab';
@@ -34,6 +35,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/strategy-lab" element={<StrategyLab />} />
             <Route path="/copilot" element={<Copilot />} />
             <Route path="/watchlists" element={<Watchlists />} />
+            <Route path="/portfolio" element={<Portfolio />} />
             <Route path="/alert-rules" element={<AlertRules />} />
             <Route path="/notifications" element={<Notifications />} />
             <Route path="/triggers" element={<AlertTriggers />} />

@@ -22,6 +22,8 @@ from app.domain.models import (
     CopilotConversation,
     CopilotMessage,
     PaperPortfolio,
+    Portfolio,
+    PortfolioPosition,
     Strategy,
     Watchlist,
 )
@@ -56,6 +58,8 @@ class FakeRepository:
         self.copilot_conversations: dict[str, CopilotConversation] = {}
         self.copilot_messages: list[CopilotMessage] = []
         self.paper_portfolios: dict[str, PaperPortfolio] = {}
+        self.portfolios: dict[str, Portfolio] = {}
+        self.portfolio_positions: dict[str, PortfolioPosition] = {}
         self._ledger: dict[tuple[str, str], str] = {}
         self._pending: list[object] = []
         self._pending_ledger: list[tuple[str, str, str]] = []
@@ -90,6 +94,10 @@ class FakeRepository:
                 self.copilot_messages.append(item)
             elif isinstance(item, PaperPortfolio):
                 self.paper_portfolios[item.id] = item
+            elif isinstance(item, Portfolio):
+                self.portfolios[item.id] = item
+            elif isinstance(item, PortfolioPosition):
+                self.portfolio_positions[item.id] = item
         for tenant_id, key, resource_id in self._pending_ledger:
             self._ledger[(tenant_id, key)] = resource_id
         self._pending.clear()
@@ -152,6 +160,55 @@ class FakeRepository:
         if portfolio is not None and portfolio.tenant_id == tenant_id:
             return portfolio
         return None
+
+    async def add_portfolio(self, portfolio: Portfolio) -> None:
+        self._pending.append(portfolio)
+
+    async def list_portfolios(self, tenant_id: str) -> list[Portfolio]:
+        mine = [p for p in self.portfolios.values() if p.tenant_id == tenant_id]
+        return sorted(mine, key=lambda p: p.id)
+
+    async def get_portfolio(
+        self, tenant_id: str, portfolio_id: str
+    ) -> Portfolio | None:
+        portfolio = self.portfolios.get(portfolio_id)
+        if portfolio is not None and portfolio.tenant_id == tenant_id:
+            return portfolio
+        return None
+
+    async def delete_portfolio(self, portfolio: Portfolio) -> None:
+        self.portfolios.pop(portfolio.id, None)
+        for position_id, position in list(self.portfolio_positions.items()):
+            if position.portfolio_id == portfolio.id:
+                self.portfolio_positions.pop(position_id)
+
+    async def add_portfolio_position(self, position: PortfolioPosition) -> None:
+        self._pending.append(position)
+
+    async def list_portfolio_positions(
+        self, tenant_id: str, portfolio_id: str
+    ) -> list[PortfolioPosition]:
+        mine = [
+            p
+            for p in self.portfolio_positions.values()
+            if p.tenant_id == tenant_id and p.portfolio_id == portfolio_id
+        ]
+        return sorted(mine, key=lambda p: (p.symbol, p.side))
+
+    async def get_portfolio_position(
+        self, tenant_id: str, portfolio_id: str, position_id: str
+    ) -> PortfolioPosition | None:
+        position = self.portfolio_positions.get(position_id)
+        if (
+            position is not None
+            and position.tenant_id == tenant_id
+            and position.portfolio_id == portfolio_id
+        ):
+            return position
+        return None
+
+    async def update_portfolio_position(self, position: PortfolioPosition) -> None:
+        self.portfolio_positions[position.id] = position
 
     async def add_chart_workspace(self, workspace: ChartWorkspace) -> None:
         self._pending.append(workspace)

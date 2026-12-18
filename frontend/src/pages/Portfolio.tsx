@@ -1,0 +1,511 @@
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { client } from '../api/client';
+import { buildEquitySeries, type CandlePoint } from '../lib/portfolioSeries';
+import type {
+  Portfolio,
+  PortfolioDetail,
+  PortfolioSide,
+  PortfolioValuation,
+} from '../types';
+
+function money(value: number): string {
+  return value.toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function pct(value: number): string {
+  return `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
+}
+
+function tone(value: number): string {
+  if (value > 0) return 'text-emerald-400';
+  if (value < 0) return 'text-rose-400';
+  return 'text-gray-400';
+}
+
+function Sparkline({ values }: { values: number[] }) {
+  if (values.length < 2) {
+    return <p className="text-sm text-gray-500">Not enough history yet for a sparkline.</p>;
+  }
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  const points = values
+    .map((value, index) => {
+      const x = (index / (values.length - 1)) * 100;
+      const y = 30 - ((value - min) / span) * 28;
+      return `${x.toFixed(2)},${y.toFixed(2)}`;
+    })
+    .join(' ');
+  const last = values[values.length - 1] >= values[0];
+  return (
+    <svg
+      role="img"
+      aria-label="Portfolio equity sparkline"
+      viewBox="0 0 100 32"
+      preserveAspectRatio="none"
+      className="h-16 w-full"
+    >
+      <polyline
+        fill="none"
+        strokeWidth="1.5"
+        points={points}
+        className={last ? 'stroke-emerald-400' : 'stroke-rose-400'}
+      />
+    </svg>
+  );
+}
+
+export default function PortfolioPage() {
+  const [portfolios, setPortfolios] = useState<Portfolio[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<PortfolioDetail | null>(null);
+  const [valuation, setValuation] = useState<PortfolioValuation | null>(null);
+  const [history, setHistory] = useState<Record<string, CandlePoint[]>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const [name, setName] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  const [symbol, setSymbol] = useState('');
+  const [side, setSide] = useState<PortfolioSide>('long');
+  const [quantity, setQuantity] = useState('');
+  const [price, setPrice] = useState('');
+  const [adding, setAdding] = useState(false);
+
+  const [closingId, setClosingId] = useState<string | null>(null);
+  const [closeQuantity, setCloseQuantity] = useState('');
+  const [closePrice, setClosePrice] = useState('');
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [editQuantity, setEditQuantity] = useState<Record<string, string>>({});
+  const [editCost, setEditCost] = useState<Record<string, string>>({});
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const rows = await client.listPortfolios();
+      setPortfolios(rows);
+      setSelectedId((current) => current ?? rows[0]?.id ?? null);
+      setError(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not load portfolios');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const loadDetail = useCallback(async (id: string) => {
+    try {
+      const portfolio = await client.getPortfolio(id);
+      setDetail(portfolio);
+      const open = portfolio.positions.filter(
+        (position) => position.closed_at === null && position.quantity > 0,
+      );
+      setValuation(
+        open.length
+          ? await client.valuePortfolio(
+              open.map((position) => ({
+                symbol: position.symbol,
+                side: position.side,
+                quantity: position.quantity,
+                average_cost: position.average_cost,
+              })),
+            )
+          : null,
+      );
+      const symbols = [...new Set([...open.map((position) => position.symbol), 'BTCUSDT'])];
+      const to = Date.now();
+      const from = to - 7 * 24 * 60 * 60 * 1000;
+      const results = await Promise.all(
+        symbols.map(async (series) => {
+          const response = await client.getCandles(series, '1h', from, to);
+          return [
+            series,
+            response.candles.map((candle) => ({
+              open_time_ms: candle.open_time_ms,
+              close: candle.close,
+            })),
+          ] as const;
+        }),
+      );
+      setHistory(Object.fromEntries(results));
+      setError(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not load the portfolio');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedId) void loadDetail(selectedId);
+  }, [selectedId, loadDetail]);
+
+  const openPositions = useMemo(
+    () =>
+      (detail?.positions ?? []).filter(
+        (position) => position.closed_at === null && position.quantity > 0,
+      ),
+    [detail],
+  );
+
+  const series = useMemo(
+    () =>
+      buildEquitySeries(
+        openPositions.map((position) => ({
+          symbol: position.symbol,
+          quantity: position.quantity,
+          side: position.side,
+        })),
+        history,
+        'BTCUSDT',
+      ),
+    [openPositions, history],
+  );
+
+  const portfolioReturn =
+    series.length > 1 && series[0].equity > 0
+      ? (series[series.length - 1].equity / series[0].equity - 1) * 100
+      : 0;
+  const benchmarkReturn = series.length
+    ? series[series.length - 1].benchmarkPct ?? 0
+    : 0;
+
+  const mark = (symbolName: string, sideName: PortfolioSide): number | null =>
+    valuation?.positions.find(
+      (position) => position.symbol === symbolName && position.side === sideName,
+    )?.price ?? null;
+
+  const handleCreate = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!name.trim()) return;
+    setCreating(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const created = await client.createPortfolio(name.trim());
+      setSuccess(`Portfolio "${name.trim()}" created`);
+      setName('');
+      await load();
+      setSelectedId(created.id);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Portfolio could not be created');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleAdd = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selectedId) return;
+    setAdding(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await client.addPortfolioPosition(selectedId, {
+        symbol: symbol.trim(),
+        side,
+        quantity: Number(quantity),
+        price: Number(price),
+      });
+      setSuccess(`Position ${symbol.trim().toUpperCase()} added`);
+      setSymbol('');
+      setQuantity('');
+      setPrice('');
+      await loadDetail(selectedId);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Position could not be added');
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const handleEdit = async (positionId: string, symbolName: string) => {
+    if (!selectedId) return;
+    const current = detail?.positions.find((position) => position.id === positionId);
+    setSavingId(positionId);
+    setError(null);
+    setSuccess(null);
+    try {
+      await client.updatePortfolioPosition(selectedId, positionId, {
+        quantity: Number(editQuantity[positionId] ?? current?.quantity ?? 0),
+        average_cost: Number(editCost[positionId] ?? current?.average_cost ?? 0),
+      });
+      setSuccess(`Position ${symbolName} updated`);
+      await loadDetail(selectedId);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Position could not be updated');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleClose = async (positionId: string, symbolName: string) => {
+    if (!selectedId) return;
+    setSavingId(positionId);
+    setError(null);
+    setSuccess(null);
+    try {
+      await client.closePortfolioPosition(selectedId, positionId, {
+        quantity: Number(closeQuantity),
+        price: Number(closePrice),
+      });
+      setSuccess(`Position ${symbolName} closed`);
+      setClosingId(null);
+      await loadDetail(selectedId);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Position could not be closed');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleDelete = async (portfolio: Portfolio) => {
+    if (!window.confirm(`Delete "${portfolio.name}"?`)) return;
+    setError(null);
+    setSuccess(null);
+    try {
+      await client.deletePortfolio(portfolio.id);
+      setSuccess(`Portfolio "${portfolio.name}" deleted`);
+      setSelectedId(null);
+      setDetail(null);
+      setValuation(null);
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Portfolio could not be deleted');
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      <header>
+        <h2 className="text-xl font-bold text-gray-100">Portfolio</h2>
+        <p className="mt-1 text-sm text-gray-400">
+          Track your holdings and mark them to live market prices
+        </p>
+      </header>
+
+      {error && (
+        <p role="alert" className="rounded-lg border border-rose-900 bg-rose-950/40 px-4 py-3 text-sm text-rose-300">
+          {error}
+        </p>
+      )}
+      {success && (
+        <p role="status" className="rounded-lg border border-emerald-900 bg-emerald-950/40 px-4 py-3 text-sm text-emerald-300">
+          {success}
+        </p>
+      )}
+
+      <form onSubmit={handleCreate} className="flex flex-wrap items-end gap-3 rounded-xl border border-gray-800 bg-gray-900 p-5">
+        <div className="min-w-0 flex-1">
+          <label htmlFor="portfolio-name" className="mb-1.5 block text-sm text-gray-300">New portfolio name</label>
+          <input
+            id="portfolio-name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Spot book"
+            className="min-h-11 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 text-sm text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400"
+          />
+        </div>
+        <button type="submit" disabled={creating || !name.trim()} className="min-h-11 rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50">
+          {creating ? 'Creating…' : 'Create portfolio'}
+        </button>
+      </form>
+
+      <section aria-label="Portfolios" className="rounded-xl border border-gray-800 bg-gray-900 p-5">
+        <h3 className="text-sm font-semibold text-gray-200">Your portfolios</h3>
+        {loading ? (
+          <p className="mt-2 text-sm text-gray-400">Loading…</p>
+        ) : portfolios.length === 0 ? (
+          <p className="mt-2 text-sm text-gray-500">No portfolios yet. Create one above.</p>
+        ) : (
+          <ul className="mt-3 flex flex-wrap gap-2">
+            {portfolios.map((portfolio) => (
+              <li key={portfolio.id} className="flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-pressed={portfolio.id === selectedId}
+                  onClick={() => setSelectedId(portfolio.id)}
+                  className={`min-h-11 rounded-lg border px-3 text-sm ${portfolio.id === selectedId ? 'border-violet-500 bg-violet-950/60 text-violet-200' : 'border-gray-700 text-gray-300 hover:bg-gray-800'}`}
+                >
+                  {portfolio.name}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete ${portfolio.name}`}
+                  onClick={() => void handleDelete(portfolio)}
+                  className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-gray-700 text-gray-400 hover:bg-gray-800 hover:text-rose-300"
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {detail && (
+        <section aria-label="Portfolio detail" className="space-y-4 rounded-xl border border-gray-800 bg-gray-900 p-5">
+          <div className="flex items-baseline justify-between">
+            <h3 className="text-lg font-semibold text-gray-100">{detail.name}</h3>
+            <p className="text-xs text-gray-500">marked at the latest candle close</p>
+          </div>
+
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-lg bg-gray-800/60 p-3">
+              <dt className="text-xs uppercase tracking-wide text-gray-500">Market value</dt>
+              <dd className="mt-1 text-lg font-semibold text-gray-100">{money(valuation?.total_market_value ?? 0)}</dd>
+            </div>
+            <div className="rounded-lg bg-gray-800/60 p-3">
+              <dt className="text-xs uppercase tracking-wide text-gray-500">Cost basis</dt>
+              <dd className="mt-1 text-lg font-semibold text-gray-100">{money(valuation?.total_cost_basis ?? 0)}</dd>
+            </div>
+            <div className="rounded-lg bg-gray-800/60 p-3">
+              <dt className="text-xs uppercase tracking-wide text-gray-500">Unrealized PnL</dt>
+              <dd className={`mt-1 text-lg font-semibold ${tone(valuation?.total_unrealized_pnl ?? 0)}`}>
+                {money(valuation?.total_unrealized_pnl ?? 0)}
+              </dd>
+            </div>
+            <div className="rounded-lg bg-gray-800/60 p-3">
+              <dt className="text-xs uppercase tracking-wide text-gray-500">7d vs BTC</dt>
+              <dd className={`mt-1 text-lg font-semibold ${tone(portfolioReturn - benchmarkReturn)}`}>
+                {pct(portfolioReturn - benchmarkReturn)}
+              </dd>
+            </div>
+          </dl>
+
+          <div className="rounded-lg bg-gray-800/40 p-3">
+            <p className="mb-1 text-xs uppercase tracking-wide text-gray-500">
+              Equity (7d) · portfolio {pct(portfolioReturn)} · BTC {pct(benchmarkReturn)}
+            </p>
+            <Sparkline values={series.map((point) => point.equity)} />
+          </div>
+
+          {valuation && valuation.missing_symbols.length > 0 && (
+            <p role="status" className="text-sm text-amber-300">
+              No prices yet for {valuation.missing_symbols.join(', ')}
+            </p>
+          )}
+
+          <form onSubmit={handleAdd} className="space-y-3 rounded-lg border border-gray-800 p-4">
+            <h4 className="text-sm font-semibold text-gray-200">Add a position</h4>
+            <div className="grid gap-3 sm:grid-cols-4">
+              <div>
+                <label htmlFor="position-symbol" className="mb-1 block text-xs text-gray-400">Symbol</label>
+                <input id="position-symbol" value={symbol} onChange={(event) => setSymbol(event.target.value)} placeholder="BTCUSDT" className="min-h-11 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 font-mono text-sm text-gray-100" />
+              </div>
+              <div>
+                <label htmlFor="position-side" className="mb-1 block text-xs text-gray-400">Side</label>
+                <select id="position-side" value={side} onChange={(event) => setSide(event.target.value as PortfolioSide)} className="min-h-11 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 text-sm text-gray-100">
+                  <option value="long">long</option>
+                  <option value="short">short</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="position-quantity" className="mb-1 block text-xs text-gray-400">Quantity</label>
+                <input id="position-quantity" value={quantity} onChange={(event) => setQuantity(event.target.value)} inputMode="decimal" className="min-h-11 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 text-sm text-gray-100" />
+              </div>
+              <div>
+                <label htmlFor="position-price" className="mb-1 block text-xs text-gray-400">Entry price</label>
+                <input id="position-price" value={price} onChange={(event) => setPrice(event.target.value)} inputMode="decimal" className="min-h-11 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 text-sm text-gray-100" />
+              </div>
+            </div>
+            <button type="submit" disabled={adding || !symbol.trim() || !quantity || !price} className="min-h-11 rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50">
+              {adding ? 'Adding…' : 'Add position'}
+            </button>
+          </form>
+
+          <div className="space-y-3">
+            <h4 className="text-sm font-semibold text-gray-200">Open positions</h4>
+            {openPositions.length === 0 ? (
+              <p className="text-sm text-gray-500">No open positions.</p>
+            ) : (
+              openPositions.map((position) => {
+                const markPrice = mark(position.symbol, position.side);
+                const valued = valuation?.positions.find(
+                  (row) => row.symbol === position.symbol && row.side === position.side,
+                );
+                return (
+                  <article key={position.id} aria-label={`Position ${position.symbol} ${position.side}`} className="rounded-lg border border-gray-800 p-4">
+                    <header className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="font-mono text-sm font-semibold text-gray-100">
+                        {position.symbol} <span className="ml-1 rounded bg-gray-800 px-1.5 py-0.5 text-xs text-gray-300">{position.side}</span>
+                      </p>
+                      <p className="text-xs text-gray-400">
+                        {position.quantity} @ {money(position.average_cost)}
+                      </p>
+                    </header>
+                    <dl className="mt-2 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+                      <div><dt className="text-xs text-gray-500">Mark</dt><dd className="text-gray-200">{markPrice === null ? '—' : money(markPrice)}</dd></div>
+                      <div><dt className="text-xs text-gray-500">Market value</dt><dd className="text-gray-200">{money(valued?.market_value ?? 0)}</dd></div>
+                      <div><dt className="text-xs text-gray-500">Unrealized</dt><dd className={tone(valued?.unrealized_pnl ?? 0)}>{money(valued?.unrealized_pnl ?? 0)}</dd></div>
+                      <div><dt className="text-xs text-gray-500">Allocation</dt><dd className="text-gray-200">{(valued?.allocation_pct ?? 0).toFixed(1)}%</dd></div>
+                    </dl>
+                    <p className="mt-1 text-xs text-gray-500">Realized: {money(position.realized_pnl)}</p>
+
+                    <form
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void handleEdit(position.id, position.symbol);
+                      }}
+                      className="mt-3 flex flex-wrap items-end gap-2"
+                    >
+                      <div>
+                        <label htmlFor={`edit-quantity-${position.id}`} className="mb-1 block text-xs text-gray-400">Edit quantity</label>
+                        <input id={`edit-quantity-${position.id}`} defaultValue={position.quantity} onChange={(event) => setEditQuantity((current) => ({ ...current, [position.id]: event.target.value }))} className="min-h-9 w-24 rounded-lg border border-gray-700 bg-gray-800 px-2 text-sm text-gray-100" />
+                      </div>
+                      <div>
+                        <label htmlFor={`edit-cost-${position.id}`} className="mb-1 block text-xs text-gray-400">Edit average cost</label>
+                        <input id={`edit-cost-${position.id}`} defaultValue={position.average_cost} onChange={(event) => setEditCost((current) => ({ ...current, [position.id]: event.target.value }))} className="min-h-9 w-24 rounded-lg border border-gray-700 bg-gray-800 px-2 text-sm text-gray-100" />
+                      </div>
+                      <button type="submit" disabled={savingId === position.id} className="min-h-9 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 disabled:opacity-50">
+                        Save {position.symbol}
+                      </button>
+                    </form>
+
+                    {closingId === position.id ? (
+                      <div className="mt-3 flex flex-wrap items-end gap-2">
+                        <div>
+                          <label htmlFor={`close-quantity-${position.id}`} className="mb-1 block text-xs text-gray-400">Close quantity</label>
+                          <input id={`close-quantity-${position.id}`} value={closeQuantity} onChange={(event) => setCloseQuantity(event.target.value)} className="min-h-9 w-24 rounded-lg border border-gray-700 bg-gray-800 px-2 text-sm text-gray-100" />
+                        </div>
+                        <div>
+                          <label htmlFor={`close-price-${position.id}`} className="mb-1 block text-xs text-gray-400">Close price</label>
+                          <input id={`close-price-${position.id}`} value={closePrice} onChange={(event) => setClosePrice(event.target.value)} className="min-h-9 w-24 rounded-lg border border-gray-700 bg-gray-800 px-2 text-sm text-gray-100" />
+                        </div>
+                        <button type="button" disabled={savingId === position.id} onClick={() => void handleClose(position.id, position.symbol)} className="min-h-9 rounded-lg bg-rose-600 px-3 text-sm font-medium text-white hover:bg-rose-500 disabled:opacity-50">
+                          Confirm close
+                        </button>
+                        <button type="button" onClick={() => setClosingId(null)} className="min-h-9 rounded-lg border border-gray-700 px-3 text-sm text-gray-300 hover:bg-gray-800">
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClosingId(position.id);
+                          setCloseQuantity(String(position.quantity));
+                          setClosePrice(markPrice === null ? '' : String(markPrice));
+                        }}
+                        className="mt-3 min-h-9 rounded-lg border border-rose-900 px-3 text-sm text-rose-300 hover:bg-rose-950/40"
+                      >
+                        Close {position.symbol}
+                      </button>
+                    )}
+                  </article>
+                );
+              })
+            )}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

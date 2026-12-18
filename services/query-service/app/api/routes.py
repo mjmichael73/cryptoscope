@@ -110,6 +110,20 @@ from app.api.schemas import (
     PatternShareOut,
     MarkovRegimeOut,
     RegimeStateOut,
+    PaChartPatternOut,
+    PaConfluenceOut,
+    PaMtfConsensusOut,
+    PaMtfIntervalOut,
+    PaMtfOut,
+    PaPatternPointOut,
+    PaStructureEventOut,
+    PaStructureOut,
+    PaSwingOut,
+    PaTrendlineOut,
+    PriceActionOut,
+    PortfolioPositionValuationOut,
+    PortfolioValuationOut,
+    PortfolioValuationRequest,
 )
 from app.domain import (
     anchored_vwap,
@@ -134,6 +148,7 @@ from app.domain import (
     monte_carlo,
     mtf,
     pattern_stats,
+    portfolio,
     regime,
     screening,
     sessions,
@@ -141,6 +156,17 @@ from app.domain import (
     volatility_cone,
     volume_profile,
     vpin,
+)
+from app.domain.price_action import (
+    chart_patterns as price_action_patterns,
+    mtf as price_action_mtf,
+    swings as price_action_swings,
+)
+from app.domain.price_action.models import (
+    ChartPattern,
+    ConfluenceFactor,
+    PatternPoint,
+    Trendline,
 )
 from app.domain.service import QueryService
 from app.infra.asset_search import search_assets, search_market_pairs
@@ -1549,6 +1575,151 @@ async def get_mtf_alignment(
     )
 
 
+def _round6(value: float) -> float:
+    return round(value, 6)
+
+
+def _confluence_out(factor: ConfluenceFactor) -> PaConfluenceOut:
+    return PaConfluenceOut(
+        source=factor.source,
+        detail=factor.detail,
+        distance_pct=_round6(factor.distance_pct),
+        direction=factor.direction,
+    )
+
+
+def _point_out(point: PatternPoint) -> PaPatternPointOut:
+    return PaPatternPointOut(
+        open_time_ms=point.open_time_ms, price=_round6(point.price)
+    )
+
+
+def _pattern_out(pattern: ChartPattern) -> PaChartPatternOut:
+    return PaChartPatternOut(
+        name=pattern.name,
+        family=pattern.family,
+        direction=pattern.direction,
+        status=pattern.status,
+        points=[_point_out(point) for point in pattern.points],
+        trigger=None if pattern.trigger is None else _round6(pattern.trigger),
+        invalidation=(
+            None if pattern.invalidation is None else _round6(pattern.invalidation)
+        ),
+        target=None if pattern.target is None else _round6(pattern.target),
+        breakout_ms=pattern.breakout_ms,
+        touches=pattern.touches,
+        confluence=[_confluence_out(factor) for factor in pattern.confluence],
+    )
+
+
+def _trendline_out(line: Trendline) -> PaTrendlineOut:
+    return PaTrendlineOut(
+        kind=line.kind,
+        slope_per_bar=_round6(line.slope_per_bar),
+        start_ms=line.start_ms,
+        end_ms=line.end_ms,
+        points=[_point_out(point) for point in line.points],
+        touches=line.touches,
+        broken=line.broken,
+        broken_at_ms=line.broken_at_ms,
+        channel_offset=(
+            None if line.channel_offset is None else _round6(line.channel_offset)
+        ),
+        channel_points=[_point_out(point) for point in line.channel_points],
+    )
+
+
+@router.get("/price-action", response_model=PriceActionOut)
+async def get_price_action(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    interval: IntervalParam = "1m",
+    from_ms: int | None = Query(default=None),
+    to_ms: int | None = Query(default=None),
+    lookback: int = Query(default=price_action_swings.DEFAULT_LOOKBACK),
+    tolerance_pct: float = Query(default=price_action_patterns.DEFAULT_TOLERANCE_PCT),
+    intervals: str = Query(default="5m,1h,1d"),
+    bars: int = Query(default=price_action_mtf.DEFAULT_BARS),
+) -> PriceActionOut:
+    """Market structure, chart patterns, trendlines, confluence, and MTF.
+
+    ``from_ms``/``to_ms`` default to the last 500 bars and are capped at 5,000
+    bars per request. ``intervals`` is the MTF ladder (at most four supported
+    candle intervals) and ``bars`` is the history read for each of them.
+    """
+    requested = [part.strip() for part in intervals.split(",") if part.strip()]
+    result = await _service(request).price_action(
+        tenant.id,
+        symbol,
+        interval,
+        from_ms,
+        to_ms,
+        lookback,
+        tolerance_pct,
+        requested,
+        bars,
+    )
+    return PriceActionOut(
+        symbol=symbol.strip().upper(),
+        interval=interval,
+        from_ms=result.from_ms,
+        to_ms=result.to_ms,
+        bars=result.bars,
+        close=_round6(result.close),
+        structure=PaStructureOut(
+            trend=result.structure.trend,
+            bias=result.structure.bias,
+            swings=[
+                PaSwingOut(
+                    kind=swing.kind,
+                    price=_round6(swing.price),
+                    open_time_ms=swing.open_time_ms,
+                    confirmed_at_ms=swing.confirmed_at_ms,
+                    label=swing.label,
+                )
+                for swing in result.structure.swings
+            ],
+            events=[
+                PaStructureEventOut(
+                    kind=event.kind,
+                    direction=event.direction,
+                    level=_round6(event.level),
+                    swing_time_ms=event.swing_time_ms,
+                    open_time_ms=event.open_time_ms,
+                    close=_round6(event.close),
+                    confluence=[
+                        _confluence_out(factor) for factor in event.confluence
+                    ],
+                )
+                for event in result.structure.events
+            ],
+        ),
+        patterns=[_pattern_out(pattern) for pattern in result.patterns],
+        trendlines=[_trendline_out(line) for line in result.trendlines],
+        mtf=PaMtfOut(
+            intervals=[
+                PaMtfIntervalOut(
+                    interval=row.interval,
+                    bars=row.bars,
+                    trend=row.trend,
+                    last_event=row.last_event,
+                    bias=row.bias,
+                    score=_round6(row.score),
+                )
+                for row in result.mtf.intervals
+            ],
+            consensus=PaMtfConsensusOut(
+                score=_round6(result.mtf.consensus.score),
+                label=result.mtf.consensus.label,
+                aligned=result.mtf.consensus.aligned,
+                total=result.mtf.consensus.total,
+            ),
+            conflicts=list(result.mtf.conflicts),
+        ),
+    )
+
+
 def _regime_segment(segment: regime.Segment) -> RegimeSegmentOut:
     return RegimeSegmentOut(
         regime=segment.regime,
@@ -2223,4 +2394,54 @@ async def export_candles(
         headers={
             "Content-Disposition": f'attachment; filename="{symbol}_{interval}_candles.csv"'
         },
+    )
+
+
+@router.post("/portfolio-valuation", response_model=PortfolioValuationOut)
+async def value_portfolio(
+    body: PortfolioValuationRequest,
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+) -> PortfolioValuationOut:
+    """Mark a set of holdings to the latest candle closes.
+
+    The command service owns the stored positions; this endpoint only prices
+    them, so the portfolio page reads positions from command-service and posts
+    them here. A symbol without candles is reported in ``missing_symbols``
+    instead of being valued at zero.
+    """
+    result = await _service(request).value_portfolio(
+        tenant.id,
+        [
+            portfolio.Holding(
+                symbol=holding.symbol,
+                side=holding.side,
+                quantity=holding.quantity,
+                average_cost=holding.average_cost,
+            )
+            for holding in body.positions
+        ],
+        body.interval,
+    )
+    return PortfolioValuationOut(
+        as_of_ms=result.as_of_ms,
+        positions=[
+            PortfolioPositionValuationOut(
+                symbol=position.symbol,
+                side=position.side,
+                quantity=position.quantity,
+                average_cost=position.average_cost,
+                price=position.price,
+                market_value=position.market_value,
+                cost_basis=position.cost_basis,
+                unrealized_pnl=position.unrealized_pnl,
+                unrealized_pnl_pct=position.unrealized_pnl_pct,
+                allocation_pct=position.allocation_pct,
+            )
+            for position in result.positions
+        ],
+        total_market_value=result.total_market_value,
+        total_cost_basis=result.total_cost_basis,
+        total_unrealized_pnl=result.total_unrealized_pnl,
+        missing_symbols=list(result.missing_symbols),
     )

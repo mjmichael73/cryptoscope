@@ -117,3 +117,60 @@ class CreatePaperPortfolio:
     idempotency_key: str
     strategy_id: str
     initial_equity: float = 10_000.0
+
+
+@dataclass(frozen=True)
+class CreatePortfolio:
+    """Open a manually tracked book of holdings."""
+
+    tenant_id: str
+    idempotency_key: str
+    name: str
+
+
+@dataclass(frozen=True)
+class UpdatePortfolio:
+    tenant_id: str
+    portfolio_id: str
+    name: str
+
+
+@dataclass(frozen=True)
+class AddPortfolioPosition:
+    """Enter or add to a holding.
+
+    An open position on the same symbol and side is averaged into; otherwise a
+    new position opens. ``price`` is the fill price of this entry.
+    """
+
+    tenant_id: str
+    portfolio_id: str
+    symbol: str
+    quantity: float
+    price: float
+    side: str = "long"
+
+
+@dataclass(frozen=True)
+class UpdatePortfolioPosition:
+    """Reconcile a position with the broker record.
+
+    Both fields are absolute values, not deltas; realized PnL is untouched.
+    """
+
+    tenant_id: str
+    portfolio_id: str
+    position_id: str
+    quantity: float
+    average_cost: float
+
+
+@dataclass(frozen=True)
+class ClosePortfolioPosition:
+    """Close part or all of a position at ``price``, realizing PnL."""
+
+    tenant_id: str
+    portfolio_id: str
+    position_id: str
+    quantity: float
+    price: float

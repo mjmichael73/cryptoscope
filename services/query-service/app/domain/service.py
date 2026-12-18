@@ -37,6 +37,7 @@ from app.domain import (
     orderflow,
     pattern_stats,
     patterns,
+    portfolio,
     regime,
     replay,
     risk,
@@ -50,6 +51,12 @@ from app.domain import (
 )
 from app.domain.errors import UnavailableError, ValidationError
 from app.domain.models import Candle, DepthSnapshot, IndicatorPoint, LargePrint, SymbolSummary
+from app.domain.price_action import (
+    build as price_action_build,
+    chart_patterns as price_action_patterns,
+    mtf as price_action_mtf,
+    swings as price_action_swings,
+)
 from app.domain.repository import ReadRepository, TickRepository
 
 _INTERVALS = {"1m", "5m", "1h", "1d"}
@@ -133,6 +140,58 @@ class QueryService:
         if from_ms > to_ms:
             raise ValidationError("from_ms must not be after to_ms")
         return await self._repo.candles(tenant_id, symbol.upper(), interval, from_ms, to_ms)
+
+    async def value_portfolio(
+        self,
+        tenant_id: str,
+        holdings: list[portfolio.Holding],
+        interval: str = "1m",
+    ) -> portfolio.PortfolioValuation:
+        """Mark manually tracked holdings to the latest candle closes.
+
+        Symbols are normalized and de-duplicated before one batched latest-
+        candle read prices every position. A holding without a candle is
+        reported as missing rather than valued at zero.
+        """
+        self._check_interval(interval)
+        if not holdings:
+            raise ValidationError("at least one position is required")
+        if len(holdings) > portfolio.MAX_PORTFOLIO_HOLDINGS:
+            raise ValidationError(
+                f"at most {portfolio.MAX_PORTFOLIO_HOLDINGS} positions per request"
+            )
+
+        normalized: list[portfolio.Holding] = []
+        for holding in holdings:
+            symbol = holding.symbol.strip().upper()
+            if not symbol:
+                raise ValidationError("symbol is required")
+            if len(symbol) > 32:
+                raise ValidationError("symbol must be at most 32 characters")
+            if holding.side not in portfolio.POSITION_SIDES:
+                raise ValidationError("side must be long or short")
+            if holding.quantity <= 0:
+                raise ValidationError("quantity must be positive")
+            if holding.average_cost < 0:
+                raise ValidationError("average_cost must not be negative")
+            normalized.append(
+                portfolio.Holding(
+                    symbol=symbol,
+                    side=holding.side,
+                    quantity=holding.quantity,
+                    average_cost=holding.average_cost,
+                )
+            )
+
+        symbols = list(dict.fromkeys(h.symbol for h in normalized))
+        candles = await self._repo.latest_candles(tenant_id, symbols, interval)
+        prices = {
+            symbol: portfolio.PricePoint(
+                open_time_ms=candle.open_time_ms, price=candle.close
+            )
+            for symbol, candle in candles.items()
+        }
+        return portfolio.value(normalized, prices)
 
     async def get_indicator(
         self,
@@ -1081,6 +1140,67 @@ class QueryService:
             )
         return mtf.build(series)
 
+    async def price_action(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        from_ms: int | None = None,
+        to_ms: int | None = None,
+        lookback: int = price_action_swings.DEFAULT_LOOKBACK,
+        tolerance_pct: float = price_action_patterns.DEFAULT_TOLERANCE_PCT,
+        intervals: list[str] | None = None,
+        bars: int = price_action_mtf.DEFAULT_BARS,
+    ) -> price_action_build.PriceActionReport:
+        """Structure, patterns, trendlines, confluence, and MTF for one window.
+
+        Every parameter is validated before the first read. The chart window
+        defaults to the last ``DEFAULT_WINDOW_BARS`` bars and is capped at the
+        screener's bar limit; each MTF interval is its own tenant-scoped read
+        ending at the same time, so the cost is bounded by the ladder size.
+        """
+        self._check_interval(interval)
+        normalized = symbol.strip().upper()
+        if not normalized:
+            raise ValidationError("symbol is required")
+        if from_ms is not None and from_ms < 0:
+            raise ValidationError("from_ms must not be negative")
+        if to_ms is not None and to_ms < 0:
+            raise ValidationError("to_ms must not be negative")
+        end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
+        step_ms = screening.INTERVAL_MS[interval]
+        start_ms = (
+            from_ms
+            if from_ms is not None
+            else max(end_ms - price_action_build.DEFAULT_WINDOW_BARS * step_ms, 0)
+        )
+        if start_ms > end_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        if (end_ms - start_ms) // step_ms > screening.MAX_BARS:
+            raise ValidationError(
+                f"at most {screening.MAX_BARS} bars are allowed; "
+                "narrow the window or use a coarser interval"
+            )
+        checked_lookback = price_action_swings.checked_lookback(lookback)
+        checked_tolerance = price_action_patterns.checked_tolerance(tolerance_pct)
+        requested = price_action_mtf.checked_intervals(
+            intervals if intervals is not None else list(price_action_mtf.DEFAULT_INTERVALS)
+        )
+        checked_bars = price_action_mtf.checked_bars(bars)
+
+        candles = await self._repo.candles(
+            tenant_id, normalized, interval, start_ms, end_ms
+        )
+        series: dict[str, list[Candle]] = {}
+        for name in requested:
+            span = checked_bars * screening.INTERVAL_MS[name]
+            series[name] = await self._repo.candles(
+                tenant_id, normalized, name, end_ms - span, end_ms
+            )
+        report = price_action_build.assemble(
+            candles, series, checked_lookback, checked_tolerance
+        )
+        return replace(report, from_ms=start_ms, to_ms=end_ms)
     async def regime_timeline(
         self,
         tenant_id: str,

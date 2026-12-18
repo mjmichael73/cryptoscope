@@ -241,3 +241,59 @@ class CopilotMessageRequest(BaseModel):
 class CopilotReplyOut(BaseModel):
     message: CopilotMessageOut
     tool: dict[str, Any] | None = None
+
+
+class CreatePortfolioRequest(BaseModel):
+    """Open a manually tracked book of holdings."""
+
+    name: str = Field(min_length=1, max_length=128)
+
+
+class PortfolioOut(BaseModel):
+    id: str
+    tenant_id: str
+    name: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class PortfolioPositionOut(BaseModel):
+    id: str
+    portfolio_id: str
+    tenant_id: str
+    symbol: str
+    side: str
+    quantity: float
+    average_cost: float
+    realized_pnl: float
+    opened_at: datetime
+    closed_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class PortfolioDetailOut(PortfolioOut):
+    """A portfolio together with every position it holds."""
+
+    positions: list[PortfolioPositionOut]
+
+
+class AddPortfolioPositionRequest(BaseModel):
+    """Enter a holding; the same side and symbol is averaged in."""
+
+    symbol: str = Field(min_length=1, max_length=32)
+    side: str = Field(default="long", pattern="^(long|short)$")
+    quantity: float = Field(gt=0)
+    price: float = Field(gt=0)
+
+
+class UpdatePortfolioPositionRequest(BaseModel):
+    """Absolute values used to reconcile a position with the broker."""
+
+    quantity: float = Field(ge=0)
+    average_cost: float = Field(ge=0)
+
+
+class ClosePortfolioPositionRequest(BaseModel):
+    quantity: float = Field(gt=0)
+    price: float = Field(gt=0)

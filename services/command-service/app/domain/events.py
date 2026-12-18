@@ -10,6 +10,8 @@ from __future__ import annotations
 from cryptoscope_shared.events import (
     ALERT_RULE_CREATED,
     ALERT_RULE_DELETED,
+    PORTFOLIO_POSITION_CLOSED,
+    PORTFOLIO_POSITION_OPENED,
     WATCHLIST_CREATED,
     WATCHLIST_DELETED,
     WATCHLIST_UPDATED,
@@ -82,4 +84,54 @@ def alert_rule_deleted(tenant_id: str, rule_id: str, symbol: str) -> DomainEvent
         aggregate_id=rule_id,
         tenant_id=tenant_id,
         data={"id": rule_id, "symbol": symbol},
+    )
+
+
+def portfolio_position_opened(
+    tenant_id: str,
+    portfolio_id: str,
+    position_id: str,
+    symbol: str,
+    side: str,
+    quantity: float,
+    price: float,
+) -> DomainEvent:
+    return DomainEvent(
+        event_type=PORTFOLIO_POSITION_OPENED,
+        aggregate_id=position_id,
+        tenant_id=tenant_id,
+        data={
+            "portfolio_id": portfolio_id,
+            "id": position_id,
+            "symbol": symbol,
+            "side": side,
+            "quantity": quantity,
+            "price": price,
+        },
+    )
+
+
+def portfolio_position_closed(
+    tenant_id: str,
+    portfolio_id: str,
+    position_id: str,
+    symbol: str,
+    side: str,
+    quantity: float,
+    price: float,
+    realized_pnl: float,
+) -> DomainEvent:
+    return DomainEvent(
+        event_type=PORTFOLIO_POSITION_CLOSED,
+        aggregate_id=position_id,
+        tenant_id=tenant_id,
+        data={
+            "portfolio_id": portfolio_id,
+            "id": position_id,
+            "symbol": symbol,
+            "side": side,
+            "quantity": quantity,
+            "price": price,
+            "realized_pnl": realized_pnl,
+        },
     )

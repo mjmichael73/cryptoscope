@@ -10,6 +10,7 @@ const links = [
   { to: '/strategy-lab', label: 'Strategy Lab', icon: '⚗' },
   { to: '/copilot', label: 'Copilot', icon: '✦' },
   { to: '/watchlists', label: 'Watchlists', icon: '☰' },
+  { to: '/portfolio', label: 'Portfolio', icon: '◫' },
   { to: '/alert-rules', label: 'Alert Rules', icon: '⚑' },
   { to: '/notifications', label: 'Notifications', icon: '✉' },
   { to: '/triggers', label: 'Triggers', icon: '⚡' },
