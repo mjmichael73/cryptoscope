@@ -1253,3 +1253,17 @@ class PortfolioValuationOut(BaseModel):
     total_cost_basis: float
     total_unrealized_pnl: float
     missing_symbols: list[str]
+
+
+class AnomalyOut(BaseModel):
+    """One ranked anomaly: what kind, when, and how many sigma out."""
+
+    symbol: str
+    kind: str
+    open_time_ms: int
+    price: float
+    value: float
+    mean: float
+    stddev: float
+    score: float
+    severity: str

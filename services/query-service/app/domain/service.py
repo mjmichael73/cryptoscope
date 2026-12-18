@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 
 from app.domain import (
     anchored_vwap,
+    anomaly,
     book_imbalance,
     cascades,
     chart_types,
@@ -192,6 +193,53 @@ class QueryService:
             for symbol, candle in candles.items()
         }
         return portfolio.value(normalized, prices)
+
+    async def scan_anomalies(
+        self,
+        tenant_id: str,
+        interval: str = "1h",
+        days: int = 7,
+        sigma: float = anomaly.DEFAULT_SIGMA,
+        benchmark: str | None = "BTCUSDT",
+        symbol: str | None = None,
+        to_ms: int | None = None,
+    ) -> list[anomaly.AnomalyHit]:
+        """Rank unusual events across every tracked symbol from one read.
+
+        The window and sigma validation is shared with the screener, so the
+        radar accepts exactly what the screener does. Large prints are only
+        scanned for an explicit symbol (that read is per symbol), and the
+        spread detector pairs each symbol with ``benchmark``.
+        """
+        window_ms = screening.checked_window(interval, days)
+        sigma = screening.checked_sigma(sigma)
+        end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
+        start_ms = end_ms - window_ms - screening.INTERVAL_MS[interval]
+
+        series = await self._repo.screener_candles(
+            tenant_id, interval, start_ms, end_ms
+        )
+
+        prints: dict[str, list[LargePrint]] | None = None
+        if symbol:
+            clean_symbol = symbol.strip().upper()
+            if not clean_symbol:
+                raise ValidationError("symbol must not be empty")
+            prints = {
+                clean_symbol: await self._repo.large_prints(
+                    tenant_id,
+                    clean_symbol,
+                    start_ms,
+                    end_ms,
+                    0.0,
+                    MAX_LARGE_PRINTS,
+                )
+            }
+
+        clean_benchmark = (benchmark or "").strip().upper() or None
+        return anomaly.scan(
+            series, sigma=sigma, benchmark=clean_benchmark, prints=prints
+        )
 
     async def get_indicator(
         self,

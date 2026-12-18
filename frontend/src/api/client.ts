@@ -1,11 +1,14 @@
 import { clearSession, loadSession, saveSession } from '../auth/storage';
 import { oidcConfigFromEnv, refreshToken } from '../auth/oidc';
+import { readSse } from '../lib/sse';
 import type {
   AlertRule,
   AlertInsights,
   AnchoredVwapSeries,
   AlertTemplate,
   AlertTrigger,
+  Anomaly,
+  AnomalyParams,
   AssetSearchCoin,
   BackfillJob,
   BacktestRun,
@@ -126,6 +129,16 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
 function alertApi<T>(path: string, init?: RequestInit): Promise<T> {
   return api(path, init);
+}
+
+function anomalyQuery(params: AnomalyParams): string {
+  const p = new URLSearchParams();
+  if (params.interval) p.set('interval', params.interval);
+  if (params.days) p.set('days', String(params.days));
+  if (params.sigma !== undefined) p.set('sigma', String(params.sigma));
+  if (params.benchmark) p.set('benchmark', params.benchmark);
+  if (params.symbol) p.set('symbol', params.symbol);
+  return p.toString();
 }
 
 export const client = {
@@ -1050,6 +1063,39 @@ export const client = {
     return api('/v1/portfolio-valuation', {
       method: 'POST',
       body: JSON.stringify({ positions, interval }),
+    });
+  },
+
+  listAnomalies(params: AnomalyParams = {}): Promise<Anomaly[]> {
+    return api(`/v1/anomalies?${anomalyQuery(params)}`);
+  },
+
+  /**
+   * Live radar feed. Resolves when the stream closes; pass a signal to stop it.
+   * Uses fetch rather than EventSource because the gateway wants a bearer
+   * token, which EventSource cannot send.
+   */
+  async streamAnomalies(
+    params: AnomalyParams,
+    onHit: (hit: Anomaly) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const headers = new Headers({ Accept: 'text/event-stream' });
+    const session = loadSession();
+    if (session) headers.set('Authorization', `Bearer ${session.accessToken}`);
+    const response = await fetch(
+      `${GATEWAY}/v1/anomalies/stream?${anomalyQuery(params)}`,
+      { headers, signal },
+    );
+    if (!response.ok || !response.body) {
+      throw new Error(`Radar stream failed: HTTP ${response.status}`);
+    }
+    await readSse(response.body, (data) => {
+      try {
+        onHit(JSON.parse(data) as Anomaly);
+      } catch {
+        // A malformed frame is skipped rather than breaking the stream.
+      }
     });
   },
 };

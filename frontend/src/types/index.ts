@@ -1578,3 +1578,30 @@ export interface PortfolioValuation {
   total_unrealized_pnl: number;
   missing_symbols: string[];
 }
+
+export type AnomalyKind =
+  | 'volume_spike'
+  | 'volatility_burst'
+  | 'price_jump'
+  | 'spread_blowout'
+  | 'large_print';
+
+export interface Anomaly {
+  symbol: string;
+  kind: AnomalyKind;
+  open_time_ms: number;
+  price: number;
+  value: number;
+  mean: number;
+  stddev: number;
+  score: number;
+  severity: 'high' | 'extreme';
+}
+
+export interface AnomalyParams {
+  interval?: string;
+  days?: number;
+  sigma?: number;
+  benchmark?: string;
+  symbol?: string;
+}

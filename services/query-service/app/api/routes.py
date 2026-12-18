@@ -11,6 +11,7 @@ import csv
 import io
 import json
 from collections.abc import AsyncIterator
+from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -124,9 +125,11 @@ from app.api.schemas import (
     PortfolioPositionValuationOut,
     PortfolioValuationOut,
     PortfolioValuationRequest,
+    AnomalyOut,
 )
 from app.domain import (
     anchored_vwap,
+    anomaly,
     book_imbalance,
     cascades,
     chart_types,
@@ -2444,4 +2447,83 @@ async def value_portfolio(
         total_cost_basis=result.total_cost_basis,
         total_unrealized_pnl=result.total_unrealized_pnl,
         missing_symbols=list(result.missing_symbols),
+    )
+
+
+def _anomaly_out(hit: anomaly.AnomalyHit) -> AnomalyOut:
+    return AnomalyOut(
+        symbol=hit.symbol,
+        kind=hit.kind,
+        open_time_ms=hit.open_time_ms,
+        price=hit.price,
+        value=hit.value,
+        mean=hit.mean,
+        stddev=hit.stddev,
+        score=hit.score,
+        severity=hit.severity,
+    )
+
+
+@router.get("/anomalies", response_model=list[AnomalyOut])
+async def get_anomalies(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    interval: IntervalParam = "1h",
+    days: int = Query(default=7, ge=1, le=30),
+    sigma: float = Query(default=anomaly.DEFAULT_SIGMA),
+    benchmark: str = Query(default="BTCUSDT", max_length=32),
+    symbol: str | None = Query(default=None, max_length=32),
+    to_ms: int | None = Query(default=None),
+) -> list[AnomalyOut]:
+    """Rank unusual events across every tracked symbol.
+
+    ``sigma`` is the z-score threshold (0.5-5), ``benchmark`` enables the
+    spread detector, and ``symbol`` also scans that symbol's large prints.
+    """
+    hits = await _service(request).scan_anomalies(
+        tenant.id, interval, days, sigma, benchmark, symbol, to_ms
+    )
+    return [_anomaly_out(hit) for hit in hits]
+
+
+@router.get("/anomalies/stream")
+async def stream_anomalies(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    interval: IntervalParam = "1h",
+    days: int = Query(default=7, ge=1, le=30),
+    sigma: float = Query(default=anomaly.DEFAULT_SIGMA),
+    benchmark: str = Query(default="BTCUSDT", max_length=32),
+    symbol: str | None = Query(default=None, max_length=32),
+    to_ms: int | None = Query(default=None),
+    once: bool = Query(default=False),
+    every_seconds: float = Query(default=5.0, ge=0.1, le=60.0),
+) -> StreamingResponse:
+    """Live radar feed as server-sent events.
+
+    Each frame carries one hit not yet sent on this connection; the ranked
+    scan repeats every ``every_seconds``. ``once=true`` streams a single scan
+    and closes, so the endpoint is testable without a timer.
+    """
+    service = _service(request)
+
+    async def scan() -> list[anomaly.AnomalyHit]:
+        return await service.scan_anomalies(
+            tenant.id, interval, days, sigma, benchmark, symbol, to_ms
+        )
+
+    async def frames() -> AsyncIterator[str]:
+        async for fresh in anomaly.stream_hits(
+            scan, every_seconds=every_seconds, once=once
+        ):
+            if not fresh:
+                yield ": keep-alive\n\n"
+                continue
+            for hit in fresh:
+                yield f"event: anomaly\ndata: {json.dumps(asdict(hit))}\n\n"
+
+    return StreamingResponse(
+        frames(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

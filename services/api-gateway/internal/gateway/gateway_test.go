@@ -2141,3 +2141,35 @@ func TestPortfolioValuationRouteProxiesToQueryService(t *testing.T) {
 		t.Fatalf("expected 200 from valuation proxy, got %d: %s", w.Code, w.Body.String())
 	}
 }
+
+func TestAnomalyRoutesProxyToQueryService(t *testing.T) {
+	cases := []string{"/v1/anomalies", "/v1/anomalies/stream"}
+	requests := make(chan string, len(cases))
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("X-Tenant-Id")
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+
+	gw := New(nil, &config.Config{
+		DevMode:     true,
+		CommandHTTP: "http://localhost:18002",
+		QueryHTTP:   backend.URL,
+		AlertHTTP:   "http://localhost:18003",
+	}, newSlog(&strings.Builder{}), nil, nil)
+
+	for _, path := range cases {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("X-Tenant-Id", "tenant-test")
+		w := httptest.NewRecorder()
+		gw.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s: expected proxy 200, got %d", path, w.Code)
+		}
+		want := "GET " + path + " tenant-test"
+		if got := <-requests; got != want {
+			t.Fatalf("query service received %q, want %q", got, want)
+		}
+	}
+}

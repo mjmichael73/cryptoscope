@@ -205,6 +205,10 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Delete("/v1/portfolios/*", g.proxyToCommand)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/portfolios/*", g.proxyToCommand)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/portfolio-valuation", g.proxyToQuery)
+	// The anomaly radar is a query-side analytics read; its stream is a plain
+	// SSE response proxied like replay.
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/anomalies", g.proxyToQuery)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/anomalies/stream", g.proxyToQuery)
 
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/alert-rules", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/alert-rules/*", g.proxyToAlert)
