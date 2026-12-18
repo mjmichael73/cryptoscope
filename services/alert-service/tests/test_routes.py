@@ -782,3 +782,51 @@ class TestReplayTriggers:
         )
 
         assert resp.status_code == 422
+
+
+class TestDerivativeRoutes:
+    async def test_lists_samples_for_a_symbol(self, client: AsyncClient, monkeypatch) -> None:
+        from app.infra import derivatives_store
+
+        async def fake_list(session, symbol, limit, since_ms=None):
+            assert symbol == "BTCUSDT"
+            assert limit == 2
+            return [
+                SimpleNamespace(
+                    symbol="BTCUSDT",
+                    ts_millis=1,
+                    funding_rate=0.0001,
+                    mark_price=100.0,
+                    open_interest=5.0,
+                    long_short_ratio=1.5,
+                    source="binance",
+                ),
+                SimpleNamespace(
+                    symbol="BTCUSDT",
+                    ts_millis=2,
+                    funding_rate=0.0002,
+                    mark_price=101.0,
+                    open_interest=6.0,
+                    long_short_ratio=1.6,
+                    source="binance",
+                ),
+            ]
+
+        monkeypatch.setattr(derivatives_store, "list_samples", fake_list)
+        resp = await client.get(
+            "/v1/derivatives", params={"symbol": " btcusdt ", "limit": 2}
+        )
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert [row["ts_ms"] for row in body] == [1, 2]
+        assert body[0]["annualized_funding_pct"] == pytest.approx(10.95)
+
+    async def test_requires_symbol(self, client: AsyncClient) -> None:
+        assert (await client.get("/v1/derivatives")).status_code == 422
+
+    async def test_requires_tenant_header(self, app: FastAPI) -> None:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as ac:
+            resp = await ac.get("/v1/derivatives", params={"symbol": "BTCUSDT"})
+        assert resp.status_code == 401

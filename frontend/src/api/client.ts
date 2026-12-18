@@ -27,6 +27,7 @@ import type {
   DataQualityReport,
   DeliveryAttempt,
   DepthBook,
+  DerivativeSample,
   DivergenceRadarReport,
   EntropyReport,
   FibonacciReport,
@@ -1068,6 +1069,11 @@ export const client = {
 
   listAnomalies(params: AnomalyParams = {}): Promise<Anomaly[]> {
     return api(`/v1/anomalies?${anomalyQuery(params)}`);
+  },
+
+  listDerivatives(symbol: string, limit = 100): Promise<DerivativeSample[]> {
+    const p = new URLSearchParams({ symbol, limit: String(limit) });
+    return api(`/v1/derivatives?${p}`);
   },
 
   /**

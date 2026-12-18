@@ -78,6 +78,22 @@ class Settings(BaseServiceSettings):
     webhook_url: str = Field(default="", alias="ALERT_WEBHOOK_URL")
     webhook_auth_header: str = Field(default="", alias="ALERT_WEBHOOK_AUTH")
 
+    # Derivatives poller: funding/open-interest samples behind the chart
+    # overlay and the funding alert rules. Off by default so tests and a bare
+    # stack make no outbound calls; the Compose stack turns it on.
+    derivatives_poll_enabled: bool = Field(
+        default=False, alias="DERIVATIVES_POLL_ENABLED"
+    )
+    derivatives_poll_seconds: float = Field(
+        default=60.0, alias="DERIVATIVES_POLL_SECONDS"
+    )
+    derivatives_symbols: str = Field(
+        default="BTCUSDT,ETHUSDT", alias="DERIVATIVES_SYMBOLS"
+    )
+    binance_futures_url: str = Field(
+        default="https://fapi.binance.com", alias="BINANCE_FUTURES_URL"
+    )
+
     @property
     def sqlalchemy_dsn(self) -> str:
         dsn = self.postgres_dsn

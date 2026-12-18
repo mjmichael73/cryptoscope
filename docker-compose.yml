@@ -386,6 +386,11 @@ services:
       INTERNAL_AUTH_TOKEN: ${INTERNAL_AUTH_TOKEN:?Set INTERNAL_AUTH_TOKEN in .env}
       # Async price-history backfill reads candles through query-service.
       QUERY_SERVICE_URL: http://query-service:8001
+      # Derivatives poller: funding/open-interest samples for the overlay and
+      # funding alert rules. On in the local stack; tests leave it off.
+      DERIVATIVES_POLL_ENABLED: ${DERIVATIVES_POLL_ENABLED:-true}
+      DERIVATIVES_POLL_SECONDS: ${DERIVATIVES_POLL_SECONDS:-60}
+      DERIVATIVES_SYMBOLS: ${DERIVATIVES_SYMBOLS:-BTCUSDT,ETHUSDT}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       OTEL_SERVICE_NAMESPACE: cryptoscope
       # --- Notification channels (all optional, empty = disabled) ---

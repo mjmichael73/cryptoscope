@@ -29,6 +29,10 @@ def test_comparator_covers_every_kind() -> None:
         "spread_zscore_above",
         "spread_percentile_above",
         "spread_percentile_below",
+        "delta_divergence",
+        "absorption",
+        "funding_above",
+        "funding_below",
     }
 
 

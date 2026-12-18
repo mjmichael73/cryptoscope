@@ -16,6 +16,7 @@ from app.infra.backfill import BackfillWorker
 from app.infra.backtest_worker import BacktestWorker
 from app.infra.consumer import AlertEngine
 from app.infra.db import build_engine, build_session_factory
+from app.infra.derivatives_store import DerivativePoller
 from app.infra.history import PriceHistory
 from app.infra.history_store import load_recent
 from app.infra.notification_worker import NotificationWorker
@@ -131,6 +132,28 @@ async def lifespan(app: FastAPI) -> Any:
     app.state.notification_worker = notification_worker
     notification_task = asyncio.create_task(notification_worker.run())
 
+    # The derivatives poller stores funding/open-interest samples and feeds
+    # funding rules through the same trigger path as candles. It is opt-in so
+    # a bare stack (and the tests) make no outbound exchange calls.
+    derivative_poller = DerivativePoller(
+        session_factory=app.state.session_factory,
+        engine=alert_engine,
+        symbols=[
+            item.strip()
+            for item in settings.derivatives_symbols.split(",")
+            if item.strip()
+        ],
+        logger=logger,
+        base_url=settings.binance_futures_url,
+        interval_seconds=settings.derivatives_poll_seconds,
+    )
+    app.state.derivative_poller = derivative_poller
+    derivative_task = (
+        asyncio.create_task(derivative_poller.run())
+        if settings.derivatives_poll_enabled
+        else None
+    )
+
     logger.info("alert service started", port=settings.http_port)
     try:
         yield
@@ -139,8 +162,14 @@ async def lifespan(app: FastAPI) -> Any:
         backfill_task.cancel()
         backtest_task.cancel()
         notification_task.cancel()
+        if derivative_task is not None:
+            derivative_task.cancel()
         await asyncio.gather(
-            backfill_task, backtest_task, notification_task, return_exceptions=True
+            backfill_task,
+            backtest_task,
+            notification_task,
+            *([derivative_task] if derivative_task is not None else []),
+            return_exceptions=True,
         )
         await consumer.stop()
         await producer.stop()

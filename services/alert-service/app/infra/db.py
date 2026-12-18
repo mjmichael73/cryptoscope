@@ -352,3 +352,26 @@ class PaperFillModel(Base):
     reason: Mapped[str] = mapped_column(String(16), nullable=False)
     fill_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class DerivativeSampleModel(Base):
+    """One derivatives observation for a perpetual market.
+
+    Exchange-level market data shared by every tenant (funding is the same for
+    everyone), so the row carries no tenant_id; the API still requires an
+    authenticated tenant before reading it. The poller is the only writer, and
+    the (symbol, timestamp) key makes a redelivered sample converge.
+    """
+
+    __tablename__ = "derivative_samples"
+
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    ts_millis: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    funding_rate: Mapped[float] = mapped_column(Float, nullable=False)
+    mark_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    open_interest: Mapped[float | None] = mapped_column(Float, nullable=True)
+    long_short_ratio: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="binance")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

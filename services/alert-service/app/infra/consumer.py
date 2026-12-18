@@ -4,12 +4,13 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from cryptoscope_shared.comparators import Comparator
+from cryptoscope_shared.comparators import FUNDING_COMPARATORS, Comparator
 from cryptoscope_shared.events import ALERT_RULE_DELETED, CANDLE_UPDATED, DomainEvent
 from cryptoscope_shared.expressions import expression_symbols
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.domain.derivatives import DerivativeSample, evaluate_funding
 from app.domain.evaluation import (
     evaluate,
     evaluate_expression,
@@ -255,25 +256,52 @@ class AlertEngine:
                     AlertRuleModel.status == "active",
                 )
             )
-            models = result.scalars().all()
-            return [
-                AlertRule(
-                    id=m.id,
-                    tenant_id=m.tenant_id,
-                    symbol=m.symbol,
-                    comparator=Comparator(m.comparator),
-                    threshold=m.threshold,
-                    status=AlertRuleStatus(m.status),
-                    created_at=m.created_at,
-                    updated_at=m.updated_at,
-                    interval=m.interval,
-                    window_seconds=m.window_seconds,
-                    cooldown_seconds=m.cooldown_seconds,
-                    symbol_b=m.symbol_b,
-                    expression=m.expression,
+            return [self._to_rule(m) for m in result.scalars().all()]
+
+    @staticmethod
+    def _to_rule(m: Any) -> AlertRule:
+        return AlertRule(
+            id=m.id,
+            tenant_id=m.tenant_id,
+            symbol=m.symbol,
+            comparator=Comparator(m.comparator),
+            threshold=m.threshold,
+            status=AlertRuleStatus(m.status),
+            created_at=m.created_at,
+            updated_at=m.updated_at,
+            interval=m.interval,
+            window_seconds=m.window_seconds,
+            cooldown_seconds=m.cooldown_seconds,
+            symbol_b=m.symbol_b,
+            expression=m.expression,
+        )
+
+    async def evaluate_funding(self, sample: DerivativeSample) -> None:
+        """Evaluate active funding rules against one derivatives sample.
+
+        Funding rules are not driven by candle events, so they are matched by
+        symbol and comparator across tenants. The trigger write and the
+        notification enqueue reuse the candle path, cooldown included.
+        """
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(AlertRuleModel).where(
+                    AlertRuleModel.symbol == sample.symbol,
+                    AlertRuleModel.comparator.in_(sorted(FUNDING_COMPARATORS)),
+                    AlertRuleModel.status == "active",
                 )
-                for m in models
-            ]
+            )
+            rules = [self._to_rule(m) for m in result.scalars().all()]
+
+        for rule in rules:
+            if await self._cooldown_active(rule):
+                self._log_cooldown(rule)
+                continue
+            triggered, current_value = evaluate_funding(
+                rule.comparator.value, rule.threshold, sample.funding_rate
+            )
+            if triggered:
+                await self._fire_trigger(rule, current_value, rule.tenant_id)
 
     async def _cooldown_active(self, rule: AlertRule) -> bool:
         """True when the rule fired within its cooldown window."""

@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Any
 
 import httpx
 from cryptoscope_shared.expressions import ExpressionError, canonical_expression, expression_symbols
@@ -25,6 +25,7 @@ from app.api.schemas import (
     BacktestTriggerOut,
     DeliveryAttemptOut,
     DeliveryOut,
+    DerivativeSampleOut,
     DigestOut,
     HealthResponse,
     NotificationChannelIn,
@@ -1113,3 +1114,39 @@ async def list_notification_digests(
         )
         for row in rows
     ]
+
+
+def _derivative_out(row: Any) -> DerivativeSampleOut:
+    from app.domain.derivatives import annualized_funding_pct
+
+    return DerivativeSampleOut(
+        symbol=row.symbol,
+        ts_ms=row.ts_millis,
+        funding_rate=row.funding_rate,
+        annualized_funding_pct=annualized_funding_pct(row.funding_rate),
+        mark_price=row.mark_price,
+        open_interest=row.open_interest,
+        long_short_ratio=row.long_short_ratio,
+        source=row.source,
+    )
+
+
+@router.get("/v1/derivatives", response_model=list[DerivativeSampleOut])
+async def list_derivative_samples(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    symbol: str = Query(min_length=1, max_length=32),
+    limit: int = Query(default=100, ge=1, le=500),
+    since_ms: int | None = Query(default=None),
+) -> list[DerivativeSampleOut]:
+    """Funding, open interest and long/short history for one perpetual symbol.
+
+    Samples are exchange-level market data written by the derivatives poller,
+    newest last. They are not tenant-ingested, so every tenant sees the same
+    series, but the tenant header is still required.
+    """
+    from app.infra.derivatives_store import list_samples
+
+    async with session_factory() as session:
+        rows = await list_samples(session, symbol.strip().upper(), limit, since_ms)
+    return [_derivative_out(row) for row in rows]

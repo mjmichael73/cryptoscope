@@ -29,6 +29,9 @@ Semantics (evaluated by the alert service over a rolling series of closes):
   threshold multiple of the previous bars' mean while its close-to-close move
   stays within their mean absolute move: heavy volume that price absorbed.
   The value is the volume multiple.
+- ``funding_above`` / ``funding_below`` — the newest perpetual funding rate
+  (a fraction, e.g. ``0.0001`` is 1 bp per 8h period) vs threshold. Evaluated
+  on the derivatives sample cadence, not the candle stream.
 
 Spread comparators need a second symbol (``symbol_b``) and never take a
 ``window_seconds`` baseline; the baseline is the aligned history both series
@@ -65,6 +68,8 @@ class Comparator(str, Enum):
     SPREAD_PERCENTILE_BELOW = "spread_percentile_below"
     DELTA_DIVERGENCE = "delta_divergence"
     ABSORPTION = "absorption"
+    FUNDING_ABOVE = "funding_above"
+    FUNDING_BELOW = "funding_below"
 
 
 SPREAD_COMPARATORS = {
@@ -87,6 +92,13 @@ PERCENTILE_COMPARATORS = {
 ORDERFLOW_COMPARATORS = {
     Comparator.DELTA_DIVERGENCE.value,
     Comparator.ABSORPTION.value,
+}
+
+# Funding comparators read the perpetual funding rate the derivatives poller
+# stores, so they are evaluated on that cadence instead of on candle events.
+FUNDING_COMPARATORS = {
+    Comparator.FUNDING_ABOVE.value,
+    Comparator.FUNDING_BELOW.value,
 }
 
 

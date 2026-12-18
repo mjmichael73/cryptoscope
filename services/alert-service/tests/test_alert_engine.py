@@ -915,3 +915,43 @@ async def test_evaluate_candle_event_ignores_events_without_a_symbol() -> None:
             event_type="candle_updated", aggregate_id="", tenant_id="t", data={}
         )
     )
+
+
+class TestFundingRules:
+    async def test_funding_above_fires_through_the_trigger_path(self) -> None:
+        from app.domain.derivatives import DerivativeSample
+
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[rule_dict(comparator="funding_above", threshold=0.00005)],
+            producer=producer,
+        )
+
+        await engine.evaluate_funding(
+            DerivativeSample(symbol="BTCUSDT", ts_ms=1, funding_rate=0.0001)
+        )
+
+        assert len(producer.published) == 1
+        _, key, trigger = producer.published[0]
+        assert key == "BTCUSDT"
+        assert trigger["comparator"] == "funding_above"
+        assert trigger["current_value"] == pytest.approx(0.0001)
+
+    async def test_funding_below_stays_quiet_until_the_rate_drops(self) -> None:
+        from app.domain.derivatives import DerivativeSample
+
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[rule_dict(comparator="funding_below", threshold=-0.0001)],
+            producer=producer,
+        )
+
+        await engine.evaluate_funding(
+            DerivativeSample(symbol="BTCUSDT", ts_ms=1, funding_rate=0.0001)
+        )
+        assert producer.published == []
+
+        await engine.evaluate_funding(
+            DerivativeSample(symbol="BTCUSDT", ts_ms=2, funding_rate=-0.0002)
+        )
+        assert len(producer.published) == 1

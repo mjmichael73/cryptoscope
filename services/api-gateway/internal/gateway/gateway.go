@@ -209,6 +209,9 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	// SSE response proxied like replay.
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/anomalies", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/anomalies/stream", g.proxyToQuery)
+	// Derivatives samples (funding, open interest, long/short) are owned by
+	// alert-service's poller and read back from its PostgreSQL store.
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/derivatives", g.proxyToAlert)
 
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/alert-rules", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/alert-rules/*", g.proxyToAlert)

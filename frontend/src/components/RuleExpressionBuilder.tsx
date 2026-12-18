@@ -16,6 +16,8 @@ export const COMPARATORS: { value: Comparator; label: string }[] = [
   { value: "spread_percentile_below", label: "Spread percentile ≤ (0–100)" },
   { value: "delta_divergence", label: "Delta divergence (gap ≥)" },
   { value: "absorption", label: "Absorption (volume ×)" },
+  { value: "funding_above", label: "Funding above (rate)" },
+  { value: "funding_below", label: "Funding below (rate)" },
 ];
 
 const MAX_DEPTH = 3;

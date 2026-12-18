@@ -54,6 +54,8 @@ def test_comparator_enum_is_the_shared_vocabulary() -> None:
         "spread_percentile_below",
         "delta_divergence",
         "absorption",
+        "funding_above",
+        "funding_below",
     }
 
 

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MarketData from './MarketData';
 
-const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getSeasonality, getMtfAlignment, getRegime, getJournalInsights, getVolumeProfile, getSmc, getFibonacci, getSessions, getMonteCarlo, getHurst, getLiquidity, getVolatilityCone, getChartTypes, getCascades, getKalman, getGarch, getVpin, getKyleLambda, getHalfLife, getEntropy, getMarkovRegime, getCointegration, getLeadLag, getBookImbalance, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace, listChartNotes, createChartNote, deleteChartNote } = vi.hoisted(() => ({
+const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getPriceAction, getRisk, getSeasonality, getMtfAlignment, getRegime, getJournalInsights, getVolumeProfile, getSmc, getFibonacci, getSessions, getMonteCarlo, getHurst, getLiquidity, getVolatilityCone, getChartTypes, getCascades, getKalman, getGarch, getVpin, getKyleLambda, getHalfLife, getEntropy, getMarkovRegime, getCointegration, getLeadLag, getBookImbalance, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace, listChartNotes, createChartNote, deleteChartNote, listDerivatives } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
   getCandles: vi.fn(),
   getIndicators: vi.fn(),
@@ -13,10 +13,12 @@ const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrd
   getLevels: vi.fn(),
   getAnchoredVwap: vi.fn(),
   getPatterns: vi.fn(),
+  getPriceAction: vi.fn(),
   getRisk: vi.fn(),
   getSeasonality: vi.fn(),
   getMtfAlignment: vi.fn(),
   getRegime: vi.fn(),
+  listDerivatives: vi.fn(),
   getJournalInsights: vi.fn(),
   getVolumeProfile: vi.fn(),
   getSmc: vi.fn(),
@@ -47,7 +49,7 @@ const { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrd
 }));
 
 vi.mock('../api/client', () => ({
-  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getRisk, getSeasonality, getMtfAlignment, getRegime, getJournalInsights, getVolumeProfile, getSmc, getFibonacci, getSessions, getMonteCarlo, getHurst, getLiquidity, getVolatilityCone, getChartTypes, getCascades, getKalman, getGarch, getVpin, getKyleLambda, getHalfLife, getEntropy, getMarkovRegime, getCointegration, getLeadLag, getBookImbalance, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace, listChartNotes, createChartNote, deleteChartNote },
+  client: { listSymbols, getCandles, getIndicators, getLargePrints, getDepth, getOrderFlow, getLevels, getAnchoredVwap, getPatterns, getPriceAction, getRisk, getSeasonality, getMtfAlignment, getRegime, getJournalInsights, getVolumeProfile, getSmc, getFibonacci, getSessions, getMonteCarlo, getHurst, getLiquidity, getVolatilityCone, getChartTypes, getCascades, getKalman, getGarch, getVpin, getKyleLambda, getHalfLife, getEntropy, getMarkovRegime, getCointegration, getLeadLag, getBookImbalance, listChartWorkspaces, createChartWorkspace, deleteChartWorkspace, listChartNotes, createChartNote, deleteChartNote, listDerivatives },
 }));
 
 vi.mock('../hooks/useCandleStream', () => ({
@@ -57,7 +59,7 @@ vi.mock('../hooks/useCandleStream', () => ({
 
 // Charts need layout measurements; record the series each one receives.
 vi.mock('../components/CandleChart', () => ({
-  default: ({ overlays, prints, levels, patterns, notes }: { overlays?: unknown[]; prints?: unknown[]; levels?: unknown[]; patterns?: unknown[]; notes?: unknown[] }) => (
+  default: ({ overlays, prints, levels, patterns, notes, paSwings, paEvents, paTrendlines, paPatterns }: { overlays?: unknown[]; prints?: unknown[]; levels?: unknown[]; patterns?: unknown[]; notes?: unknown[]; paSwings?: unknown[]; paEvents?: unknown[]; paTrendlines?: unknown[]; paPatterns?: unknown[] }) => (
     <div
       data-testid="candle-chart"
       data-overlays={String(overlays?.length ?? 0)}
@@ -65,6 +67,10 @@ vi.mock('../components/CandleChart', () => ({
       data-levels={String(levels?.length ?? 0)}
       data-patterns={String(patterns?.length ?? 0)}
       data-notes={String(notes?.length ?? 0)}
+      data-pa-swings={String(paSwings?.length ?? 0)}
+      data-pa-events={String(paEvents?.length ?? 0)}
+      data-pa-trendlines={String(paTrendlines?.length ?? 0)}
+      data-pa-patterns={String(paPatterns?.length ?? 0)}
     />
   ),
 }));
@@ -122,6 +128,18 @@ beforeEach(() => {
     to_ms: 0,
     patterns: [],
   });
+  getPriceAction.mockReset().mockResolvedValue({
+    symbol: 'BTCUSDT',
+    interval: '1m',
+    from_ms: 0,
+    to_ms: 0,
+    bars: 0,
+    close: 0,
+    structure: { trend: 'range', bias: 'neutral', swings: [], events: [] },
+    patterns: [],
+    trendlines: [],
+    mtf: { intervals: [], consensus: { score: 0, label: 'mixed', aligned: 0, total: 0 }, conflicts: [] },
+  });
   getSeasonality.mockReset().mockResolvedValue({
     symbol: 'BTCUSDT',
     interval: '1m',
@@ -155,6 +173,7 @@ beforeEach(() => {
     first_anchor_ms: null,
     last_anchor_ms: null,
   });
+  listDerivatives.mockReset().mockResolvedValue([]);
   getRegime.mockReset().mockResolvedValue({
     symbol: 'BTCUSDT',
     interval: '1m',
@@ -750,5 +769,72 @@ describe('MarketData page', () => {
     await user.click(screen.getByRole('checkbox', { name: 'RSI' }));
 
     expect(screen.queryByText(/Momentum — BTCUSDT/)).not.toBeInTheDocument();
+  });
+
+  it('shows the price-action panel and toggles its chart overlays', async () => {
+    const user = userEvent.setup();
+    getPriceAction.mockResolvedValue({
+      symbol: 'BTCUSDT',
+      interval: '1m',
+      from_ms: 0,
+      to_ms: 120_000,
+      bars: 3,
+      close: 100,
+      structure: {
+        trend: 'up',
+        bias: 'bullish',
+        swings: [
+          { kind: 'low', price: 95, open_time_ms: 0, confirmed_at_ms: 0, label: 'HL' },
+          { kind: 'high', price: 105, open_time_ms: 60_000, confirmed_at_ms: 60_000, label: 'HH' },
+        ],
+        events: [
+          {
+            kind: 'bos',
+            direction: 'bullish',
+            level: 105,
+            swing_time_ms: 0,
+            open_time_ms: 120_000,
+            close: 106,
+            confluence: [],
+          },
+        ],
+      },
+      patterns: [
+        {
+          name: 'double_top',
+          family: 'reversal',
+          direction: 'bearish',
+          status: 'forming',
+          points: [
+            { open_time_ms: 0, price: 100 },
+            { open_time_ms: 120_000, price: 95 },
+          ],
+          trigger: 95,
+          invalidation: 100,
+          target: 90,
+          breakout_ms: null,
+          touches: 2,
+          confluence: [],
+        },
+      ],
+      trendlines: [],
+      mtf: {
+        intervals: [],
+        consensus: { score: 0, label: 'mixed', aligned: 0, total: 0 },
+        conflicts: [],
+      },
+    });
+    render(<MarketData />);
+
+    const chart = await screen.findByTestId('candle-chart');
+    await waitFor(() => expect(chart).toHaveAttribute('data-pa-swings', '2'));
+    expect(chart).toHaveAttribute('data-pa-events', '1');
+    expect(chart).toHaveAttribute('data-pa-patterns', '1');
+    expect(getPriceAction).toHaveBeenCalledWith('BTCUSDT', '1m');
+
+    await user.click(screen.getByLabelText('Pattern outlines'));
+
+    await waitFor(() => expect(chart).toHaveAttribute('data-pa-patterns', '0'));
+    expect(chart).toHaveAttribute('data-pa-swings', '2');
   });
 });

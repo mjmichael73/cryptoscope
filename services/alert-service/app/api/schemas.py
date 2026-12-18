@@ -355,3 +355,16 @@ class PaperPortfolioOut(BaseModel):
     realized_pnl: float
     open_position: PaperPositionOut | None
     fills: list[PaperFillOut]
+
+
+class DerivativeSampleOut(BaseModel):
+    """One derivatives observation, with the gauge-friendly annualization."""
+
+    symbol: str
+    ts_ms: int
+    funding_rate: float
+    annualized_funding_pct: float
+    mark_price: float | None = None
+    open_interest: float | None = None
+    long_short_ratio: float | None = None
+    source: str

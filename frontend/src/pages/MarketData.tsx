@@ -8,7 +8,11 @@ import OrderFlowPanel from "../components/OrderFlowPanel";
 import RiskPanel from "../components/RiskPanel";
 import SeasonalityPanel from "../components/SeasonalityPanel";
 import MtfAlignmentPanel from "../components/MtfAlignmentPanel";
+import PriceActionPanel, {
+  type PriceActionOverlays,
+} from "../components/PriceActionPanel";
 import RegimePanel from "../components/RegimePanel";
+import FundingPanel from "../components/FundingPanel";
 import JournalInsightsPanel from "../components/JournalInsightsPanel";
 import SmcPanel from "../components/SmcPanel";
 import FibonacciPanel from "../components/FibonacciPanel";
@@ -37,6 +41,7 @@ import SpreadChart from "../components/SpreadChart";
 import { downloadBlob, useCandleStream } from "../hooks/useCandleStream";
 import { MIN_BASELINE_POINTS, spreadStats, type SpreadStats } from "../lib/spread";
 import { anchoredVwapOverlays } from "../lib/anchoredVwap";
+import { priceActionForSeries } from "../lib/priceActionOverlays";
 import type {
   AnchoredVwapSeries,
   Candle,
@@ -47,6 +52,7 @@ import type {
   IndicatorSeries,
   ChartAnalysis,
   LargePrint,
+  PriceActionReport,
   PriceLevel,
   SmcReport,
   FibonacciReport,
@@ -163,6 +169,18 @@ export default function MarketData() {
   // Bumped after every note reload so the insights card re-reads its totals.
   const [notesVersion, setNotesVersion] = useState(0);
   const [showPrints, setShowPrints] = useState(true);
+  // The report feeds both the panel and the chart overlays, so the page
+  // owns the fetch and the overlay toggles.
+  const [priceAction, setPriceAction] = useState<PriceActionReport | null>(null);
+  const [priceActionError, setPriceActionError] = useState<string | null>(null);
+  // A report from another series must never be drawn on these candles.
+  const paForSeries = priceActionForSeries(priceAction, symbol, interval_);
+  const [paOverlays, setPaOverlays] = useState<PriceActionOverlays>({
+    swings: true,
+    breaks: true,
+    trendlines: true,
+    patterns: true,
+  });
   const [error, setError] = useState<string | null>(null);
   const [activeDescription, setActiveDescription] = useState<{ title: string; text: string } | null>(null);
   const [analysisOpen, setAnalysisOpen] = useState(false);
@@ -307,6 +325,20 @@ export default function MarketData() {
     }
   }, [symbol, interval_]);
 
+  // Structure, patterns, trendlines, and MTF alignment for the current
+  // series; the last good report stays when one read fails.
+  const loadPriceAction = useCallback(async () => {
+    try {
+      const r = await client.getPriceAction(symbol, interval_);
+      setPriceAction(r);
+      setPriceActionError(null);
+    } catch (cause) {
+      setPriceActionError(
+        cause instanceof Error ? cause.message : "failed to load price action",
+      );
+    }
+  }, [symbol, interval_]);
+
   useEffect(() => {
     if (!showAnchoredVwap || !symbol) return;
     void loadAnchoredVwap();
@@ -362,12 +394,13 @@ export default function MarketData() {
       void loadSmc();
       void loadFibonacci();
       void loadNotes();
+      void loadPriceAction();
     };
 
     refresh();
     const timer = window.setInterval(refresh, 60_000);
     return () => window.clearInterval(timer);
-  }, [loadCandles, loadIndicators, loadPrints, loadLevels, loadPatterns, loadSmc, loadFibonacci, loadNotes, symbol, interval_]);
+  }, [loadCandles, loadIndicators, loadPrints, loadLevels, loadPatterns, loadSmc, loadFibonacci, loadNotes, loadPriceAction, symbol, interval_]);
 
   useEffect(() => {
     if (!symbol) return;
@@ -727,6 +760,10 @@ export default function MarketData() {
                 : []
             }
             fibLevels={fibonacciReport?.levels ?? []}
+            paSwings={paOverlays.swings ? paForSeries?.structure.swings : []}
+            paEvents={paOverlays.breaks ? paForSeries?.structure.events : []}
+            paTrendlines={paOverlays.trendlines ? paForSeries?.trendlines : []}
+            paPatterns={paOverlays.patterns ? paForSeries?.patterns : []}
           />
         )}
         {showPatterns && candlePatterns.length > 0 && (
@@ -755,6 +792,12 @@ export default function MarketData() {
       <SeasonalityPanel symbol={symbol} interval={interval_} />
       <SmcPanel report={smcReport} error={smcError} />
       <FibonacciPanel report={fibonacciReport} error={fibonacciError} />
+      <PriceActionPanel
+        report={paForSeries}
+        error={priceActionError}
+        overlays={paOverlays}
+        onOverlaysChange={setPaOverlays}
+      />
       <SessionsPanel symbol={symbol} interval={interval_} />
       <MonteCarloPanel symbol={symbol} interval={interval_} />
       <HurstPanel symbol={symbol} interval={interval_} />
@@ -774,6 +817,7 @@ export default function MarketData() {
       <BookImbalancePanel symbol={symbol} />
       <MtfAlignmentPanel symbol={symbol} />
       <RegimePanel symbol={symbol} interval={interval_} />
+      <FundingPanel symbol={symbol} />
       <NotesPanel
         symbol={symbol}
         interval={interval_}

@@ -560,7 +560,9 @@ export type Comparator =
   | "spread_percentile_above"
   | "spread_percentile_below"
   | "delta_divergence"
-  | "absorption";
+  | "absorption"
+  | "funding_above"
+  | "funding_below";
 
 export type RuleCondition = {
   type: "condition";
@@ -1604,4 +1606,15 @@ export interface AnomalyParams {
   sigma?: number;
   benchmark?: string;
   symbol?: string;
+}
+
+export interface DerivativeSample {
+  symbol: string;
+  ts_ms: number;
+  funding_rate: number;
+  annualized_funding_pct: number;
+  mark_price: number | null;
+  open_interest: number | null;
+  long_short_ratio: number | null;
+  source: string;
 }

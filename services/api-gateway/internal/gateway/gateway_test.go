@@ -2173,3 +2173,33 @@ func TestAnomalyRoutesProxyToQueryService(t *testing.T) {
 		}
 	}
 }
+
+func TestDerivativeRouteProxiesToAlertService(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/derivatives" {
+			http.Error(w, `{"error":"unexpected"}`, http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode([]map[string]any{
+			{"symbol": "BTCUSDT", "funding_rate": 0.0001},
+		})
+	}))
+	defer backend.Close()
+
+	gw := New(nil, &config.Config{
+		DevMode:     true,
+		CommandHTTP: "http://localhost:18002",
+		QueryHTTP:   "http://localhost:18001",
+		AlertHTTP:   backend.URL,
+	}, newSlog(&strings.Builder{}), nil, nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/derivatives?symbol=BTCUSDT", nil)
+	req.Header.Set("X-Tenant-Id", "tenant-test")
+	w := httptest.NewRecorder()
+	gw.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 from derivatives proxy, got %d: %s", w.Code, w.Body.String())
+	}
+}
