@@ -35,5 +35,6 @@ The repository contains demo credentials and Compose fallback credentials, and `
 - Review data retention, user data deletion, and backups for market ticks and alert history.
 - Avoid high-cardinality or sensitive identifiers in metric labels and logs.
 - Rotate Keycloak signing keys and service credentials; verify JWKS refresh and outage behavior operationally.
+- Share links are capability URLs: anyone with the token can read the captured snapshot, so treat a link as a credential and revoke it when it should stop working. Tokens are HMAC-signed with `SHARE_TOKEN_SECRET` (falling back to `INTERNAL_AUTH_TOKEN` when unset); set a dedicated secret in production so rotating one does not rotate the other, and note that rotating it invalidates every outstanding link. Expiry and revocation are checked on each read, snapshots are capped at 64 KiB, and the public route is rate-limited by the gateway and requires the shared internal token between gateway and command-service like any other proxied route.
 
 Report security issues privately to the repository owner rather than opening a public issue with exploit details.

@@ -17,6 +17,7 @@ import Portfolio from './pages/Portfolio';
 import Radar from './pages/Radar';
 import Replay from './pages/Replay';
 import Screener from './pages/Screener';
+import SharedView from './pages/SharedView';
 import StrategyLab from './pages/StrategyLab';
 import Watchlists from './pages/Watchlists';
 import './index.css';
@@ -27,6 +28,8 @@ createRoot(document.getElementById('root')!).render(
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/callback" element={<Callback />} />
+        {/* Public read-only shares: the signed token is the authorization. */}
+        <Route path="/share/:token" element={<SharedView />} />
         <Route element={<RequireAuth />}>
           <Route element={<Layout />}>
             <Route index element={<Dashboard />} />

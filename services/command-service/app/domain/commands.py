@@ -174,3 +174,21 @@ class ClosePortfolioPosition:
     position_id: str
     quantity: float
     price: float
+
+
+@dataclass(frozen=True)
+class CreateShareLink:
+    """Capture a read-only snapshot behind a signed, revocable link.
+
+    ``snapshot`` is the already-rendered view (a watchlist, chart, or strategy
+    result) so the public read never reaches live tenant data. ``expires_in_days``
+    of ``None`` means the link stays valid until it is revoked.
+    """
+
+    tenant_id: str
+    idempotency_key: str
+    target_type: str
+    title: str
+    snapshot: dict[str, object]
+    target_id: str | None = None
+    expires_in_days: int | None = None

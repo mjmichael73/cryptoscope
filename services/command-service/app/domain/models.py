@@ -485,3 +485,35 @@ class PortfolioPosition(Base):
         ),
         Index("ix_portfolio_position_tenant", "tenant_id"),
     )
+
+
+class ShareLink(Base):
+    """A revocable, optionally expiring read-only link to a snapshot.
+
+    The snapshot is captured when the link is created (a watchlist, chart, or
+    strategy result rendered as a small JSON document), so the public read can
+    never reach other tenant data. ``revoked_at`` and ``expires_at`` gate the
+    public route; the token that names this row is an HMAC of its id.
+    """
+
+    __tablename__ = "share_links"
+
+    id: Mapped[str] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(
+        UUIDType(), ForeignKey("tenants.id"), nullable=False
+    )
+    target_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    target_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    title: Mapped[str] = mapped_column(String(128), nullable=False)
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JsonDocument(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    __table_args__ = (
+        Index("ix_share_links_tenant", "tenant_id", "created_at"),
+    )

@@ -20,6 +20,7 @@ from app.domain.models import (
     Portfolio,
     PortfolioPosition,
     ProcessedCommand,
+    ShareLink,
     Strategy,
     Watchlist,
 )
@@ -327,3 +328,33 @@ class SqlAlchemyWriteRepository:
 
     async def update_portfolio_position(self, position: PortfolioPosition) -> None:
         await self._session.flush()
+
+    async def add_share_link(self, link: ShareLink) -> None:
+        self._session.add(link)
+        await self._session.flush()
+
+    async def list_share_links(self, tenant_id: str) -> list[ShareLink]:
+        result = await self._session.execute(
+            select(ShareLink)
+            .where(ShareLink.tenant_id == tenant_id)
+            .order_by(ShareLink.created_at.desc())
+        )
+        return list(result.scalars().all())
+
+    async def get_share_link(self, share_id: str) -> ShareLink | None:
+        # Public lookup: the caller already verified the signed token, so there
+        # is no tenant to scope by here.
+        result = await self._session.execute(
+            select(ShareLink).where(ShareLink.id == share_id)
+        )
+        return result.scalar_one_or_none()
+
+    async def get_tenant_share_link(
+        self, tenant_id: str, share_id: str
+    ) -> ShareLink | None:
+        result = await self._session.execute(
+            select(ShareLink).where(
+                ShareLink.id == share_id, ShareLink.tenant_id == tenant_id
+            )
+        )
+        return result.scalar_one_or_none()

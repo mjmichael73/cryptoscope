@@ -11,9 +11,10 @@ use cases are exercised in unit tests without any running infrastructure.
 
 from __future__ import annotations
 
+import json
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from cryptoscope_shared.comparators import (
@@ -38,6 +39,7 @@ from app.domain.commands import (
     CreateChartWorkspace,
     CreatePaperPortfolio,
     CreatePortfolio,
+    CreateShareLink,
     CreateStrategy,
     CreateWatchlist,
     UpdateChartNote,
@@ -56,6 +58,7 @@ from app.domain.models import (
     PaperPortfolio,
     Portfolio,
     PortfolioPosition,
+    ShareLink,
     Strategy,
     Watchlist,
 )
@@ -475,6 +478,74 @@ class CommandService:
         )
         return position
 
+    async def create_share_link(self, cmd: CreateShareLink) -> ShareLink:
+        """Capture a snapshot behind a signed, revocable link."""
+        existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)
+        if existing is not None:
+            link = await self._repo.get_tenant_share_link(cmd.tenant_id, existing)
+            if link is not None:
+                return link
+
+        target_type = cmd.target_type.strip().lower()
+        if target_type not in SHARE_TARGET_TYPES:
+            raise ValidationError(
+                "target_type must be one of: "
+                + ", ".join(sorted(SHARE_TARGET_TYPES))
+            )
+        title = cmd.title.strip()
+        if not title:
+            raise ValidationError("title must not be empty")
+        if len(title) > 128:
+            raise ValidationError("title must be at most 128 characters")
+        size = len(json.dumps(cmd.snapshot).encode())
+        if size > MAX_SHARE_SNAPSHOT_BYTES:
+            raise ValidationError(
+                f"snapshot must be at most {MAX_SHARE_SNAPSHOT_BYTES} bytes"
+            )
+
+        expires_at = None
+        if cmd.expires_in_days is not None:
+            if not 1 <= cmd.expires_in_days <= 365:
+                raise ValidationError("expires_in_days must be between 1 and 365")
+            expires_at = datetime.now(UTC) + timedelta(days=cmd.expires_in_days)
+
+        link = ShareLink(
+            id=str(uuid.uuid4()),
+            tenant_id=cmd.tenant_id,
+            target_type=target_type,
+            target_id=cmd.target_id or None,
+            title=title,
+            snapshot=cmd.snapshot,
+            expires_at=expires_at,
+        )
+        await self._repo.add_share_link(link)
+        await self._repo.record_command(cmd.tenant_id, cmd.idempotency_key, link.id)
+        await self._repo.commit()
+        return link
+
+    async def list_share_links(self, tenant_id: str) -> list[ShareLink]:
+        return await self._repo.list_share_links(tenant_id)
+
+    async def revoke_share_link(self, tenant_id: str, share_id: str) -> None:
+        link = await self._repo.get_tenant_share_link(tenant_id, share_id)
+        if link is None:
+            raise NotFoundError("share link not found")
+        link.revoked_at = datetime.now(UTC)
+        await self._repo.commit()
+
+    async def resolve_public_share(self, share_id: str) -> ShareLink:
+        """The snapshot a valid token names, hiding revoked and expired links.
+
+        The token signature is verified by the caller; this only applies the
+        row's own gates so an unknown, revoked, or expired id all read as 404.
+        """
+        link = await self._repo.get_share_link(share_id)
+        if link is None or link.revoked_at is not None:
+            raise NotFoundError("share link not found")
+        if link.expires_at is not None and link.expires_at <= datetime.now(UTC):
+            raise NotFoundError("share link not found")
+        return link
+
     async def create_chart_workspace(self, cmd: CreateChartWorkspace) -> str:
         """Save a Market Data view, returning the original id on a retried key."""
         existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)
@@ -851,6 +922,11 @@ def _validated_note_text(note: str, tag: str) -> tuple[str, str]:
 # A portfolio name is a short label shown in lists and selects.
 MAX_PORTFOLIO_NAME_LENGTH = 128
 POSITION_SIDES = {"long", "short"}
+
+# A share snapshot is one rendered view, not a data export; the bound keeps a
+# public response small and the stored document cheap to serve.
+MAX_SHARE_SNAPSHOT_BYTES = 65_536
+SHARE_TARGET_TYPES = {"watchlist", "chart", "strategy", "portfolio"}
 
 
 def _validated_portfolio_name(name: str) -> str:

@@ -18,6 +18,7 @@ from app.domain.models import (
     PaperPortfolio,
     Portfolio,
     PortfolioPosition,
+    ShareLink,
     Strategy,
     Watchlist,
 )
@@ -137,3 +138,15 @@ class WriteRepository(Protocol):
 
     async def update_portfolio_position(self, position: PortfolioPosition) -> None:
         ...
+
+    async def add_share_link(self, link: ShareLink) -> None: ...
+
+    async def list_share_links(self, tenant_id: str) -> list[ShareLink]: ...
+
+    async def get_share_link(self, share_id: str) -> ShareLink | None:
+        """Public lookup by id (the signed token already proved the id is ours)."""
+        ...
+
+    async def get_tenant_share_link(
+        self, tenant_id: str, share_id: str
+    ) -> ShareLink | None: ...

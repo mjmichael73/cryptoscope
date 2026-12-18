@@ -62,6 +62,7 @@ import type {
   PortfolioSide,
   PortfolioValuation,
   PriceActionReport,
+  PublicShare,
   RegimeReport,
   RiskReport,
   ReplayTriggers,
@@ -69,6 +70,7 @@ import type {
   SeasonalityReport,
   ScreenerSnapshot,
   SessionsReport,
+  ShareLink,
   SmcReport,
   Strategy,
   StrategyBacktest,
@@ -1074,6 +1076,28 @@ export const client = {
   listDerivatives(symbol: string, limit = 100): Promise<DerivativeSample[]> {
     const p = new URLSearchParams({ symbol, limit: String(limit) });
     return api(`/v1/derivatives?${p}`);
+  },
+
+  createShareLink(input: {
+    target_type: string;
+    target_id?: string | null;
+    title: string;
+    snapshot: Record<string, unknown>;
+    expires_in_days?: number | null;
+  }): Promise<ShareLink> {
+    return api('/v1/shares', { method: 'POST', body: JSON.stringify(input) });
+  },
+
+  listShareLinks(): Promise<ShareLink[]> {
+    return api('/v1/shares');
+  },
+
+  revokeShareLink(id: string): Promise<void> {
+    return api(`/v1/shares/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  publicShare(token: string): Promise<PublicShare> {
+    return api(`/v1/public/shares/${encodeURIComponent(token)}`);
   },
 
   /**

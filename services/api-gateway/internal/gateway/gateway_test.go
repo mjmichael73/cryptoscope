@@ -2203,3 +2203,68 @@ func TestDerivativeRouteProxiesToAlertService(t *testing.T) {
 		t.Fatalf("expected 200 from derivatives proxy, got %d: %s", w.Code, w.Body.String())
 	}
 }
+
+func TestPublicShareRouteProxiesWithoutATenant(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/public/shares/tok.sig" {
+			http.Error(w, `{"error":"unexpected"}`, http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"title": "Shared view"})
+	}))
+	defer backend.Close()
+
+	gw := New(nil, &config.Config{
+		DevMode:     true,
+		CommandHTTP: backend.URL,
+		QueryHTTP:   "http://localhost:18001",
+		AlertHTTP:   "http://localhost:18003",
+	}, newSlog(&strings.Builder{}), nil, nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/public/shares/tok.sig", nil)
+	w := httptest.NewRecorder()
+	gw.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 from public share proxy, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestShareManagementRoutesProxyToCommandService(t *testing.T) {
+	cases := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/v1/shares"},
+		{http.MethodGet, "/v1/shares"},
+		{http.MethodDelete, "/v1/shares/s-1"},
+	}
+	requests := make(chan string, len(cases))
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.Method + " " + r.URL.RequestURI()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+
+	gw := New(nil, &config.Config{
+		DevMode:     true,
+		CommandHTTP: backend.URL,
+		QueryHTTP:   "http://localhost:18001",
+		AlertHTTP:   "http://localhost:18003",
+	}, newSlog(&strings.Builder{}), nil, nil)
+
+	for _, tc := range cases {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Header.Set("X-Tenant-Id", "tenant-test")
+		w := httptest.NewRecorder()
+		gw.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s %s: expected proxy 200, got %d", tc.method, tc.path, w.Code)
+		}
+		want := tc.method + " " + tc.path
+		if got := <-requests; got != want {
+			t.Fatalf("command service received %q, want %q", got, want)
+		}
+	}
+}

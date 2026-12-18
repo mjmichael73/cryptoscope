@@ -40,6 +40,15 @@ class Settings(BaseServiceSettings):
     llm_extra_headers: str = Field(default="{}", alias="LLM_EXTRA_HEADERS")
     llm_max_tokens: int = Field(default=1200, alias="LLM_MAX_TOKENS")
 
+    # Signs share-link tokens (HMAC over the share id). Falling back to the
+    # internal auth token keeps dev and tests working with no extra secret;
+    # production should set its own so rotating one does not rotate both.
+    share_token_secret: str = Field(default="", alias="SHARE_TOKEN_SECRET")
+
+    @property
+    def share_secret(self) -> str:
+        return self.share_token_secret or self.internal_auth_token
+
     @property
     def sqlalchemy_dsn(self) -> str:
         """Normalize a libpq style DSN to the asyncpg driver SQLAlchemy expects."""

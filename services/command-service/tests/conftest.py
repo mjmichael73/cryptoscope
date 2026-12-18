@@ -24,6 +24,7 @@ from app.domain.models import (
     PaperPortfolio,
     Portfolio,
     PortfolioPosition,
+    ShareLink,
     Strategy,
     Watchlist,
 )
@@ -60,6 +61,7 @@ class FakeRepository:
         self.paper_portfolios: dict[str, PaperPortfolio] = {}
         self.portfolios: dict[str, Portfolio] = {}
         self.portfolio_positions: dict[str, PortfolioPosition] = {}
+        self.share_links: dict[str, ShareLink] = {}
         self._ledger: dict[tuple[str, str], str] = {}
         self._pending: list[object] = []
         self._pending_ledger: list[tuple[str, str, str]] = []
@@ -98,6 +100,8 @@ class FakeRepository:
                 self.portfolios[item.id] = item
             elif isinstance(item, PortfolioPosition):
                 self.portfolio_positions[item.id] = item
+            elif isinstance(item, ShareLink):
+                self.share_links[item.id] = item
         for tenant_id, key, resource_id in self._pending_ledger:
             self._ledger[(tenant_id, key)] = resource_id
         self._pending.clear()
@@ -295,6 +299,24 @@ class FakeRepository:
             if m.tenant_id == tenant_id and m.conversation_id == conversation_id
         )
 
+    async def add_share_link(self, link: ShareLink) -> None:
+        self._pending.append(link)
+
+    async def list_share_links(self, tenant_id: str) -> list[ShareLink]:
+        mine = [s for s in self.share_links.values() if s.tenant_id == tenant_id]
+        return sorted(mine, key=lambda s: s.id)
+
+    async def get_share_link(self, share_id: str) -> ShareLink | None:
+        return self.share_links.get(share_id)
+
+    async def get_tenant_share_link(
+        self, tenant_id: str, share_id: str
+    ) -> ShareLink | None:
+        link = self.share_links.get(share_id)
+        if link is not None and link.tenant_id == tenant_id:
+            return link
+        return None
+
 
 @pytest.fixture
 def repo() -> FakeRepository:
@@ -336,3 +358,4 @@ async def client(app: FastAPI, db) -> AsyncIterator[AsyncClient]:
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
+

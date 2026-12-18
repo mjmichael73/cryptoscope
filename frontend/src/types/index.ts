@@ -1618,3 +1618,25 @@ export interface DerivativeSample {
   long_short_ratio: number | null;
   source: string;
 }
+
+export interface ShareLink {
+  id: string;
+  target_type: string;
+  target_id: string | null;
+  title: string;
+  token: string;
+  path: string;
+  created_at: string;
+  expires_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface PublicShare {
+  id: string;
+  target_type: string;
+  target_id: string | null;
+  title: string;
+  snapshot: Record<string, unknown>;
+  created_at: string;
+  expires_at: string | null;
+}

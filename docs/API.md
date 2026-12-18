@@ -187,6 +187,19 @@ A portfolio is a tenant-owned book of manually tracked holdings, owned by comman
 
 Portfolio names are 1–128 characters and unique per tenant; symbols are stored uppercase and sides are `long` (default) or `short`. A long position realizes `(price - average_cost) * quantity` on close and a short realizes `(average_cost - price) * quantity`. Valuation returns per-position `price`, `market_value`, `cost_basis`, `unrealized_pnl`, `unrealized_pnl_pct`, and `allocation_pct`, plus `total_market_value`, `total_cost_basis`, `total_unrealized_pnl`, `as_of_ms`, and `missing_symbols`; a holding with no candle is reported there instead of being valued at zero. One request values at most 50 positions. The Portfolio page computes its 7-day equity sparkline and BTC comparison in the browser from candle history.
 
+## Share links
+
+A share link captures a rendered view (watchlist, chart, strategy result, or portfolio) as a JSON snapshot at creation time and serves it read-only to anyone holding the link. Management is tenant-authenticated; the public read is a capability URL, so the signed token is the whole authorization and no tenant header is read or trusted on that path.
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /v1/shares` | Create; requires `Idempotency-Key`; body `{ "target_type" ("watchlist"|"chart"|"strategy"|"portfolio"), "target_id"?, "title", "snapshot": {}, "expires_in_days"? (1-365) }`; returns `201 {"id","token","path","expires_at",…}` |
+| `GET /v1/shares` | List the caller's links, newest first |
+| `DELETE /v1/shares/{share_id}` | Revoke; `204` on success; another tenant's link is `404` |
+| `GET /v1/public/shares/{token}` | Anonymous read: `{"id","target_type","target_id","title","snapshot","created_at","expires_at"}` |
+
+The token is `{share_id}.{HMAC-SHA256(share_id)}` signed with `SHARE_TOKEN_SECRET` (falling back to the internal auth token when unset, which keeps dev and tests working; a deployment should set its own). Unknown, tampered, revoked, and expired links all answer `404`, so the response never reveals which gate failed. The snapshot is capped at 64 KiB and the public route is rate-limited by the gateway; it can only ever return the captured document, never live tenant data.
+
 ## Market copilot
 
 The copilot answers market-data questions in tenant-owned conversations. Each turn is a two-step LLM loop over the same provider configuration as chart analysis (`LLM_*`): the model first returns a JSON tool request, command-service runs that read-only tool against query-service (candles, indicators, large prints, depth, order flow, screener, or the symbol list) with the caller's tenant and the shared internal token, and a second call turns the summarized result into the answer. A malformed planning reply falls back to keyword intent, so an obvious question still reads real data. Tool set is read-only: there are no write actions to confirm.

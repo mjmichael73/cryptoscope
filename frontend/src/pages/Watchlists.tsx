@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { client } from '../api/client';
+import ShareDialog from '../components/ShareDialog';
 import type { AssetSearchCoin, Watchlist } from '../types';
 
 interface PairPickerProps {
@@ -111,6 +112,7 @@ export default function Watchlists() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [sharing, setSharing] = useState<Watchlist | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -205,6 +207,16 @@ export default function Watchlists() {
       {error && <p role="alert" className="rounded-lg border border-rose-900 bg-rose-950/50 px-4 py-3 text-sm text-rose-200">{error}</p>}
       {success && <p role="status" className="rounded-lg border border-emerald-900 bg-emerald-950/40 px-4 py-3 text-sm text-emerald-200">{success}</p>}
 
+      {sharing && (
+        <ShareDialog
+          targetType="watchlist"
+          targetId={sharing.id}
+          defaultTitle={sharing.name}
+          snapshot={{ name: sharing.name, symbols: sharing.symbols }}
+          onClose={() => setSharing(null)}
+        />
+      )}
+
       <section aria-label="Saved watchlists" className="space-y-3">
         {loading ? <p className="py-8 text-center text-sm text-gray-400">Loading watchlists…</p> : watchlists.length === 0 ? (
           <p className="rounded-xl border border-dashed border-gray-700 py-10 text-center text-sm text-gray-400">No watchlists yet. Create one above.</p>
@@ -230,6 +242,7 @@ export default function Watchlists() {
                     {watchlist.created_at && <p className="mt-1 text-xs text-gray-400">Created {new Date(watchlist.created_at).toLocaleDateString()}</p>}
                   </div>
                   <div className="flex gap-2">
+                    <button type="button" aria-label={`Share ${watchlist.name}`} onClick={() => setSharing(watchlist)} className="min-h-10 rounded-lg border border-violet-800 px-3 text-sm text-violet-200 hover:bg-violet-950/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Share</button>
                     <button type="button" aria-label={`Edit ${watchlist.name}`} onClick={() => beginEdit(watchlist)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Edit</button>
                     <button type="button" aria-label={`Delete ${watchlist.name}`} onClick={() => void remove(watchlist)} className="min-h-10 rounded-lg border border-rose-900 px-3 text-sm text-rose-300 hover:bg-rose-950/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400">Delete</button>
                   </div>

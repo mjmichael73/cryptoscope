@@ -297,3 +297,38 @@ class UpdatePortfolioPositionRequest(BaseModel):
 class ClosePortfolioPositionRequest(BaseModel):
     quantity: float = Field(gt=0)
     price: float = Field(gt=0)
+
+
+class CreateShareLinkRequest(BaseModel):
+    """Capture a rendered view behind a read-only link."""
+
+    target_type: str = Field(min_length=1, max_length=16)
+    target_id: str | None = Field(default=None, max_length=64)
+    title: str = Field(min_length=1, max_length=128)
+    snapshot: dict[str, Any] = Field(default_factory=dict)
+    expires_in_days: int | None = Field(default=None, ge=1, le=365)
+
+
+class ShareLinkOut(BaseModel):
+    id: str
+    target_type: str
+    target_id: str | None
+    title: str
+    # The signed capability token and the frontend path it renders at.
+    token: str
+    path: str
+    created_at: datetime
+    expires_at: datetime | None
+    revoked_at: datetime | None
+
+
+class PublicShareOut(BaseModel):
+    """What an anonymous visitor sees: the snapshot and nothing else."""
+
+    id: str
+    target_type: str
+    target_id: str | None
+    title: str
+    snapshot: dict[str, Any]
+    created_at: datetime
+    expires_at: datetime | None

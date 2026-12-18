@@ -27,6 +27,7 @@ from app.api.schemas import (
     ChartNoteRequest,
     ChartNoteUpdateRequest,
     ClosePortfolioPositionRequest,
+    CreateShareLinkRequest,
     JournalCountOut,
     JournalInsightsOut,
     ChartWorkspaceOut,
@@ -46,12 +47,16 @@ from app.api.schemas import (
     PortfolioDetailOut,
     PortfolioOut,
     PortfolioPositionOut,
+    PublicShareOut,
+    ShareLinkOut,
     StrategyOut,
     UpdatePortfolioPositionRequest,
     UpdateWatchlistRequest,
     WatchlistOut,
 )
 from app.domain import copilot
+from app.domain import share as share_tokens
+from app.domain.errors import NotFoundError
 from app.domain.commands import (
     AddPortfolioPosition,
     ClosePortfolioPosition,
@@ -60,6 +65,7 @@ from app.domain.commands import (
     CreateChartWorkspace,
     CreatePaperPortfolio,
     CreatePortfolio,
+    CreateShareLink,
     CreateStrategy,
     CreateWatchlist,
     UpdateChartNote,
@@ -76,6 +82,7 @@ from app.domain.models import (
     PaperPortfolio,
     Portfolio,
     PortfolioPosition,
+    ShareLink,
     Strategy,
 )
 from app.domain.service import CommandService
@@ -929,3 +936,92 @@ async def close_portfolio_position(
         )
     )
     return _position_out(position)
+
+
+def _share_out(link: ShareLink, secret: str) -> ShareLinkOut:
+    token = share_tokens.sign(link.id, secret)
+    return ShareLinkOut(
+        id=link.id,
+        target_type=link.target_type,
+        target_id=link.target_id,
+        title=link.title,
+        token=token,
+        path=f"/share/{token}",
+        created_at=link.created_at,
+        expires_at=link.expires_at,
+        revoked_at=link.revoked_at,
+    )
+
+
+@router.post(
+    "/shares",
+    response_model=ShareLinkOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_share_link(
+    body: CreateShareLinkRequest,
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> ShareLinkOut:
+    link = await service.create_share_link(
+        CreateShareLink(
+            tenant_id=tenant.id,
+            idempotency_key=idempotency_key,
+            target_type=body.target_type,
+            target_id=body.target_id,
+            title=body.title,
+            snapshot=body.snapshot,
+            expires_in_days=body.expires_in_days,
+        )
+    )
+    return _share_out(link, request.app.state.settings.share_secret)
+
+
+@router.get("/shares", response_model=list[ShareLinkOut])
+async def list_share_links(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> list[ShareLinkOut]:
+    secret = request.app.state.settings.share_secret
+    return [
+        _share_out(link, secret) for link in await service.list_share_links(tenant.id)
+    ]
+
+
+@router.delete("/shares/{share_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_share_link(
+    share_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> None:
+    await service.revoke_share_link(tenant.id, share_id)
+
+
+@router.get("/public/shares/{token}", response_model=PublicShareOut)
+async def read_public_share(
+    token: str,
+    request: Request,
+    service: Annotated[CommandService, Depends(get_service)],
+) -> PublicShareOut:
+    """Anonymous read of one shared snapshot.
+
+    The token is an HMAC over the share id; a tampered or foreign token is a
+    404 exactly like a revoked or expired link, so the route never reveals
+    which gate failed. No tenant header is read or trusted here.
+    """
+    share_id = share_tokens.verify(token, request.app.state.settings.share_secret)
+    if share_id is None:
+        raise NotFoundError("share link not found")
+    link = await service.resolve_public_share(share_id)
+    return PublicShareOut(
+        id=link.id,
+        target_type=link.target_type,
+        target_id=link.target_id,
+        title=link.title,
+        snapshot=link.snapshot,
+        created_at=link.created_at,
+        expires_at=link.expires_at,
+    )
