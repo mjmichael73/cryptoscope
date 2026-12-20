@@ -152,9 +152,11 @@ A share link captures a rendered view (watchlist, chart, strategy result, or por
 
 Command-service creates and deletes rules; alert-service serves the reads and the trigger paths. These paths are proxied to alert-service unless noted:
 
+A rule may also carry one paper action: `paper_action` (`buy` or `sell`) plus `paper_portfolio_id`. When the rule fires on a candle, alert-service fills that order in the tenant-owned paper portfolio at the triggering candle's close. The fill records the trigger id under a unique index, so a redelivered trigger never trades twice, and a funding trigger (no candle price) never executes an action.
+
 | Method and path | Purpose |
 | --- | --- |
-| `POST /v1/alert-rules` | Create an alert rule (command-service); requires `Idempotency-Key`; returns `201 {"id": string}` |
+| `POST /v1/alert-rules` | Create an alert rule (command-service); requires `Idempotency-Key`; optional `paper_action` (`buy`/`sell`) and `paper_portfolio_id` attach an automatic paper order; returns `201 {"id": string}` |
 | `DELETE /v1/alert-rules/{rule_id}` | Soft-delete an alert rule (command-service) |
 | `GET /v1/alert-templates` | List built-in rule templates (command-service) |
 | `GET /v1/alert-rules` | List the caller's rules |

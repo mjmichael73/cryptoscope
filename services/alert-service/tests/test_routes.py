@@ -182,6 +182,8 @@ def _rule(**overrides: Any) -> SimpleNamespace:
         "symbol_b": None,
         "expression": None,
         "schema_version": 1,
+        "paper_action": None,
+        "paper_portfolio_id": None,
     }
     defaults.update(overrides)
     return SimpleNamespace(**defaults)

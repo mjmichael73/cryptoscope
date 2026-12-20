@@ -21,6 +21,8 @@ class AlertRuleOut(BaseModel):
     cooldown_seconds: int = 300
     expression: dict[str, Any] | None = None
     schema_version: int = 1
+    paper_action: str | None = None
+    paper_portfolio_id: str | None = None
 
 
 class AlertTriggerOut(BaseModel):

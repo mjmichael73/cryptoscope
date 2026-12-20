@@ -9,14 +9,14 @@ const {
   createBacktestRun, getBacktestRun, getCandles,
   cancelBacktestRun, retryBacktestRun,
   listNotificationChannels, getRuleChannels, setRuleChannels,
-  createOptimizationRun, getOptimizationRun,
+  createOptimizationRun, getOptimizationRun, listPaperPortfolios,
 } = vi.hoisted(() => ({
   listAlertRules: vi.fn(), listSymbols: vi.fn(), listAlertTemplates: vi.fn(),
   createAlertRule: vi.fn(), deleteAlertRule: vi.fn(),
   createBacktestRun: vi.fn(), getBacktestRun: vi.fn(), getCandles: vi.fn(),
   cancelBacktestRun: vi.fn(), retryBacktestRun: vi.fn(),
   listNotificationChannels: vi.fn(), getRuleChannels: vi.fn(), setRuleChannels: vi.fn(),
-  createOptimizationRun: vi.fn(), getOptimizationRun: vi.fn(),
+  createOptimizationRun: vi.fn(), getOptimizationRun: vi.fn(), listPaperPortfolios: vi.fn(),
 }));
 vi.mock('../api/client', () => ({
   client: {
@@ -24,7 +24,7 @@ vi.mock('../api/client', () => ({
     createBacktestRun, getBacktestRun, getCandles,
     cancelBacktestRun, retryBacktestRun,
     listNotificationChannels, getRuleChannels, setRuleChannels,
-    createOptimizationRun, getOptimizationRun,
+    createOptimizationRun, getOptimizationRun, listPaperPortfolios,
   },
 }));
 
@@ -67,6 +67,14 @@ beforeEach(() => {
   retryBacktestRun.mockReset();
   createOptimizationRun.mockReset();
   getOptimizationRun.mockReset();
+  listPaperPortfolios.mockReset().mockResolvedValue([
+    {
+      id: 'paper-1', tenant_id: 'tenant-1', strategy_id: 'strategy-1', symbol: 'BTCUSDT',
+      interval: '1m', initial_equity: 10000, cash: 10000, position_size: 1,
+      status: 'active', mark_price: null, equity: 10000, unrealized_pnl: 0,
+      realized_pnl: 0, open_position: null, fills: [],
+    },
+  ]);
   vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
 });
 
@@ -126,8 +134,7 @@ describe('AlertRules page', () => {
     render(<AlertRules />);
     await screen.findByRole('table', { name: 'Alert rules' });
 
-    const selects = screen.getAllByRole('combobox');
-    await user.selectOptions(selects[1], 'spread_above');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Comparator' }), 'spread_above');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Quote symbol' }), 'BTCUSD');
     await user.type(screen.getByPlaceholderText('10000.0'), '25');
     await user.click(screen.getByRole('button', { name: 'Create Rule' }));
@@ -139,6 +146,26 @@ describe('AlertRules page', () => {
           symbol_b: 'BTCUSD',
           comparator: 'spread_above',
           threshold: 25,
+        }),
+      ),
+    );
+  });
+
+  it('attaches a paper action to a new rule', async () => {
+    const user = userEvent.setup();
+    render(<AlertRules />);
+    await screen.findByRole('table', { name: 'Alert rules' });
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Paper action' }), 'buy');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Paper portfolio' }), 'paper-1');
+    await user.type(screen.getByPlaceholderText('10000.0'), '65000');
+    await user.click(screen.getByRole('button', { name: 'Create Rule' }));
+
+    await waitFor(() =>
+      expect(createAlertRule).toHaveBeenCalledWith(
+        expect.objectContaining({
+          paper_action: 'buy',
+          paper_portfolio_id: 'paper-1',
         }),
       ),
     );

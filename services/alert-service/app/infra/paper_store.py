@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain.evaluation import evaluate_expression
@@ -210,13 +211,28 @@ class PaperTrader:
         if decision.action is None:
             return
 
+        self._apply_decision(session, portfolio, position, decision, open_time_ms)
+        portfolio.last_open_time_ms = open_time_ms
+        portfolio.updated_at = datetime.now(UTC)
+
+    def _apply_decision(
+        self,
+        session: AsyncSession,
+        portfolio: PaperPortfolioModel,
+        position: PaperPositionModel | None,
+        decision: Any,
+        open_time_ms: int,
+        *,
+        trigger_id: str | None = None,
+    ) -> None:
+        """Persist one entry or exit, optionally attributed to an alert trigger."""
         now = datetime.now(UTC)
         if decision.action == "entry":
             position = PaperPositionModel(
                 id=str(uuid.uuid4()),
                 portfolio_id=portfolio.id,
                 tenant_id=portfolio.tenant_id,
-                symbol=symbol,
+                symbol=portfolio.symbol,
                 size=decision.size,
                 entry_price=decision.price,
                 entry_time_ms=open_time_ms,
@@ -238,6 +254,7 @@ class PaperTrader:
                     notional=decision.size * decision.price,
                     reason=decision.reason,
                     fill_time_ms=open_time_ms,
+                    source_trigger_id=trigger_id,
                     created_at=now,
                 )
             )
@@ -261,19 +278,96 @@ class PaperTrader:
                     notional=position.size * decision.price,
                     reason=decision.reason,
                     fill_time_ms=open_time_ms,
+                    source_trigger_id=trigger_id,
                     created_at=now,
                 )
             )
-        portfolio.last_open_time_ms = open_time_ms
-        portfolio.updated_at = now
         self._logger.info(
             "paper trade applied",
             portfolio_id=portfolio.id,
             action=decision.action,
-            symbol=symbol,
+            symbol=portfolio.symbol,
             price=decision.price,
             size=decision.size,
         )
+
+    async def apply_rule_action(
+        self,
+        *,
+        tenant_id: str,
+        portfolio_id: str,
+        side: str,
+        open_time_ms: int,
+        close: float,
+        trigger_id: str,
+    ) -> None:
+        """Apply one alert-rule action (``buy``/``sell``) to a paper portfolio.
+
+        The fill records the trigger id under a unique index, so a redelivered
+        event cannot trade the same trigger twice. A buy only opens while flat
+        and a sell only closes an open position, mirroring the strategy loop.
+        """
+        if close <= 0:
+            return
+        async with self._session_factory() as session:
+            duplicate = await session.execute(
+                select(PaperFillModel.id).where(
+                    PaperFillModel.source_trigger_id == trigger_id
+                )
+            )
+            if duplicate.scalar_one_or_none() is not None:
+                return
+
+            result = await session.execute(
+                select(PaperPortfolioModel).where(
+                    PaperPortfolioModel.id == portfolio_id,
+                    PaperPortfolioModel.tenant_id == tenant_id,
+                    PaperPortfolioModel.status == "active",
+                )
+            )
+            portfolio = result.scalar_one_or_none()
+            if portfolio is None:
+                self._logger.warning(
+                    "paper action target not found",
+                    portfolio_id=portfolio_id,
+                    tenant_id=tenant_id,
+                )
+                return
+
+            position_result = await session.execute(
+                select(PaperPositionModel)
+                .where(
+                    PaperPositionModel.portfolio_id == portfolio.id,
+                    PaperPositionModel.status == "open",
+                )
+                .order_by(PaperPositionModel.created_at.desc())
+                .limit(1)
+            )
+            position = position_result.scalar_one_or_none()
+            decision = decide(
+                has_position=position is not None,
+                entry_triggered=side == "buy",
+                exit_triggered=side == "sell",
+                cash=portfolio.cash,
+                position_size=portfolio.position_size,
+                close=close,
+                position_units=position.size if position else 0.0,
+            )
+            if decision.action is None:
+                return
+
+            self._apply_decision(
+                session, portfolio, position, decision, open_time_ms, trigger_id=trigger_id
+            )
+            portfolio.updated_at = datetime.now(UTC)
+            try:
+                await session.commit()
+            except IntegrityError:
+                # A concurrent delivery inserted the same trigger's fill first.
+                await session.rollback()
+                self._logger.info(
+                    "paper action already applied", trigger_id=trigger_id
+                )
 
     def _mark_price(self, tenant_id: str, symbol: str, interval: str) -> float | None:
         closes = self._history.closes(tenant_id, symbol, interval)

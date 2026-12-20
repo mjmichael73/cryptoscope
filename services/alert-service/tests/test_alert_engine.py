@@ -46,6 +46,21 @@ class FakeProducer:
         pass
 
 
+class FakePaperTrader:
+    """Records the paper actions the engine asks for."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    async def apply_rule_action(self, **kwargs: Any) -> None:
+        self.calls.append(kwargs)
+
+
+class FailingPaperTrader:
+    async def apply_rule_action(self, **kwargs: Any) -> None:
+        raise RuntimeError("paper database unavailable")
+
+
 class FakeResult:
     def __init__(self, rows: list[dict[str, Any]], scalar_value: Any = None) -> None:
         self._rows = rows
@@ -247,6 +262,8 @@ def rule_dict(**overrides: Any) -> dict[str, Any]:
         "cooldown_seconds": 300,
         "symbol_b": None,
         "expression": None,
+        "paper_action": None,
+        "paper_portfolio_id": None,
         "created_at": now,
         "updated_at": now,
     }
@@ -955,3 +972,89 @@ class TestFundingRules:
             DerivativeSample(symbol="BTCUSDT", ts_ms=2, funding_rate=-0.0002)
         )
         assert len(producer.published) == 1
+
+
+class TestRulePaperActions:
+    async def test_action_trades_at_the_triggering_candle(self) -> None:
+        producer = FakeProducer()
+        engine = make_engine(
+            [
+                rule_dict(
+                    threshold=50_000.0,
+                    paper_action="buy",
+                    paper_portfolio_id="paper-1",
+                )
+            ],
+            producer=producer,
+        )
+        trader = FakePaperTrader()
+        engine._paper_trader = trader  # type: ignore[assignment]
+
+        await engine._process(candle_payload(close=51_000.0))
+
+        trigger_id = producer.published[0][2]["id"]
+        assert trader.calls == [
+            {
+                "tenant_id": "tenant-1",
+                "portfolio_id": "paper-1",
+                "side": "buy",
+                "open_time_ms": 1_710_000_000_000,
+                "close": 51_000.0,
+                "trigger_id": trigger_id,
+            }
+        ]
+
+    async def test_rule_without_an_action_does_not_trade(self) -> None:
+        engine = make_engine([rule_dict(threshold=50_000.0)])
+        trader = FakePaperTrader()
+        engine._paper_trader = trader  # type: ignore[assignment]
+
+        await engine._process(candle_payload(close=51_000.0))
+
+        assert trader.calls == []
+
+    async def test_funding_trigger_does_not_trade(self) -> None:
+        from app.domain.derivatives import DerivativeSample
+
+        producer = FakeProducer()
+        engine = make_engine(
+            [
+                rule_dict(
+                    comparator="funding_above",
+                    threshold=0.00005,
+                    paper_action="buy",
+                    paper_portfolio_id="paper-1",
+                )
+            ],
+            producer=producer,
+        )
+        trader = FakePaperTrader()
+        engine._paper_trader = trader  # type: ignore[assignment]
+
+        await engine.evaluate_funding(
+            DerivativeSample(symbol="BTCUSDT", ts_ms=1, funding_rate=0.0001)
+        )
+
+        assert len(producer.published) == 1
+        assert trader.calls == [], "a funding trigger has no candle price to fill at"
+
+    async def test_a_paper_failure_does_not_suppress_the_alert(self) -> None:
+        producer = FakeProducer()
+        logger = FakeLogger()
+        engine = make_engine(
+            [
+                rule_dict(
+                    threshold=50_000.0,
+                    paper_action="sell",
+                    paper_portfolio_id="paper-1",
+                )
+            ],
+            producer=producer,
+            logger=logger,
+        )
+        engine._paper_trader = FailingPaperTrader()  # type: ignore[assignment]
+
+        await engine._process(candle_payload(close=51_000.0))
+
+        assert len(producer.published) == 1
+        assert any(message["level"] == "exception" for message in logger.messages)

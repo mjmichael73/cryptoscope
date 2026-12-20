@@ -696,6 +696,8 @@ export interface AlertRule {
   cooldown_seconds: number;
   expression?: RuleExpression | null;
   schema_version?: number;
+  paper_action?: string | null;
+  paper_portfolio_id?: string | null;
 }
 
 export interface AlertTrigger {

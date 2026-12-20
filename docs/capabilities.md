@@ -75,6 +75,7 @@ The Market Data page renders the candle chart with overlays and panes, depth lad
 | Walk-forward optimizer | `POST /v1/alert-rules/{id}/optimizations`, `/v1/optimizations...` | Grid sweep with in-sample/out-of-sample split and overfit delta (migration `0024_optimization_runs`) |
 | Admin price-history backfill | `/v1/admin/price-history/backfill...` | Rebuilds a series for the alert engine |
 | Daily market digest | `/v1/market-digest-settings`, `/v1/market-digests...` | Scheduled per tenant, stored, delivered through notification channels |
+| Rule paper actions | rule payload `paper_action` + `paper_portfolio_id` | A triggered rule fills one paper buy/sell in the target portfolio, idempotent per trigger |
 
 ## 5. Strategies, paper trading, and portfolios
 

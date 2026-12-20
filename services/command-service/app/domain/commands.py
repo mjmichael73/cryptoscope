@@ -31,6 +31,9 @@ class CreateAlertRule:
     # Composite rule tree; when set, the flat fields are derived from its first
     # condition and the caller must not supply them.
     expression: dict[str, object] | None = None
+    # Optional paper action: "buy" or "sell" on paper_portfolio_id at trigger.
+    paper_action: str | None = None
+    paper_portfolio_id: str | None = None
 
 
 @dataclass(frozen=True)

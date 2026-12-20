@@ -157,6 +157,14 @@ class AlertRule(Base):
         JsonDocument(), nullable=True
     )
     schema_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    # Optional paper-trading action executed when the rule fires: buy or sell
+    # on the tenant-owned paper portfolio it points at. Both NULL means none.
+    paper_action: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    paper_portfolio_id: Mapped[str | None] = mapped_column(
+        UUIDType(),
+        ForeignKey("paper_portfolios.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 

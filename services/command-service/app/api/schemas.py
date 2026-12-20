@@ -33,6 +33,9 @@ class CreateAlertRuleRequest(BaseModel):
     window_seconds: int | None = Field(default=None, ge=60, le=86400)
     cooldown_seconds: int = Field(default=300, ge=1)
     expression: dict[str, Any] | None = None
+    # Optional paper-trading action when the rule fires.
+    paper_action: Literal["buy", "sell"] | None = None
+    paper_portfolio_id: str | None = Field(default=None, min_length=1, max_length=64)
 
     @field_validator("interval")
     @classmethod

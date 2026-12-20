@@ -33,6 +33,9 @@ class AlertRule:
     symbol_b: str | None = None
     # Composite AND/OR/NOT tree; ``None`` for a flat single-node rule.
     expression: dict[str, Any] | None = None
+    # Optional paper action on trigger: "buy" or "sell" on the portfolio.
+    paper_action: str | None = None
+    paper_portfolio_id: str | None = None
 
 
 @dataclass

@@ -109,6 +109,7 @@ class CommandService:
 
     async def create_alert_rule(self, cmd: CreateAlertRule) -> str:
         rule_params = _validated_rule_params(cmd)
+        paper_action, paper_portfolio_id = await self._validated_paper_action(cmd)
 
         existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)
         if existing is not None:
@@ -126,6 +127,8 @@ class CommandService:
             symbol_b=rule_params.symbol_b,
             expression=rule_params.expression,
             schema_version=SCHEMA_VERSION if rule_params.expression is not None else 1,
+            paper_action=paper_action,
+            paper_portfolio_id=paper_portfolio_id,
         )
         await self._repo.add_alert_rule(rule)
         await self._repo.record_command(cmd.tenant_id, cmd.idempotency_key, rule.id)
@@ -146,6 +149,26 @@ class CommandService:
             )
         )
         return rule.id
+
+    async def _validated_paper_action(
+        self, cmd: CreateAlertRule
+    ) -> tuple[str | None, str | None]:
+        """Normalize a rule's optional paper action and check its target.
+
+        The portfolio must belong to the rule's tenant; a foreign id reads as
+        not found exactly like any other cross-tenant lookup.
+        """
+        action = (cmd.paper_action or "").strip().lower() or None
+        portfolio_id = (cmd.paper_portfolio_id or "").strip() or None
+        if action is None and portfolio_id is None:
+            return None, None
+        if action not in {"buy", "sell"}:
+            raise ValidationError("paper_action must be buy or sell")
+        if portfolio_id is None:
+            raise ValidationError("paper_action requires a paper_portfolio_id")
+        if await self._repo.get_paper_portfolio(cmd.tenant_id, portfolio_id) is None:
+            raise NotFoundError("paper portfolio not found")
+        return action, portfolio_id
 
     async def list_watchlists(self, tenant_id: str) -> list[Watchlist]:
         return await self._repo.list_watchlists(tenant_id)

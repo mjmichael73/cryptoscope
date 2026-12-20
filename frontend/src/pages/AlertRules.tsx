@@ -9,6 +9,7 @@ import type {
   Candle,
   Comparator,
   NotificationChannel,
+  PaperPortfolio,
   RuleExpression,
 } from "../types";
 import RuleExpressionBuilder, {
@@ -84,6 +85,9 @@ export default function AlertRules() {
   const [routingBusy, setRoutingBusy] = useState(false);
   const [routingError, setRoutingError] = useState<string | null>(null);
   const [optimizingRule, setOptimizingRule] = useState<AlertRule | null>(null);
+  const [paperPortfolios, setPaperPortfolios] = useState<PaperPortfolio[]>([]);
+  const [paperAction, setPaperAction] = useState("");
+  const [paperPortfolioId, setPaperPortfolioId] = useState("");
 
   const chartStep = backtest
     ? (INTERVAL_MS[backtest.interval] ?? 60_000)
@@ -111,6 +115,12 @@ export default function AlertRules() {
       .then(setChannels)
       .catch(() => {
         // routing is optional; rules without routes use the env channels
+      });
+    client
+      .listPaperPortfolios()
+      .then(setPaperPortfolios)
+      .catch(() => {
+        // paper actions are optional; the form still works without them
       });
   }, []);
 
@@ -292,6 +302,10 @@ export default function AlertRules() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (paperAction && !paperPortfolioId) {
+      setError("Choose a paper portfolio for the paper action");
+      return;
+    }
     if (composite) {
       const invalid = validateExpression(expression);
       if (invalid) {
@@ -307,12 +321,16 @@ export default function AlertRules() {
           expression,
           interval: interval_,
           cooldown_seconds: template?.cooldown_seconds ?? 300,
+          paper_action: paperAction ? (paperAction as "buy" | "sell") : null,
+          paper_portfolio_id: paperAction ? paperPortfolioId : null,
         });
         const primary = firstCondition(expression);
         setSuccess(
           `Composite rule created: ${summarizeExpression(expression)} (${interval_})`,
         );
         setTemplateId("");
+        setPaperAction("");
+        setPaperPortfolioId("");
         if (primary) {
           setSymbol(primary.symbol);
         }
@@ -347,6 +365,8 @@ export default function AlertRules() {
         interval: interval_,
         window_seconds: isPctChange(comparator) ? parseInt(windowSeconds, 10) : null,
         cooldown_seconds: template?.cooldown_seconds ?? 300,
+        paper_action: paperAction ? (paperAction as "buy" | "sell") : null,
+        paper_portfolio_id: paperAction ? paperPortfolioId : null,
       });
       setSuccess(
         `Rule created: ${symbol} ${comparatorLabel(comparator)} ${value} (${interval_})`,
@@ -354,6 +374,8 @@ export default function AlertRules() {
       setThreshold("");
       setSymbolB("");
       setTemplateId("");
+      setPaperAction("");
+      setPaperPortfolioId("");
       load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "creation failed");
@@ -411,6 +433,41 @@ export default function AlertRules() {
           />
           Composite rule (AND / OR / NOT)
         </label>
+
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-xs text-gray-500">
+            Paper action (optional)
+            <select
+              aria-label="Paper action"
+              className="mt-1 block rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-sm"
+              value={paperAction}
+              onChange={(e) => setPaperAction(e.target.value)}
+            >
+              <option value="">None</option>
+              <option value="buy">Buy on trigger</option>
+              <option value="sell">Sell on trigger</option>
+            </select>
+          </label>
+          {paperAction && (
+            <label className="text-xs text-gray-500">
+              Paper portfolio
+              <select
+                aria-label="Paper portfolio"
+                className="mt-1 block rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-sm"
+                value={paperPortfolioId}
+                onChange={(e) => setPaperPortfolioId(e.target.value)}
+                required
+              >
+                <option value="">Select portfolio…</option>
+                {paperPortfolios.map((portfolio) => (
+                  <option key={portfolio.id} value={portfolio.id}>
+                    {portfolio.symbol} · {portfolio.status} · {portfolio.equity.toFixed(0)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
 
         {composite && (
           <div className="space-y-3">
@@ -489,6 +546,7 @@ export default function AlertRules() {
               Comparator
             </label>
             <select
+              aria-label="Comparator"
               className="w-full bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm"
               value={comparator}
               onChange={(e) => setComparator(e.target.value as Comparator)}

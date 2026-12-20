@@ -911,6 +911,8 @@ export const client = {
     window_seconds?: number | null;
     cooldown_seconds?: number;
     expression?: RuleExpression | null;
+    paper_action?: 'buy' | 'sell' | null;
+    paper_portfolio_id?: string | null;
   }): Promise<{ id: string }> {
     return api('/v1/alert-rules', {
       method: 'POST',

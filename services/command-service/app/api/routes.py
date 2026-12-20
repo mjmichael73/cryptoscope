@@ -246,6 +246,8 @@ async def create_alert_rule(
             window_seconds=body.window_seconds,
             cooldown_seconds=body.cooldown_seconds,
             expression=body.expression,
+            paper_action=body.paper_action,
+            paper_portfolio_id=body.paper_portfolio_id,
         )
     )
     return CreatedResponse(id=rule_id)

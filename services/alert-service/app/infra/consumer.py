@@ -201,6 +201,7 @@ class AlertEngine:
                         result.value,
                         tenant_id,
                         matched_symbol=result.symbol,
+                        candle=(open_time_ms, close),
                     )
                 continue
 
@@ -238,7 +239,9 @@ class AlertEngine:
                     bars,
                 )
             if triggered:
-                await self._fire_trigger(rule, current_value, tenant_id)
+                await self._fire_trigger(
+                    rule, current_value, tenant_id, candle=(open_time_ms, close)
+                )
 
     def _log_cooldown(self, rule: AlertRule) -> None:
         self._logger.debug(
@@ -274,6 +277,8 @@ class AlertEngine:
             cooldown_seconds=m.cooldown_seconds,
             symbol_b=m.symbol_b,
             expression=m.expression,
+            paper_action=m.paper_action,
+            paper_portfolio_id=m.paper_portfolio_id,
         )
 
     async def evaluate_funding(self, sample: DerivativeSample) -> None:
@@ -326,6 +331,7 @@ class AlertEngine:
         current_value: float,
         tenant_id: str,
         matched_symbol: str | None = None,
+        candle: tuple[int, float] | None = None,
     ) -> None:
         trigger_id = str(uuid.uuid4())
         now = datetime.now(UTC)
@@ -396,4 +402,37 @@ class AlertEngine:
             value=current_value,
             threshold=rule.threshold,
         )
+        await self._execute_paper_action(rule, trigger_id, candle)
+
+    async def _execute_paper_action(
+        self, rule: AlertRule, trigger_id: str, candle: tuple[int, float] | None
+    ) -> None:
+        """Apply the rule's optional paper order after the trigger is durable.
+
+        The fill is keyed by the trigger id, so a redelivered event cannot
+        trade twice. A paper failure is logged and never affects alerting.
+        """
+        if (
+            candle is None
+            or self._paper_trader is None
+            or rule.paper_action is None
+            or rule.paper_portfolio_id is None
+        ):
+            return
+        open_time_ms, close = candle
+        try:
+            await self._paper_trader.apply_rule_action(
+                tenant_id=rule.tenant_id,
+                portfolio_id=rule.paper_portfolio_id,
+                side=rule.paper_action,
+                open_time_ms=open_time_ms,
+                close=close,
+                trigger_id=trigger_id,
+            )
+        except Exception:
+            self._logger.exception(
+                "paper action failed",
+                rule_id=rule.id,
+                portfolio_id=rule.paper_portfolio_id,
+            )
 

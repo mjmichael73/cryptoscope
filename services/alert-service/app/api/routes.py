@@ -114,6 +114,8 @@ def _rule_out(rule: AlertRuleModel) -> AlertRuleOut:
         cooldown_seconds=rule.cooldown_seconds,
         expression=rule.expression,
         schema_version=rule.schema_version,
+        paper_action=rule.paper_action,
+        paper_portfolio_id=rule.paper_portfolio_id,
     )
 
 

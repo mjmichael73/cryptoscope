@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import logging
 from types import SimpleNamespace
 from typing import Any
+
+import pytest
 
 from app.domain.paper import decide
 from app.infra.db import (
@@ -125,7 +126,15 @@ class FakeSession:
         if len(descriptions) == 2:
             return FakeResult([(self.portfolio, self.strategy)])
         entity = descriptions[0].get("entity")
+        expr = descriptions[0].get("expr")
         criteria = _where_values(query.whereclause)
+        if expr is PaperFillModel.id:
+            trigger_id = criteria.get("source_trigger_id")
+            if trigger_id is None:
+                return FakeResult([])
+            return FakeResult(
+                [f for f in self.fills if f.source_trigger_id == trigger_id]
+            )
         if descriptions[0].get("expr") is PaperPositionModel.pnl:
             # Realized P&L of the closed positions.
             return FakeResult([p.pnl for p in self.positions if p.status == "closed"])
@@ -136,6 +145,13 @@ class FakeSession:
             return FakeResult(sorted(self.fills, key=lambda f: -f.fill_time_ms))
         if entity is PaperPortfolioModel:
             if criteria.get("id", self.portfolio.id) != self.portfolio.id:
+                return FakeResult([])
+            if (
+                criteria.get("tenant_id", self.portfolio.tenant_id)
+                != self.portfolio.tenant_id
+            ):
+                return FakeResult([])
+            if criteria.get("status", self.portfolio.status) != self.portfolio.status:
                 return FakeResult([])
             return FakeResult([self.portfolio])
         return FakeResult([])
@@ -165,6 +181,16 @@ def condition(comparator: str, threshold: float) -> dict[str, Any]:
     }
 
 
+class FakeLogger:
+    """Accepts the structured keyword fields the paper store logs."""
+
+    def info(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    def warning(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
+
 def _setup() -> tuple[PriceHistory, FakeSession, PaperTrader]:
     history = PriceHistory()
     for offset, close in ((0, 100.0), (MINUTE, 101.0)):
@@ -192,7 +218,7 @@ def _setup() -> tuple[PriceHistory, FakeSession, PaperTrader]:
     trader = PaperTrader(
         session_factory=lambda: session,
         history=history,
-        logger=logging.getLogger(__name__),
+        logger=FakeLogger(),
     )
     return history, session, trader
 
@@ -252,3 +278,79 @@ class TestPaperTrader:
     async def test_unknown_portfolio_is_none(self) -> None:
         _, _, trader = _setup()
         assert await trader.get_portfolio(TENANT, "missing") is None
+
+
+class TestRulePaperActions:
+    async def test_buy_opens_a_position_and_records_the_trigger(self) -> None:
+        _, session, trader = _setup()
+
+        await trader.apply_rule_action(
+            tenant_id=TENANT,
+            portfolio_id="paper-1",
+            side="buy",
+            open_time_ms=T0 + MINUTE,
+            close=101.0,
+            trigger_id="trigger-1",
+        )
+
+        assert len(session.positions) == 1
+        assert session.positions[0].status == "open"
+        assert session.fills[0].source_trigger_id == "trigger-1"
+        assert session.portfolio.cash == 0.0
+
+    async def test_a_redelivered_trigger_does_not_trade_twice(self) -> None:
+        _, session, trader = _setup()
+
+        for _ in range(2):
+            await trader.apply_rule_action(
+                tenant_id=TENANT,
+                portfolio_id="paper-1",
+                side="buy",
+                open_time_ms=T0 + MINUTE,
+                close=101.0,
+                trigger_id="trigger-1",
+            )
+
+        assert len(session.positions) == 1
+        assert len(session.fills) == 1
+
+    async def test_sell_closes_the_open_position(self) -> None:
+        _, session, trader = _setup()
+
+        await trader.apply_rule_action(
+            tenant_id=TENANT,
+            portfolio_id="paper-1",
+            side="buy",
+            open_time_ms=T0 + MINUTE,
+            close=101.0,
+            trigger_id="trigger-1",
+        )
+        await trader.apply_rule_action(
+            tenant_id=TENANT,
+            portfolio_id="paper-1",
+            side="sell",
+            open_time_ms=T0 + 2 * MINUTE,
+            close=105.0,
+            trigger_id="trigger-2",
+        )
+
+        assert session.positions[0].status == "closed"
+        assert session.positions[0].pnl == pytest.approx(
+            session.positions[0].size * 4.0
+        )
+        assert [fill.side for fill in session.fills] == ["buy", "sell"]
+
+    async def test_another_tenants_portfolio_is_ignored(self) -> None:
+        _, session, trader = _setup()
+
+        await trader.apply_rule_action(
+            tenant_id="22222222-2222-2222-2222-222222222222",
+            portfolio_id="paper-1",
+            side="buy",
+            open_time_ms=T0 + MINUTE,
+            close=101.0,
+            trigger_id="trigger-1",
+        )
+
+        assert session.positions == []
+        assert session.fills == []
