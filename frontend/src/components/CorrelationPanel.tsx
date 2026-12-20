@@ -65,6 +65,8 @@ export default function CorrelationPanel({ interval, days }: Props) {
   }, [snapshot]);
 
   const symbols = (snapshot?.symbols ?? []).slice(0, MATRIX_SYMBOLS);
+  // Singletons carry no co-movement information, so only real groups render.
+  const clusters = (snapshot?.clusters ?? []).filter((members) => members.length > 1);
   const ranked = [...(snapshot?.relative_strength ?? [])].sort(
     (left, right) =>
       (right.excess_pct ?? Number.NEGATIVE_INFINITY) -
@@ -186,6 +188,27 @@ export default function CorrelationPanel({ interval, days }: Props) {
               the excess over the benchmark (pp).
             </p>
           </div>
+        </div>
+      )}
+
+      {clusters.length > 0 && (
+        <div className="mt-3">
+          <h4 className="mb-1 text-xs font-medium text-gray-400">Co-movement clusters</h4>
+          <ul className="flex flex-wrap gap-1">
+            {clusters.map((members) => (
+              <li
+                key={members.join('|')}
+                aria-label={`cluster ${members.join(' ')}`}
+                className="rounded bg-gray-800/60 px-2 py-0.5 font-mono text-[10px] text-gray-300"
+              >
+                {members.join(' · ')}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-[10px] text-gray-500">
+            Symbols whose aligned log returns correlate at 0.70 or above; a symbol
+            can belong to only one group.
+          </p>
         </div>
       )}
     </section>

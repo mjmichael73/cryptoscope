@@ -3,17 +3,30 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Watchlists from './Watchlists';
 
-const { listWatchlists, listSymbols, createWatchlist, updateWatchlist, deleteWatchlist, searchAssets } = vi.hoisted(() => ({
+const { listWatchlists, listSymbols, createWatchlist, updateWatchlist, deleteWatchlist, searchAssets, getCorrelation } = vi.hoisted(() => ({
   listWatchlists: vi.fn(),
   listSymbols: vi.fn(),
   createWatchlist: vi.fn(),
   updateWatchlist: vi.fn(),
   deleteWatchlist: vi.fn(),
   searchAssets: vi.fn(),
+  getCorrelation: vi.fn(),
 }));
-vi.mock('../api/client', () => ({ client: { listWatchlists, listSymbols, createWatchlist, updateWatchlist, deleteWatchlist, searchAssets } }));
+vi.mock('../api/client', () => ({ client: { listWatchlists, listSymbols, createWatchlist, updateWatchlist, deleteWatchlist, searchAssets, getCorrelation } }));
 
 const watchlist = { id: 'wl-1', tenant_id: 'tenant-1', name: 'Core assets', symbols: ['BTCUSDT', 'ETHUSDT'], created_at: '2026-11-14T12:00:00Z' };
+
+const correlation = (pairs: { a: string; b: string; correlation: number | null }[]) => ({
+  interval: '1h',
+  from_ms: 0,
+  to_ms: 1000,
+  benchmark: 'BTCUSDT',
+  min_bars: 20,
+  symbols: ['BTCUSDT', 'ETHUSDT'],
+  pairs: pairs.map((pair) => ({ ...pair, overlap: 30 })),
+  relative_strength: [],
+  clusters: [],
+});
 
 beforeEach(() => {
   listWatchlists.mockReset().mockResolvedValue([watchlist]);
@@ -32,6 +45,7 @@ beforeEach(() => {
       },
     ],
   });
+  getCorrelation.mockReset().mockResolvedValue(correlation([]));
   vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
 });
 
@@ -94,5 +108,36 @@ describe('Watchlists page', () => {
     listWatchlists.mockRejectedValue(new Error('backend unavailable'));
     render(<Watchlists />);
     expect(await screen.findByText('backend unavailable')).toBeInTheDocument();
+  });
+
+  it('warns when watched symbols move together', async () => {
+    getCorrelation.mockResolvedValue(
+      correlation([{ a: 'BTCUSDT', b: 'ETHUSDT', correlation: 0.92 }]),
+    );
+    render(<Watchlists />);
+
+    expect(
+      await screen.findByText(/Concentration risk: BTCUSDT and ETHUSDT moved together at 0\.92/),
+    ).toBeInTheDocument();
+  });
+
+  it('stays quiet below the concentration threshold', async () => {
+    getCorrelation.mockResolvedValue(
+      correlation([{ a: 'BTCUSDT', b: 'ETHUSDT', correlation: 0.4 }]),
+    );
+    render(<Watchlists />);
+
+    await waitFor(() => expect(getCorrelation).toHaveBeenCalled());
+    expect(screen.queryByText(/Concentration risk/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the watchlist usable when the correlation read fails', async () => {
+    getCorrelation.mockRejectedValue(new Error('correlation down'));
+    render(<Watchlists />);
+
+    expect(await screen.findByRole('heading', { name: 'Core assets' })).toBeInTheDocument();
+    await waitFor(() => expect(getCorrelation).toHaveBeenCalled());
+    expect(screen.queryByText(/Concentration risk/)).not.toBeInTheDocument();
+    expect(screen.queryByText('correlation down')).not.toBeInTheDocument();
   });
 });

@@ -349,6 +349,9 @@ class CorrelationOut(BaseModel):
     symbols: list[str]
     pairs: list[CorrelationPairOut]
     relative_strength: list[RelativeStrengthOut]
+    # Groups of symbols joined by pairs at or above CLUSTER_THRESHOLD; every
+    # symbol appears in exactly one group, singletons included.
+    clusters: list[list[str]]
 
 
 class AssetSearchCoinOut(BaseModel):

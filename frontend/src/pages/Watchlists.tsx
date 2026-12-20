@@ -1,7 +1,36 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { client } from '../api/client';
 import ShareDialog from '../components/ShareDialog';
-import type { AssetSearchCoin, Watchlist } from '../types';
+import type { AssetSearchCoin, CorrelationPair, Watchlist } from '../types';
+
+/** Pairs at or above this coefficient are called out as concentration risk. */
+export const CONCENTRATION_THRESHOLD = 0.8;
+const CONCENTRATION_INTERVAL = '1h';
+const CONCENTRATION_WINDOW_DAYS = 7;
+
+interface ConcentrationWarning {
+  a: string;
+  b: string;
+  value: number;
+}
+
+/** The strongest correlated pair that is wholly inside one watchlist. */
+function strongestPair(
+  symbols: string[],
+  pairs: CorrelationPair[],
+): ConcentrationWarning | null {
+  const watched = new Set(symbols);
+  let best: ConcentrationWarning | null = null;
+  for (const pair of pairs) {
+    if (pair.a === pair.b || pair.correlation === null) continue;
+    if (!watched.has(pair.a) || !watched.has(pair.b)) continue;
+    if (pair.correlation < CONCENTRATION_THRESHOLD) continue;
+    if (!best || pair.correlation > best.value) {
+      best = { a: pair.a, b: pair.b, value: pair.correlation };
+    }
+  }
+  return best;
+}
 
 interface PairPickerProps {
   label: string;
@@ -113,6 +142,7 @@ export default function Watchlists() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [sharing, setSharing] = useState<Watchlist | null>(null);
+  const [pairs, setPairs] = useState<CorrelationPair[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -127,6 +157,23 @@ export default function Watchlists() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  // One correlation read covers every watchlist on the page. It is advisory:
+  // a failure leaves the lists fully usable and shows nothing.
+  useEffect(() => {
+    let cancelled = false;
+    client
+      .getCorrelation(CONCENTRATION_INTERVAL, CONCENTRATION_WINDOW_DAYS)
+      .then((snapshot) => {
+        if (!cancelled) setPairs(snapshot.pairs);
+      })
+      .catch(() => {
+        if (!cancelled) setPairs([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleCreate = async (event: FormEvent) => {
     event.preventDefault();
@@ -220,7 +267,9 @@ export default function Watchlists() {
       <section aria-label="Saved watchlists" className="space-y-3">
         {loading ? <p className="py-8 text-center text-sm text-gray-400">Loading watchlists…</p> : watchlists.length === 0 ? (
           <p className="rounded-xl border border-dashed border-gray-700 py-10 text-center text-sm text-gray-400">No watchlists yet. Create one above.</p>
-        ) : watchlists.map((watchlist) => (
+        ) : watchlists.map((watchlist) => {
+          const warning = strongestPair(watchlist.symbols, pairs);
+          return (
           <article key={watchlist.id} className="rounded-xl border border-gray-800 bg-gray-900 p-5">
             {editingId === watchlist.id ? (
               <div className="space-y-4">
@@ -253,8 +302,15 @@ export default function Watchlists() {
                 </div>
               </>
             )}
+            {warning && (
+              <p role="status" className="mt-3 rounded-lg border border-amber-900 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+                Concentration risk: {warning.a} and {warning.b} moved together at{' '}
+                {warning.value.toFixed(2)} over the last {CONCENTRATION_WINDOW_DAYS} days.
+              </p>
+            )}
           </article>
-        ))}
+          );
+        })}
       </section>
     </div>
   );

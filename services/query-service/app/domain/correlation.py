@@ -18,6 +18,10 @@ from app.domain.models import Candle
 MIN_BARS = 5
 MAX_BARS = 500
 DEFAULT_MIN_BARS = 20
+# Pairs at or above this coefficient are joined into one cluster. It is a
+# presentation grouping, not a statistical threshold: a cluster says "these
+# tend to move together in this window", not that the link is significant.
+CLUSTER_THRESHOLD = 0.7
 
 
 @dataclass(frozen=True)
@@ -46,6 +50,9 @@ class CorrelationMatrix:
     symbols: tuple[str, ...]
     pairs: tuple[CorrelationPair, ...]
     relative_strength: tuple[RelativeStrength, ...]
+    # Connected groups at or above CLUSTER_THRESHOLD: members alphabetical,
+    # groups by size then first member. Singletons are included.
+    clusters: tuple[tuple[str, ...], ...]
 
 
 def checked_min_bars(min_bars: int) -> int:
@@ -79,7 +86,57 @@ def compute(
     relative = tuple(
         _relative(symbol, closes[symbol], benchmark_return) for symbol in symbols
     )
-    return CorrelationMatrix(symbols=symbols, pairs=pairs, relative_strength=relative)
+    return CorrelationMatrix(
+        symbols=symbols,
+        pairs=pairs,
+        relative_strength=relative,
+        clusters=_clusters(symbols, pairs),
+    )
+
+
+def _clusters(
+    symbols: tuple[str, ...],
+    pairs: tuple[CorrelationPair, ...],
+    threshold: float = CLUSTER_THRESHOLD,
+) -> tuple[tuple[str, ...], ...]:
+    """Group symbols connected by strongly correlated pairs.
+
+    A union-find over the reported coefficients: two symbols share a group
+    when the coefficient between them is at least ``threshold``. A null
+    coefficient never joins anything, and the ordering is fixed (members
+    alphabetically, groups by size then first member), so the same matrix always
+    produces the same grouping regardless of input order.
+    """
+    parent = {symbol: symbol for symbol in symbols}
+
+    def find(symbol: str) -> str:
+        while parent[symbol] != symbol:
+            parent[symbol] = parent[parent[symbol]]
+            symbol = parent[symbol]
+        return symbol
+
+    for pair in pairs:
+        if pair.a == pair.b or pair.correlation is None:
+            continue
+        if pair.correlation < threshold:
+            continue
+        root_a, root_b = find(pair.a), find(pair.b)
+        if root_a != root_b:
+            # Smaller name becomes the root so the structure is deterministic.
+            if root_a < root_b:
+                parent[root_b] = root_a
+            else:
+                parent[root_a] = root_b
+
+    groups: dict[str, list[str]] = {}
+    for symbol in symbols:
+        groups.setdefault(find(symbol), []).append(symbol)
+    return tuple(
+        sorted(
+            (tuple(sorted(members)) for members in groups.values()),
+            key=lambda members: (-len(members), members[0]),
+        )
+    )
 
 
 def _pair(

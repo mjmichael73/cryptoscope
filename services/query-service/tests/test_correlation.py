@@ -145,6 +145,46 @@ def test_empty_series_has_no_symbols() -> None:
     assert matrix.symbols == ()
     assert matrix.pairs == ()
     assert matrix.relative_strength == ()
+    assert matrix.clusters == ()
+
+
+def test_correlated_symbols_form_one_cluster() -> None:
+    prices = [100.0, 101.0, 99.0, 103.0, 102.0, 105.0]
+    inverted = [1.0 / price for price in prices]
+    matrix = correlation.compute(
+        {"AAA": _series(prices), "BBB": _series(prices), "CCC": _series(inverted)},
+        "AAA",
+        min_bars=5,
+    )
+
+    # AAA and BBB move together; the inverted CCC is its own cluster.
+    assert matrix.clusters == (("AAA", "BBB"), ("CCC",))
+
+
+def test_a_null_pair_never_joins_a_cluster() -> None:
+    matrix = correlation.compute(
+        {
+            "AAA": _series([100.0] * 6),
+            "BBB": _series([100.0 + i for i in range(6)]),
+        },
+        "AAA",
+        min_bars=5,
+    )
+
+    # AAA is flat, so its coefficient is null and it cannot join BBB.
+    assert matrix.clusters == (("AAA",), ("BBB",))
+
+
+def test_clusters_do_not_depend_on_input_order() -> None:
+    series = {
+        "AAA": _series([100.0, 101.0, 99.0, 103.0, 102.0, 105.0]),
+        "BBB": _series([100.0, 101.0, 99.0, 103.0, 102.0, 105.0]),
+        "CCC": _series([5.0, 4.0, 6.0, 5.0, 7.0, 8.0]),
+    }
+    first = correlation.compute(series, "AAA", min_bars=5)
+    second = correlation.compute(dict(reversed(list(series.items()))), "AAA", min_bars=5)
+
+    assert first.clusters == second.clusters
 
 
 @pytest.mark.parametrize("min_bars", [4, 501])
@@ -239,6 +279,8 @@ async def test_route_returns_pairs_and_relative_strength() -> None:
     assert body["benchmark"] == "BTCUSDT"
     assert body["symbols"] == ["AAA", "BBB", "BTCUSDT"]
     assert len(body["pairs"]) == 6
+    # Every symbol appears in exactly one cluster.
+    assert sorted(s for cluster in body["clusters"] for s in cluster) == body["symbols"]
     assert {row["symbol"] for row in body["relative_strength"]} == {
         "AAA",
         "BBB",

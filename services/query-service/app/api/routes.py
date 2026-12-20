@@ -340,6 +340,7 @@ async def get_correlation(
             )
             for row in result.matrix.relative_strength
         ],
+        clusters=[list(cluster) for cluster in result.matrix.clusters],
     )
 
 

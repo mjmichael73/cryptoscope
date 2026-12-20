@@ -15,6 +15,7 @@ vi.mock('../api/client', () => ({
       symbols: [],
       pairs: [],
       relative_strength: [],
+      clusters: [],
     })),
   },
 }));
@@ -39,6 +40,7 @@ const snapshot = (overrides: Partial<CorrelationSnapshot> = {}): CorrelationSnap
     { symbol: 'BBB', return_pct: -10, benchmark_return_pct: 4, excess_pct: -14 },
     { symbol: 'BTCUSDT', return_pct: 4, benchmark_return_pct: 4, excess_pct: 0 },
   ],
+  clusters: [],
   ...overrides,
 });
 
@@ -114,6 +116,26 @@ describe('CorrelationPanel', () => {
     expect(
       await screen.findByText('No symbols with candles in this window.'),
     ).toBeInTheDocument();
+  });
+
+  it('renders co-movement clusters and hides singletons', async () => {
+    vi.mocked(client.getCorrelation).mockResolvedValue(
+      snapshot({ clusters: [['AAA', 'BBB'], ['BTCUSDT']] }),
+    );
+    render(<CorrelationPanel interval="1h" days={7} />);
+
+    expect(await screen.findByLabelText('cluster AAA BBB')).toBeInTheDocument();
+    expect(screen.queryByLabelText('cluster BTCUSDT')).not.toBeInTheDocument();
+  });
+
+  it('omits the cluster section when nothing moves together', async () => {
+    vi.mocked(client.getCorrelation).mockResolvedValue(
+      snapshot({ clusters: [['AAA'], ['BBB'], ['BTCUSDT']] }),
+    );
+    render(<CorrelationPanel interval="1h" days={7} />);
+
+    await screen.findByText(/benchmark BTCUSDT/);
+    expect(screen.queryByText('Co-movement clusters')).not.toBeInTheDocument();
   });
 
   it('reports a fetch failure', async () => {

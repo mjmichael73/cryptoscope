@@ -810,6 +810,8 @@ export interface CorrelationSnapshot {
   symbols: string[];
   pairs: CorrelationPair[];
   relative_strength: RelativeStrength[];
+  /** Groups joined by pairs at or above the cluster threshold; singletons included. */
+  clusters: string[][];
 }
 
 export interface SymbolSummary {
