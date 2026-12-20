@@ -6,15 +6,15 @@ Cryptoscope is a multi-tenant cryptocurrency market analytics application. Go se
 
 | Component | Stack | Responsibility |
 | --- | --- | --- |
-| `ingest-service` | Go | Poll Binance and Coinbase, or subscribe to their trade streams when enabled, and publish deduplicated ticks labelled by their actual quote currency |
-| `stream-processor` | Go | Consume ticks, archive raw data in MongoDB, write candles to ClickHouse, publish candle events, and dead-letter unparseable payloads |
-| `query-service` | Python/FastAPI + gRPC | Read candles, indicators, symbol coverage, and exports from ClickHouse |
+| `ingest-service` | Go | Poll Binance and Coinbase, or subscribe to their trade streams when enabled, publish deduplicated ticks labelled by their actual quote currency, and capture order-book depth and forced orders on their own topics |
+| `stream-processor` | Go | Consume ticks, depth, and liquidations, archive raw data in MongoDB, write candles/snapshots/liquidations to ClickHouse, publish candle events, and dead-letter unparseable payloads |
+| `query-service` | Python/FastAPI + gRPC | Read candles, indicators, analytics studies, depth, liquidations, symbol coverage, and exports from ClickHouse (and the raw-tick archive for footprint reads) |
 | `command-service` | Python/FastAPI | Own watchlists, alert rules, and chart analyses in PostgreSQL; publish domain events |
-| `alert-service` | Python/FastAPI | Evaluate candle events against rules, persist triggers, run backfills and backtests, and route notifications to tenant-owned channels |
+| `alert-service` | Python/FastAPI | Evaluate candle events against rules, persist triggers, run backfills, backtests, and walk-forward optimizations, and route notifications to tenant-owned channels |
 | `api-gateway` | Go | HTTP edge, JWT authentication, tenant propagation, rate limiting, backend proxying, and SSE |
 | `frontend` | React, TypeScript, Vite | Dashboard, market views, watchlists, alert management, and trigger history |
 
-Kafka topics default to `market.ticks.raw`, `domain.events`, and `alerts.triggers`. PostgreSQL stores command and alert records, ClickHouse stores candles, MongoDB archives raw ticks, and Redis backs rate limiting and ingestion deduplication.
+Kafka topics default to `market.ticks.raw`, `market.depth.raw`, `market.liquidations.raw`, `domain.events`, and `alerts.triggers`. PostgreSQL stores command and alert records, ClickHouse stores candles, depth snapshots, liquidations, and large prints, MongoDB archives raw ticks, and Redis backs rate limiting and ingestion deduplication.
 
 ## Run locally
 
@@ -48,7 +48,7 @@ The Makefile and [development guide](docs/guides/development.md) are the authori
 
 ## Documentation
 
-- [Architecture](docs/architecture.md) and [ADRs](docs/adr/README.md)
+- [Architecture](docs/architecture.md), [capability inventory](docs/CAPABILITIES.md) (what already exists), and [ADRs](docs/adr/README.md)
 - [API reference](docs/API.md) and [usage examples](docs/guides/usage.md)
 - [Deployment](docs/DEPLOYMENT.md), [production notes](docs/production.md), [production topologies and secret delivery](docs/production-topology.md), and [security](docs/SECURITY.md)
 - [Development](docs/guides/development.md), [testing](docs/testing.md), and [contributing](docs/CONTRIBUTING.md)

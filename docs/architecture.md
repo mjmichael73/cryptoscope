@@ -2,6 +2,8 @@
 
 Cryptoscope separates market-data ingestion and analytics from client reads and user-managed configuration. The repository is a monorepo containing Go services, Python/FastAPI services, shared libraries, protobuf contracts, and a React SPA.
 
+For what already exists at feature level, see the [capability inventory](CAPABILITIES.md); this page describes how the pieces fit together.
+
 ## Runtime flow
 
 ```text

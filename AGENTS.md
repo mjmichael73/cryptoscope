@@ -10,6 +10,7 @@ The source of truth for service contracts is `proto/cryptoscope/v1/`. Go modules
 
 ## Before changing code
 
+- Check [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md) before proposing or implementing a feature: it maps what already exists by product area. Reconcile the request against it (and `docs/roadmap.md`) instead of rebuilding shipped work.
 - Read the closest service README, relevant package code, and the related docs.
 - Treat implementation and configuration as authoritative when they differ from prose; update the affected docs in the same change.
 - Keep changes scoped. Do not commit unless the user asks.
@@ -59,4 +60,4 @@ Follow the user’s request for tests and verification. If requested, run the na
 
 ## Documentation map
 
-Start at `README.md`; current system behavior is described in `docs/architecture.md`, endpoints in `docs/API.md`, setup in `docs/DEPLOYMENT.md`, production constraints in `docs/production.md`, security in `docs/SECURITY.md`, and outstanding work in `docs/roadmap.md`. ADRs and dated superpowers plans/specs are historical design records; annotate them when they no longer match current implementation rather than silently treating them as current behavior.
+Start at `README.md`; current system behavior is described in `docs/architecture.md`, endpoints in `docs/API.md`, what already exists (check first for feature work) in `docs/CAPABILITIES.md`, setup in `docs/DEPLOYMENT.md`, production constraints in `docs/production.md`, security in `docs/SECURITY.md`, and outstanding work in `docs/roadmap.md`. ADRs and dated superpowers plans/specs are historical design records; annotate them when they no longer match current implementation rather than silently treating them as current behavior.
