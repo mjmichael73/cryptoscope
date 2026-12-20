@@ -18,7 +18,12 @@ from fastapi.responses import JSONResponse
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
 from app.api.routes import router
-from app.domain.errors import ConflictError, NotFoundError, ValidationError
+from app.domain.errors import (
+    ConflictError,
+    NotFoundError,
+    RateLimitedError,
+    ValidationError,
+)
 from app.infra.db import build_engine, build_session_factory
 from app.infra.publisher import KafkaEventPublisher
 from app.settings import Settings
@@ -66,6 +71,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(NotFoundError)
     async def not_found_error_handler(request, exc: NotFoundError) -> JSONResponse:
         return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+    @app.exception_handler(RateLimitedError)
+    async def rate_limited_error_handler(
+        request, exc: RateLimitedError
+    ) -> JSONResponse:
+        return JSONResponse(status_code=429, content={"detail": str(exc)})
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

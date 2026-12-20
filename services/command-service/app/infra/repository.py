@@ -7,6 +7,8 @@ resource row consistent.
 
 from __future__ import annotations
 
+from datetime import date
+
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,7 +17,9 @@ from app.domain.models import (
     ChartNote,
     ChartWorkspace,
     CopilotConversation,
+    CopilotDraft,
     CopilotMessage,
+    LlmUsage,
     PaperPortfolio,
     Portfolio,
     PortfolioPosition,
@@ -240,6 +244,50 @@ class SqlAlchemyWriteRepository:
             )
         )
         return int(result.scalar_one())
+
+    async def add_copilot_draft(self, draft: CopilotDraft) -> None:
+        self._session.add(draft)
+        await self._session.flush()
+
+    async def list_copilot_drafts(
+        self, tenant_id: str, conversation_id: str
+    ) -> list[CopilotDraft]:
+        result = await self._session.execute(
+            select(CopilotDraft)
+            .where(
+                CopilotDraft.tenant_id == tenant_id,
+                CopilotDraft.conversation_id == conversation_id,
+            )
+            .order_by(CopilotDraft.created_at)
+        )
+        return list(result.scalars().all())
+
+    async def get_copilot_draft(
+        self, tenant_id: str, draft_id: str
+    ) -> CopilotDraft | None:
+        result = await self._session.execute(
+            select(CopilotDraft).where(
+                CopilotDraft.id == draft_id,
+                CopilotDraft.tenant_id == tenant_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def update_copilot_draft(self, draft: CopilotDraft) -> None:
+        await self._session.flush()
+
+    async def get_llm_usage(self, tenant_id: str, day: date) -> LlmUsage | None:
+        result = await self._session.execute(
+            select(LlmUsage).where(
+                LlmUsage.tenant_id == tenant_id,
+                LlmUsage.day == day,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def save_llm_usage(self, usage: LlmUsage) -> None:
+        await self._session.merge(usage)
+        await self._session.flush()
 
     async def add_paper_portfolio(self, portfolio: PaperPortfolio) -> None:
         self._session.add(portfolio)

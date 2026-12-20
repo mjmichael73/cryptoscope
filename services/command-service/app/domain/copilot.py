@@ -394,6 +394,22 @@ def draft_summary(call: ToolCall) -> str:
     return call.tool
 
 
+def draft_summary_for(kind: str, payload: dict[str, Any]) -> str:
+    """One line describing a stored draft, reconstructed from its payload.
+
+    The UI reads drafts back after a reload, when the originating tool call is
+    gone, so the summary must come from the persisted fields alone.
+    """
+    if kind == "draft_watchlist_item":
+        return f"Add {payload.get('symbol')} to watchlist {payload.get('watchlist_id')}"
+    if kind == "draft_alert_rule":
+        return (
+            f"Create alert rule: {payload.get('symbol')} {payload.get('comparator')} "
+            f"{payload.get('threshold')} on {payload.get('interval') or '1m'}"
+        )
+    return kind
+
+
 def estimate_tokens(*texts: str) -> int:
     """Rough provider-independent token count (~4 characters per token).
 
@@ -401,6 +417,11 @@ def estimate_tokens(*texts: str) -> int:
     strings rather than under-counting a long prompt.
     """
     return sum(max(1, math.ceil(len(text) / 4)) for text in texts if text)
+
+
+def estimate_cost_usd(tokens: int, per_1k_tokens: float) -> float:
+    """Dollar estimate for a token count at a blended price per 1K tokens."""
+    return round(tokens / 1000 * per_1k_tokens, 6)
 
 
 def _symbol(raw: Any) -> str | None:

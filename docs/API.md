@@ -202,16 +202,23 @@ The token is `{share_id}.{HMAC-SHA256(share_id)}` signed with `SHARE_TOKEN_SECRE
 
 ## Market copilot
 
-The copilot answers market-data questions in tenant-owned conversations. Each turn is a two-step LLM loop over the same provider configuration as chart analysis (`LLM_*`): the model first returns a JSON tool request, command-service runs that read-only tool against query-service (candles, indicators, large prints, depth, order flow, screener, or the symbol list) with the caller's tenant and the shared internal token, and a second call turns the summarized result into the answer. A malformed planning reply falls back to keyword intent, so an obvious question still reads real data. Tool set is read-only: there are no write actions to confirm.
+The copilot answers market-data questions in tenant-owned conversations. Each turn is a two-step LLM loop over the same provider configuration as chart analysis (`LLM_*`): the model first returns a JSON tool request, command-service runs that tool against query-service (candles, indicators, large prints, depth, order flow, screener, or the symbol list) with the caller's tenant and the shared internal token, and a second call turns the summarized result into the answer. A malformed planning reply falls back to keyword intent, so an obvious question still reads real data.
+
+Draft tools (`draft_watchlist_item`, `draft_alert_rule`) never write: they persist a pending draft on the conversation, and only an explicit confirm call executes it through the ordinary watchlist or alert-rule use case. The assistant message names the draft in `tool.draft_id`, and the Copilot page renders the draft with Confirm and Cancel buttons.
 
 | Method and path | Purpose |
 | --- | --- |
 | `POST /v1/copilot/conversations` | Create a conversation; body `{ "title"?: string }`; returns `201 {"id": string}` |
 | `GET /v1/copilot/conversations` | List the caller's conversations, most recently updated first |
 | `GET /v1/copilot/conversations/{conversation_id}/messages` | List the conversation's turns; another tenant's conversation is `404` |
-| `POST /v1/copilot/conversations/{conversation_id}/messages` | Send `{ "content": string }`; returns the assistant message plus the `tool` metadata (`tool`, `path`, `params`) it used |
+| `POST /v1/copilot/conversations/{conversation_id}/messages` | Send `{ "content": string }`; returns the assistant message plus the `tool` metadata (`tool`, `path`, `params`) and any `draft` it created |
+| `GET /v1/copilot/conversations/{conversation_id}/drafts` | List the conversation's drafts with their `pending`, `confirmed`, or `cancelled` status |
+| `POST /v1/copilot/conversations/{conversation_id}/drafts/{draft_id}/confirm` | Execute one pending draft; returns `{draft_id, kind, status, resource_id}`; a resolved draft is `422` |
+| `POST /v1/copilot/conversations/{conversation_id}/drafts/{draft_id}/cancel` | Mark a pending draft cancelled; a resolved draft is `422` |
 
-A question is capped at 2,000 characters and a conversation at 200 messages; the tool result is summarized and truncated (6,000 characters) before it reaches the model. The API key stays server-side.
+The message endpoint returns JSON by default, or an SSE stream when the request sends `Accept: text/event-stream`. Frames are data-only JSON with a `type`: `status` (a `stage`), `tool`, `draft`, `answer` (`text`), `done` (the persisted message, tool, and draft), or `error` (`detail`). A failure after the stream starts arrives as an `error` frame rather than an HTTP status. Every draft route is tenant-scoped: another tenant's draft is `404`.
+
+A question is capped at 2,000 characters and a conversation at 200 messages; the tool result is summarized and truncated (6,000 characters) before it reaches the model. Every model call is metered per tenant and UTC day in the `llm_usage` ledger: `LLM_DAILY_TOKEN_LIMIT` (default 200,000) and `LLM_DAILY_COST_LIMIT_USD` (default 5) refuse a turn with `429` once it would cross a cap, and `0` disables that cap. Cost is estimated from tokens at `LLM_COST_PER_1K_TOKENS` (default 0.002); set it to the model's real blended price. The API key stays server-side.
 
 ## Alert rules and triggers
 

@@ -40,6 +40,17 @@ class Settings(BaseServiceSettings):
     llm_extra_headers: str = Field(default="{}", alias="LLM_EXTRA_HEADERS")
     llm_max_tokens: int = Field(default=1200, alias="LLM_MAX_TOKENS")
 
+    # Per-tenant daily copilot budget, kept in the llm_usage ledger. Zero
+    # disables the matching cap. Cost is estimated from the token count at
+    # LLM_COST_PER_1K_TOKENS, so set that to the model's real blended price.
+    llm_daily_token_limit: int = Field(default=200_000, alias="LLM_DAILY_TOKEN_LIMIT")
+    llm_daily_cost_limit_usd: float = Field(
+        default=5.0, alias="LLM_DAILY_COST_LIMIT_USD"
+    )
+    llm_cost_per_1k_tokens: float = Field(
+        default=0.002, alias="LLM_COST_PER_1K_TOKENS"
+    )
+
     # Signs share-link tokens (HMAC over the share id). Falling back to the
     # internal auth token keeps dev and tests working with no extra secret;
     # production should set its own so rotating one does not rotate both.

@@ -1,19 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { client } from "../api/client";
-import type { CopilotConversation, CopilotMessage } from "../types";
+import type { CopilotConversation, CopilotDraft, CopilotMessage } from "../types";
 
 /**
- * Market copilot: tenant-scoped chat over the platform's read APIs. Each turn
- * is planned, backed by one read-only market-data tool, and answered from that
- * tool's result; the tool used is shown under the answer so a reader can audit
- * where the numbers came from.
+ * Market copilot: tenant-scoped chat over the platform's read APIs. A turn is
+ * planned, backed by one market-data tool, and answered from that tool's
+ * result; the tool used is shown under the answer so a reader can audit where
+ * the numbers came from. A draft tool only proposes a write: the card it
+ * produces needs an explicit Confirm before anything changes.
  */
 export default function Copilot() {
   const [conversations, setConversations] = useState<CopilotConversation[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [messages, setMessages] = useState<CopilotMessage[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, CopilotDraft>>({});
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [stage, setStage] = useState("");
   const [error, setError] = useState("");
   const endRef = useRef<HTMLDivElement | null>(null);
 
@@ -30,13 +33,28 @@ export default function Copilot() {
     }
   };
 
+  const loadDrafts = async (conversationId: string) => {
+    if (!conversationId) {
+      setDrafts({});
+      return;
+    }
+    try {
+      const list = await client.listCopilotDrafts(conversationId);
+      setDrafts(Object.fromEntries(list.map((item) => [item.id, item])));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load drafts");
+    }
+  };
+
   const loadMessages = async (conversationId: string) => {
     if (!conversationId) {
       setMessages([]);
+      setDrafts({});
       return;
     }
     try {
       setMessages(await client.listCopilotMessages(conversationId));
+      await loadDrafts(conversationId);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load messages");
     }
@@ -50,7 +68,7 @@ export default function Copilot() {
 
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ behavior: "smooth" });
-  }, [messages.length, sending]);
+  }, [messages.length, sending, stage]);
 
   const newConversation = async () => {
     setError("");
@@ -58,6 +76,7 @@ export default function Copilot() {
       const { id } = await client.createCopilotConversation("New chat");
       await loadConversations(id);
       setMessages([]);
+      setDrafts({});
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start a conversation");
     }
@@ -72,6 +91,7 @@ export default function Copilot() {
     const content = draft.trim();
     if (!content || sending) return;
     setSending(true);
+    setStage("");
     setError("");
     setDraft("");
     try {
@@ -81,22 +101,57 @@ export default function Copilot() {
         setSelectedId(conversationId);
         await loadConversations(conversationId);
       }
-      const reply = await client.sendCopilotMessage(conversationId, content);
       setMessages((previous) => [
         ...previous,
         {
-          id: `local-user-${reply.message.id}`,
+          id: `local-user-${Date.now()}`,
           role: "user",
           content,
           tool: null,
-          created_at: reply.message.created_at,
+          created_at: new Date().toISOString(),
         },
-        reply.message,
       ]);
+      await client.sendCopilotMessageStream(conversationId, content, (event) => {
+        if (event.type === "status") {
+          setStage(event.stage === "answering" ? "Writing answer…" : "Thinking…");
+        } else if (event.type === "tool") {
+          setStage(`Reading ${event.tool.tool}…`);
+        } else if (event.type === "draft") {
+          setDrafts((previous) => ({ ...previous, [event.draft.id]: event.draft }));
+        } else if (event.type === "done") {
+          setMessages((previous) => [...previous, event.message]);
+          if (event.draft) {
+            setDrafts((previous) => ({ ...previous, [event.draft!.id]: event.draft! }));
+          }
+          setStage("");
+        } else if (event.type === "error") {
+          setError(event.detail);
+        }
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "The copilot could not answer");
     } finally {
       setSending(false);
+      setStage("");
+    }
+  };
+
+  const resolveDraft = async (draftId: string, action: "confirm" | "cancel") => {
+    if (!selectedId) return;
+    setError("");
+    try {
+      if (action === "confirm") {
+        const result = await client.confirmCopilotDraft(selectedId, draftId);
+        setDrafts((previous) => ({
+          ...previous,
+          [draftId]: { ...previous[draftId], status: result.status },
+        }));
+      } else {
+        const cancelled = await client.cancelCopilotDraft(selectedId, draftId);
+        setDrafts((previous) => ({ ...previous, [draftId]: cancelled }));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not resolve the draft");
     }
   };
 
@@ -140,6 +195,7 @@ export default function Copilot() {
           <h2 className="text-sm font-medium text-gray-300">Market copilot</h2>
           <p className="text-xs text-gray-500">
             Ask about candles, indicators, prints, depth, order flow, or the screener.
+            Requested changes arrive as drafts you confirm.
           </p>
         </div>
 
@@ -156,24 +212,57 @@ export default function Copilot() {
               liquidity depth for ETHUSDT”.
             </p>
           )}
-          {messages.map((message) => (
-            <div
-              key={message.id}
-              className={`max-w-[85%] rounded-lg p-3 text-sm ${
-                message.role === "user"
-                  ? "ml-auto bg-violet-600/20 text-gray-200"
-                  : "bg-gray-800 text-gray-300"
-              }`}
-            >
-              <p className="whitespace-pre-wrap">{message.content}</p>
-              {message.tool && (
-                <p className="mt-1 text-xs text-gray-500">
-                  via {message.tool.tool} · {message.tool.path}
-                </p>
-              )}
-            </div>
-          ))}
-          {sending && <p className="text-xs text-gray-500">Thinking…</p>}
+          {messages.map((message) => {
+            const messageDraft = message.tool?.draft_id
+              ? drafts[message.tool.draft_id]
+              : undefined;
+            return (
+              <div
+                key={message.id}
+                className={`max-w-[85%] rounded-lg p-3 text-sm ${
+                  message.role === "user"
+                    ? "ml-auto bg-violet-600/20 text-gray-200"
+                    : "bg-gray-800 text-gray-300"
+                }`}
+              >
+                <p className="whitespace-pre-wrap">{message.content}</p>
+                {message.tool && (
+                  <p className="mt-1 text-xs text-gray-500">
+                    via {message.tool.tool}
+                    {message.tool.path ? ` · ${message.tool.path}` : ""}
+                  </p>
+                )}
+                {messageDraft && (
+                  <div className="mt-2 rounded border border-amber-700/50 bg-amber-900/10 p-2 text-xs">
+                    <p className="text-amber-200">{messageDraft.summary}</p>
+                    {messageDraft.status === "pending" ? (
+                      <div className="mt-2 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void resolveDraft(messageDraft.id, "confirm")}
+                          className="rounded bg-amber-600 px-2 py-1 font-medium text-white hover:bg-amber-500"
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void resolveDraft(messageDraft.id, "cancel")}
+                          className="rounded border border-gray-600 px-2 py-1 text-gray-300 hover:bg-gray-700"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="mt-1 text-gray-400">Draft {messageDraft.status}.</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {sending && (
+            <p className="text-xs text-gray-500">{stage || "Thinking…"}</p>
+          )}
           <div ref={endRef} />
         </div>
 

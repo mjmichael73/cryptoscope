@@ -20,7 +20,9 @@ from app.domain.models import (
     ChartNote,
     ChartWorkspace,
     CopilotConversation,
+    CopilotDraft,
     CopilotMessage,
+    LlmUsage,
     PaperPortfolio,
     Portfolio,
     PortfolioPosition,
@@ -58,6 +60,8 @@ class FakeRepository:
         self.chart_notes: dict[str, ChartNote] = {}
         self.copilot_conversations: dict[str, CopilotConversation] = {}
         self.copilot_messages: list[CopilotMessage] = []
+        self.copilot_drafts: dict[str, CopilotDraft] = {}
+        self.llm_usage: dict[tuple[str, object], LlmUsage] = {}
         self.paper_portfolios: dict[str, PaperPortfolio] = {}
         self.portfolios: dict[str, Portfolio] = {}
         self.portfolio_positions: dict[str, PortfolioPosition] = {}
@@ -94,6 +98,8 @@ class FakeRepository:
                 self.copilot_conversations[item.id] = item
             elif isinstance(item, CopilotMessage):
                 self.copilot_messages.append(item)
+            elif isinstance(item, CopilotDraft):
+                self.copilot_drafts[item.id] = item
             elif isinstance(item, PaperPortfolio):
                 self.paper_portfolios[item.id] = item
             elif isinstance(item, Portfolio):
@@ -298,6 +304,36 @@ class FakeRepository:
             for m in self.copilot_messages
             if m.tenant_id == tenant_id and m.conversation_id == conversation_id
         )
+
+    async def add_copilot_draft(self, draft: CopilotDraft) -> None:
+        self._pending.append(draft)
+
+    async def list_copilot_drafts(
+        self, tenant_id: str, conversation_id: str
+    ) -> list[CopilotDraft]:
+        mine = [
+            d
+            for d in self.copilot_drafts.values()
+            if d.tenant_id == tenant_id and d.conversation_id == conversation_id
+        ]
+        return sorted(mine, key=lambda d: d.id)
+
+    async def get_copilot_draft(
+        self, tenant_id: str, draft_id: str
+    ) -> CopilotDraft | None:
+        draft = self.copilot_drafts.get(draft_id)
+        if draft is not None and draft.tenant_id == tenant_id:
+            return draft
+        return None
+
+    async def update_copilot_draft(self, draft: CopilotDraft) -> None:
+        self.copilot_drafts[draft.id] = draft
+
+    async def get_llm_usage(self, tenant_id: str, day: object) -> LlmUsage | None:
+        return self.llm_usage.get((tenant_id, day))
+
+    async def save_llm_usage(self, usage: LlmUsage) -> None:
+        self.llm_usage[(usage.tenant_id, usage.day)] = usage
 
     async def add_share_link(self, link: ShareLink) -> None:
         self._pending.append(link)

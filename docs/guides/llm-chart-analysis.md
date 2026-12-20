@@ -110,8 +110,17 @@ the request and history endpoints.
 
 The market copilot (`POST /v1/copilot/conversations/{id}/messages`, see the
 [API reference](../API.md#market-copilot)) uses the same `LLM_*` provider
-configuration in a two-step loop: the first call plans a read-only tool request
-and the second answers from the tool result. `QUERY_SERVICE_URL` tells
-command-service where to run that tool, and it presents `INTERNAL_AUTH_TOKEN`
+configuration in a two-step loop: the first call plans a tool request and the
+second answers from the tool result. Read tools run immediately; draft tools
+only persist a proposal that the user must confirm through the draft routes,
+so model output never performs a write. An `Accept: text/event-stream` client
+receives the same turn as SSE frames. `QUERY_SERVICE_URL` tells
+command-service where to run tools, and it presents `INTERNAL_AUTH_TOKEN`
 just like the gateway does. Both steps use the configured model and
 `LLM_MAX_TOKENS`; there is no separate copilot model setting yet.
+
+Each model call is metered in the per-tenant daily `llm_usage` ledger.
+`LLM_DAILY_TOKEN_LIMIT` and `LLM_DAILY_COST_LIMIT_USD` (0 disables a cap)
+refuse a call with `429` once the next turn would cross them, with cost
+estimated at `LLM_COST_PER_1K_TOKENS`. Set the token price to the model's real
+blended rate if you rely on the cost cap.

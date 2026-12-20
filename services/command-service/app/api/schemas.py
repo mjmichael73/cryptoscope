@@ -238,9 +238,30 @@ class CopilotMessageRequest(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
 
 
+class CopilotDraftOut(BaseModel):
+    """A proposed write shown to the user for confirmation."""
+
+    id: str
+    conversation_id: str
+    kind: str
+    payload: dict[str, Any]
+    status: str
+    summary: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class CopilotDraftResolutionOut(BaseModel):
+    draft_id: str
+    kind: str
+    status: str
+    resource_id: str | None = None
+
+
 class CopilotReplyOut(BaseModel):
     message: CopilotMessageOut
     tool: dict[str, Any] | None = None
+    draft: CopilotDraftOut | None = None
 
 
 class CreatePortfolioRequest(BaseModel):

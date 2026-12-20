@@ -21,27 +21,7 @@ This page lists only what is open. The dated narrative of everything delivered (
 
 ## Planned phases
 
-Phase 6 onward. Each phase is independently shippable and gets its own spec and plan under `docs/superpowers/` before implementation.
-
-### Phase 10 — Conversational market copilot
-
-- **Goal:** Extend the one-shot LLM chart analysis into a tenant-scoped chat copilot that can call the platform's own read APIs.
-- **Scope:**
-  - `command-service`: chat sessions persisted per tenant and a tool-calling loop over `query-service` (candles, indicators, large prints, symbol search) plus read-only alert history, provider-agnostic through the existing `infra/llm.py` adapters.
-  - Draft actions (add a watchlist item, create an alert rule) require explicit user confirmation before any write.
-  - `api-gateway` and frontend: streamed responses over SSE in a side panel, with chart links that apply a suggested symbol and interval to the workspace.
-  - Guardrails: tenant scoping on every tool call, per-tenant token and cost caps, and prompt-injection tests for tool outputs.
-- **Done when:** the copilot answers multi-step questions (for example "compare 1h BTCUSDT last week with ETHUSDT on RSI") using real tool calls; tests cover tool selection, tenant isolation, and confirmation gates; the [LLM chart analysis guide](guides/llm-chart-analysis.md) is extended.
-- **Remaining (December 14, 2026):** streamed SSE responses (the reply is returned as one JSON response), per-tenant token/cost caps, and confirmation-gated draft writes (the tool set is read-only, so there is nothing to confirm yet). Conversations, the two-step tool loop with keyword fallback, tenant scoping, and the Copilot page are delivered.
-
-### Phase 46 — Price action analysis
-
-- **Goal:** Read the candle chart the way a price-action trader does: market structure, classical chart patterns, trendlines and channels, their confluence with the platform's existing analytics, and alignment across timeframes.
-- **Scope:**
-  - `query-service`: a new `price_action` domain package (swing model, structure labels HH/HL/LH/LL with BOS and CHoCH, classical chart patterns with forming/confirmed/invalidated states, trendline and channel fitting, confluence against levels/SMC/Fibonacci/candlestick patterns, multi-timeframe aggregation) and `GET /v1/price-action`.
-  - `api-gateway`: tenant-scoped proxy route with the same parameter validation as other query routes.
-  - Frontend: a `PriceActionPanel` plus candle-chart overlays for swing labels, structure breaks, trendlines, and pattern outlines.
-- **Done when:** `/v1/price-action` returns structure, patterns, trendlines, confluences, and MTF alignment for a tenant-scoped window; every detector has unit tests covering positive, negative, and boundary cases; overlays and panel render them; `docs/API.md` documents the route.
+No planned phases are open. Each new phase is independently shippable and gets its own spec and plan under `docs/superpowers/` before implementation.
 
 ## Conventions
 

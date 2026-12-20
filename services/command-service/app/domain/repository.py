@@ -7,6 +7,7 @@ fake and lets the SQLAlchemy adapter live entirely in the infra layer.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Protocol
 
 from app.domain.models import (
@@ -14,7 +15,9 @@ from app.domain.models import (
     ChartNote,
     ChartWorkspace,
     CopilotConversation,
+    CopilotDraft,
     CopilotMessage,
+    LlmUsage,
     PaperPortfolio,
     Portfolio,
     PortfolioPosition,
@@ -108,6 +111,22 @@ class WriteRepository(Protocol):
     async def count_copilot_messages(
         self, tenant_id: str, conversation_id: str
     ) -> int: ...
+
+    async def add_copilot_draft(self, draft: CopilotDraft) -> None: ...
+
+    async def list_copilot_drafts(
+        self, tenant_id: str, conversation_id: str
+    ) -> list[CopilotDraft]: ...
+
+    async def get_copilot_draft(
+        self, tenant_id: str, draft_id: str
+    ) -> CopilotDraft | None: ...
+
+    async def update_copilot_draft(self, draft: CopilotDraft) -> None: ...
+
+    async def get_llm_usage(self, tenant_id: str, day: date) -> LlmUsage | None: ...
+
+    async def save_llm_usage(self, usage: LlmUsage) -> None: ...
 
     async def add_paper_portfolio(self, portfolio: PaperPortfolio) -> None: ...
 

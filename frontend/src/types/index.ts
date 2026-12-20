@@ -515,19 +515,61 @@ export interface CopilotConversation {
   updated_at: string;
 }
 
+/** The tool a copilot turn used; a draft turn also names its draft. */
+export interface CopilotTool {
+  tool: string;
+  path: string;
+  params: Record<string, string>;
+  draft_id?: string;
+}
+
 /** One copilot turn; ``tool`` records the read the answer used. */
 export interface CopilotMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
-  tool: { tool: string; path: string; params: Record<string, string> } | null;
+  tool: CopilotTool | null;
   created_at: string;
+}
+
+/** A proposed write that only the user's confirmation can execute. */
+export interface CopilotDraft {
+  id: string;
+  conversation_id: string;
+  kind: string;
+  payload: Record<string, unknown>;
+  status: 'pending' | 'confirmed' | 'cancelled' | string;
+  summary: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CopilotDraftResolution {
+  draft_id: string;
+  kind: string;
+  status: string;
+  resource_id: string | null;
 }
 
 export interface CopilotReply {
   message: CopilotMessage;
-  tool: { tool: string; path: string; params: Record<string, string> } | null;
+  tool: CopilotTool | null;
+  draft: CopilotDraft | null;
 }
+
+/** One frame of the copilot's SSE turn. */
+export type CopilotStreamEvent =
+  | { type: 'status'; stage: string }
+  | { type: 'tool'; tool: CopilotTool }
+  | { type: 'draft'; draft: CopilotDraft }
+  | { type: 'answer'; text: string }
+  | {
+      type: 'done';
+      message: CopilotMessage;
+      tool: CopilotTool | null;
+      draft: CopilotDraft | null;
+    }
+  | { type: 'error'; detail: string };
 
 /** A large print aligned to the candle whose window contains it. */
 export interface PrintMarker {

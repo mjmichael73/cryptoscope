@@ -48,13 +48,15 @@ from app.domain.commands import (
     UpdatePortfolioPosition,
     UpdateWatchlist,
 )
-from app.domain.errors import NotFoundError, ValidationError
+from app.domain.errors import NotFoundError, RateLimitedError, ValidationError
 from app.domain.models import (
     AlertRule,
     ChartNote,
     ChartWorkspace,
     CopilotConversation,
+    CopilotDraft,
     CopilotMessage,
+    LlmUsage,
     PaperPortfolio,
     Portfolio,
     PortfolioPosition,
@@ -733,6 +735,151 @@ class CommandService:
         return await self._repo.list_copilot_messages(
             tenant_id, conversation_id, limit
         )
+
+    async def add_copilot_draft(
+        self, tenant_id: str, conversation_id: str, call: copilot.ToolCall
+    ) -> CopilotDraft:
+        """Persist a write proposal; the model itself never performs the write."""
+        await self.get_copilot_conversation(tenant_id, conversation_id)
+        payload = copilot.draft_payload(call)
+        if payload is None:
+            raise ValidationError("draft is missing required fields")
+        draft = CopilotDraft(
+            id=str(uuid.uuid4()),
+            tenant_id=tenant_id,
+            conversation_id=conversation_id,
+            kind=call.tool,
+            payload=payload,
+            status="pending",
+        )
+        await self._repo.add_copilot_draft(draft)
+        await self._repo.commit()
+        return draft
+
+    async def list_copilot_drafts(
+        self, tenant_id: str, conversation_id: str
+    ) -> list[CopilotDraft]:
+        await self.get_copilot_conversation(tenant_id, conversation_id)
+        return await self._repo.list_copilot_drafts(tenant_id, conversation_id)
+
+    async def get_copilot_draft(
+        self, tenant_id: str, draft_id: str
+    ) -> CopilotDraft:
+        draft = await self._repo.get_copilot_draft(tenant_id, draft_id)
+        if draft is None:
+            raise NotFoundError("copilot draft not found")
+        return draft
+
+    async def confirm_copilot_draft(
+        self, tenant_id: str, draft_id: str, conversation_id: str | None = None
+    ) -> dict[str, object]:
+        """Execute a pending draft through the ordinary command use case.
+
+        The status check makes confirmation single-shot: a second click cannot
+        repeat the write, and a cancelled draft can never run. When the route
+        supplies a conversation id, a draft from another thread is a 404.
+        """
+        draft = await self.get_copilot_draft(tenant_id, draft_id)
+        if conversation_id is not None and draft.conversation_id != conversation_id:
+            raise NotFoundError("copilot draft not found")
+        if draft.status != "pending":
+            raise ValidationError("draft is already resolved")
+        resource_id = await self._apply_copilot_draft(draft)
+        draft.status = "confirmed"
+        await self._repo.update_copilot_draft(draft)
+        await self._repo.commit()
+        return {
+            "draft_id": draft.id,
+            "kind": draft.kind,
+            "status": draft.status,
+            "resource_id": resource_id,
+        }
+
+    async def _apply_copilot_draft(self, draft: CopilotDraft) -> str:
+        payload = draft.payload or {}
+        if draft.kind == "draft_watchlist_item":
+            watchlist = await self.get_watchlist(
+                draft.tenant_id, str(payload.get("watchlist_id", ""))
+            )
+            symbol = str(payload.get("symbol", "")).upper()
+            if not symbol:
+                raise ValidationError("draft is missing a symbol")
+            if symbol not in watchlist.symbols:
+                await self.update_watchlist(
+                    UpdateWatchlist(
+                        tenant_id=draft.tenant_id,
+                        watchlist_id=watchlist.id,
+                        name=watchlist.name,
+                        symbols=[*watchlist.symbols, symbol],
+                    )
+                )
+            return watchlist.id
+        if draft.kind == "draft_alert_rule":
+            threshold = payload.get("threshold")
+            if threshold is None:
+                raise ValidationError("draft is missing a threshold")
+            return await self.create_alert_rule(
+                CreateAlertRule(
+                    tenant_id=draft.tenant_id,
+                    # The draft id is the idempotency key, so a retried confirm
+                    # can never create a second rule.
+                    idempotency_key=f"copilot-draft-{draft.id}",
+                    symbol=str(payload.get("symbol") or ""),
+                    comparator=str(payload.get("comparator") or ""),
+                    threshold=float(threshold),
+                    interval=str(payload.get("interval") or "1m"),
+                )
+            )
+        raise ValidationError("unknown draft kind")
+
+    async def cancel_copilot_draft(
+        self, tenant_id: str, draft_id: str, conversation_id: str | None = None
+    ) -> CopilotDraft:
+        draft = await self.get_copilot_draft(tenant_id, draft_id)
+        if conversation_id is not None and draft.conversation_id != conversation_id:
+            raise NotFoundError("copilot draft not found")
+        if draft.status != "pending":
+            raise ValidationError("draft is already resolved")
+        draft.status = "cancelled"
+        await self._repo.update_copilot_draft(draft)
+        await self._repo.commit()
+        return draft
+
+    async def check_llm_budget(
+        self,
+        tenant_id: str,
+        *,
+        projected_tokens: int,
+        projected_cost_usd: float,
+        token_limit: int,
+        cost_limit_usd: float,
+    ) -> None:
+        """Refuse a call that would push the tenant past today's budget.
+
+        The ledger is read per tenant and UTC day; a zero limit disables that
+        cap. The projection is the prompt plus the provider's output cap, so an
+        over-limit call is rejected before any money is spent.
+        """
+        usage = await self._repo.get_llm_usage(tenant_id, datetime.now(UTC).date())
+        used_tokens = usage.tokens if usage else 0
+        used_cost = usage.cost_usd if usage else 0.0
+        if token_limit > 0 and used_tokens + projected_tokens > token_limit:
+            raise RateLimitedError("daily copilot token budget exhausted")
+        if cost_limit_usd > 0 and used_cost + projected_cost_usd > cost_limit_usd:
+            raise RateLimitedError("daily copilot cost budget exhausted")
+
+    async def record_llm_usage(
+        self, tenant_id: str, *, tokens: int, cost_usd: float
+    ) -> None:
+        """Accumulate one call into the tenant's daily ledger row."""
+        today = datetime.now(UTC).date()
+        usage = await self._repo.get_llm_usage(tenant_id, today)
+        if usage is None:
+            usage = LlmUsage(tenant_id=tenant_id, day=today, tokens=0, cost_usd=0.0)
+        usage.tokens += tokens
+        usage.cost_usd = round(usage.cost_usd + cost_usd, 6)
+        await self._repo.save_llm_usage(usage)
+        await self._repo.commit()
 
 
 @dataclass(frozen=True)

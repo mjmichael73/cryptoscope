@@ -14,10 +14,12 @@ from typing import Annotated, Any
 
 import httpx
 from cryptoscope_shared.tenant import TenantIdentity
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import require_idempotency_key, require_tenant
 from app.api.schemas import (
@@ -26,23 +28,25 @@ from app.api.schemas import (
     ChartNoteOut,
     ChartNoteRequest,
     ChartNoteUpdateRequest,
-    ClosePortfolioPositionRequest,
-    CreateShareLinkRequest,
-    JournalCountOut,
-    JournalInsightsOut,
     ChartWorkspaceOut,
     ChartWorkspaceRequest,
+    ClosePortfolioPositionRequest,
     CopilotConversationOut,
+    CopilotDraftOut,
+    CopilotDraftResolutionOut,
     CopilotMessageOut,
     CopilotMessageRequest,
     CopilotReplyOut,
     CreateAlertRuleRequest,
-    CreatedResponse,
     CreateCopilotConversationRequest,
+    CreatedResponse,
     CreatePaperPortfolioRequest,
     CreatePortfolioRequest,
+    CreateShareLinkRequest,
     CreateStrategyRequest,
     CreateWatchlistRequest,
+    JournalCountOut,
+    JournalInsightsOut,
     PaperPortfolioOut,
     PortfolioDetailOut,
     PortfolioOut,
@@ -56,7 +60,6 @@ from app.api.schemas import (
 )
 from app.domain import copilot
 from app.domain import share as share_tokens
-from app.domain.errors import NotFoundError
 from app.domain.commands import (
     AddPortfolioPosition,
     ClosePortfolioPosition,
@@ -74,10 +77,12 @@ from app.domain.commands import (
     UpdatePortfolioPosition,
     UpdateWatchlist,
 )
+from app.domain.errors import NotFoundError, RateLimitedError, ValidationError
 from app.domain.models import (
     ChartAnalysis,
     ChartNote,
     ChartWorkspace,
+    CopilotDraft,
     CopilotMessage,
     PaperPortfolio,
     Portfolio,
@@ -641,6 +646,19 @@ def _copilot_message_out(message: CopilotMessage) -> CopilotMessageOut:
     )
 
 
+def _copilot_draft_out(draft: CopilotDraft) -> CopilotDraftOut:
+    return CopilotDraftOut(
+        id=draft.id,
+        conversation_id=draft.conversation_id,
+        kind=draft.kind,
+        payload=draft.payload,
+        status=draft.status,
+        summary=copilot.draft_summary_for(draft.kind, draft.payload or {}),
+        created_at=draft.created_at,
+        updated_at=draft.updated_at,
+    )
+
+
 async def _execute_copilot_tool(
     settings: Any, tenant_id: str, call: copilot.ToolCall
 ) -> tuple[dict[str, Any], str]:
@@ -715,6 +733,143 @@ async def list_copilot_messages(
     return [_copilot_message_out(message) for message in messages]
 
 
+async def _copilot_llm(
+    settings: Any,
+    service: CommandService,
+    tenant_id: str,
+    prompt: str,
+    system: str,
+) -> str:
+    """One budgeted model call: refuse overspend, then record the estimate.
+
+    The projection is the prompt plus the provider's output cap, so a call
+    that would cross the tenant's daily cap is rejected before it is sent.
+    The recorded figure is the prompt plus the actual reply.
+    """
+    projected = copilot.estimate_tokens(system, prompt) + settings.llm_max_tokens
+    await service.check_llm_budget(
+        tenant_id,
+        projected_tokens=projected,
+        projected_cost_usd=copilot.estimate_cost_usd(
+            projected, settings.llm_cost_per_1k_tokens
+        ),
+        token_limit=settings.llm_daily_token_limit,
+        cost_limit_usd=settings.llm_daily_cost_limit_usd,
+    )
+    reply = await run_in_threadpool(llm.analyze, settings, prompt, system=system)
+    used = copilot.estimate_tokens(system, prompt, reply)
+    await service.record_llm_usage(
+        tenant_id,
+        tokens=used,
+        cost_usd=copilot.estimate_cost_usd(used, settings.llm_cost_per_1k_tokens),
+    )
+    return reply
+
+
+async def _copilot_turn(
+    settings: Any,
+    service: CommandService,
+    tenant_id: str,
+    conversation_id: str,
+    question: str,
+) -> AsyncIterator[dict[str, Any]]:
+    """The events of one turn, shared by the JSON and SSE transports.
+
+    A draft tool only persists a proposal; it never runs the write. The
+    confirmation route is the sole place a draft becomes a real change.
+    """
+    yield {"type": "status", "stage": "planning"}
+    plan = await _copilot_llm(
+        settings,
+        service,
+        tenant_id,
+        copilot.planning_prompt(question),
+        copilot.PLANNING_SYSTEM,
+    )
+    call = copilot.parse_tool_request(plan) or copilot.fallback_tool(question)
+
+    tool_meta: dict[str, Any] | None = None
+    context: str | None = None
+    draft: CopilotDraft | None = None
+    if call is not None and call.tool in copilot.DRAFT_TOOL_NAMES:
+        if copilot.draft_payload(call) is not None:
+            draft = await service.add_copilot_draft(
+                tenant_id, conversation_id, call
+            )
+            yield {"type": "draft", "draft": _copilot_draft_out(draft)}
+        context = copilot.draft_summary(call)
+    elif call is not None:
+        yield {"type": "status", "stage": "tool"}
+        tool_meta, context = await _execute_copilot_tool(settings, tenant_id, call)
+        yield {"type": "tool", "tool": tool_meta}
+
+    yield {"type": "status", "stage": "answering"}
+    if draft is not None:
+        # Deterministic text: no model output decides whether a write happens.
+        answer = (
+            "Draft ready: "
+            f"{copilot.draft_summary_for(draft.kind, draft.payload)}. "
+            "Nothing is written until you confirm it."
+        )
+    else:
+        answer = await _copilot_llm(
+            settings,
+            service,
+            tenant_id,
+            copilot.answer_prompt(question, call, context),
+            copilot.ANSWER_SYSTEM,
+        )
+
+    tool_record: dict[str, Any] = dict(tool_meta) if tool_meta else {}
+    if draft is not None:
+        tool_record["draft_id"] = draft.id
+    message = await service.append_copilot_message(
+        tenant_id,
+        conversation_id,
+        "assistant",
+        answer,
+        tool=tool_record or None,
+    )
+    yield {"type": "answer", "text": answer}
+    yield {
+        "type": "done",
+        "message": _copilot_message_out(message),
+        "tool": tool_meta,
+        "draft": _copilot_draft_out(draft) if draft is not None else None,
+    }
+
+
+def _json_default(value: Any) -> Any:
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    if isinstance(value, datetime):
+        return value.isoformat()
+    raise TypeError(f"{type(value).__name__} is not JSON serializable")
+
+
+async def _copilot_sse(
+    settings: Any,
+    service: CommandService,
+    tenant_id: str,
+    conversation_id: str,
+    question: str,
+) -> AsyncIterator[str]:
+    """Serialize turn events as data-only SSE frames.
+
+    Errors after the response starts cannot reach FastAPI's exception
+    handlers, so known failures become an ``error`` frame the client renders.
+    """
+    try:
+        async for event in _copilot_turn(
+            settings, service, tenant_id, conversation_id, question
+        ):
+            yield f"data: {json.dumps(event, default=_json_default)}\n\n"
+    except HTTPException as exc:
+        yield f"data: {json.dumps({'type': 'error', 'detail': str(exc.detail)})}\n\n"
+    except (NotFoundError, RateLimitedError, ValidationError) as exc:
+        yield f"data: {json.dumps({'type': 'error', 'detail': str(exc)})}\n\n"
+
+
 @router.post(
     "/copilot/conversations/{conversation_id}/messages",
     response_model=CopilotReplyOut,
@@ -725,39 +880,94 @@ async def post_copilot_message(
     request: Request,
     tenant: Annotated[TenantIdentity, Depends(require_tenant)],
     service: Annotated[CommandService, Depends(get_service)],
-) -> CopilotReplyOut:
+) -> CopilotReplyOut | StreamingResponse:
     """One copilot turn: plan a tool, run it, answer, and persist both sides.
 
     Planning is a model call that returns a JSON tool request; a malformed
     reply falls back to keyword intent so an obvious question still reads real
-    data. The tool set is read-only, so there is nothing to confirm before it
-    runs.
+    data. An ``Accept: text/event-stream`` client receives the same events as
+    SSE frames (status, tool, draft, answer, done); everyone else gets the
+    final reply as JSON. A draft tool only records a proposal for the confirm
+    route to execute.
     """
     settings = request.app.state.settings
     question = body.content.strip()
     await service.append_copilot_message(tenant.id, conversation_id, "user", question)
 
-    plan = llm.analyze(
-        settings,
-        copilot.planning_prompt(question),
-        system=copilot.PLANNING_SYSTEM,
-    )
-    call = copilot.parse_tool_request(plan) or copilot.fallback_tool(question)
+    if "text/event-stream" in request.headers.get("accept", ""):
+        return StreamingResponse(
+            _copilot_sse(settings, service, tenant.id, conversation_id, question),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
-    tool_meta: dict[str, Any] | None = None
-    context: str | None = None
-    if call is not None:
-        tool_meta, context = await _execute_copilot_tool(settings, tenant.id, call)
+    # The JSON transport drains the same event stream, so both paths answer,
+    # persist, and budget identically.
+    done: dict[str, Any] | None = None
+    async for event in _copilot_turn(
+        settings, service, tenant.id, conversation_id, question
+    ):
+        if event["type"] == "done":
+            done = event
+    if done is None:  # pragma: no cover - the generator always ends with done
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "copilot turn ended without a reply"
+        )
+    return CopilotReplyOut(
+        message=done["message"], tool=done["tool"], draft=done["draft"]
+    )
 
-    answer = llm.analyze(
-        settings,
-        copilot.answer_prompt(question, call, context),
-        system=copilot.ANSWER_SYSTEM,
+
+@router.get(
+    "/copilot/conversations/{conversation_id}/drafts",
+    response_model=list[CopilotDraftOut],
+)
+async def list_copilot_drafts(
+    conversation_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> list[CopilotDraftOut]:
+    drafts = await service.list_copilot_drafts(tenant.id, conversation_id)
+    return [_copilot_draft_out(draft) for draft in drafts]
+
+
+@router.post(
+    "/copilot/conversations/{conversation_id}/drafts/{draft_id}/confirm",
+    response_model=CopilotDraftResolutionOut,
+)
+async def confirm_copilot_draft(
+    conversation_id: str,
+    draft_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CopilotDraftResolutionOut:
+    """Execute one pending draft; the user's click is the only write trigger."""
+    result = await service.confirm_copilot_draft(
+        tenant.id, draft_id, conversation_id=conversation_id
     )
-    message = await service.append_copilot_message(
-        tenant.id, conversation_id, "assistant", answer, tool=tool_meta
+    resource_id = result.get("resource_id")
+    return CopilotDraftResolutionOut(
+        draft_id=str(result["draft_id"]),
+        kind=str(result["kind"]),
+        status=str(result["status"]),
+        resource_id=str(resource_id) if resource_id is not None else None,
     )
-    return CopilotReplyOut(message=_copilot_message_out(message), tool=tool_meta)
+
+
+@router.post(
+    "/copilot/conversations/{conversation_id}/drafts/{draft_id}/cancel",
+    response_model=CopilotDraftOut,
+)
+async def cancel_copilot_draft(
+    conversation_id: str,
+    draft_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CopilotDraftOut:
+    draft = await service.cancel_copilot_draft(
+        tenant.id, draft_id, conversation_id=conversation_id
+    )
+    return _copilot_draft_out(draft)
 
 
 def _portfolio_out(portfolio: Portfolio) -> PortfolioOut:

@@ -20,8 +20,11 @@ import type {
   ChartTypesReport,
   ChartWorkspace,
   CopilotConversation,
+  CopilotDraft,
+  CopilotDraftResolution,
   CopilotMessage,
   CopilotReply,
+  CopilotStreamEvent,
   CointegrationReport,
   CorrelationSnapshot,
   DataQualityReport,
@@ -686,6 +689,62 @@ export const client = {
       method: 'POST',
       body: JSON.stringify({ content }),
     });
+  },
+
+  /**
+   * Send a turn and consume the SSE reply (status, tool, draft, answer, done).
+   * Uses fetch rather than EventSource because the gateway wants a bearer
+   * token and the request is a POST with a body.
+   */
+  async sendCopilotMessageStream(
+    conversationId: string,
+    content: string,
+    onEvent: (event: CopilotStreamEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const headers = new Headers({
+      Accept: 'text/event-stream',
+      'Content-Type': 'application/json',
+    });
+    const session = loadSession();
+    if (session) headers.set('Authorization', `Bearer ${session.accessToken}`);
+    const response = await fetch(
+      `${GATEWAY}/v1/copilot/conversations/${encodeURIComponent(conversationId)}/messages`,
+      { method: 'POST', headers, body: JSON.stringify({ content }), signal },
+    );
+    if (!response.ok || !response.body) {
+      throw new Error(`Copilot stream failed: HTTP ${response.status}`);
+    }
+    await readSse(response.body, (data) => {
+      try {
+        onEvent(JSON.parse(data) as CopilotStreamEvent);
+      } catch {
+        // A malformed frame is skipped rather than breaking the stream.
+      }
+    });
+  },
+
+  listCopilotDrafts(conversationId: string): Promise<CopilotDraft[]> {
+    return api(
+      `/v1/copilot/conversations/${encodeURIComponent(conversationId)}/drafts`,
+    );
+  },
+
+  confirmCopilotDraft(
+    conversationId: string,
+    draftId: string,
+  ): Promise<CopilotDraftResolution> {
+    return api(
+      `/v1/copilot/conversations/${encodeURIComponent(conversationId)}/drafts/${encodeURIComponent(draftId)}/confirm`,
+      { method: 'POST' },
+    );
+  },
+
+  cancelCopilotDraft(conversationId: string, draftId: string): Promise<CopilotDraft> {
+    return api(
+      `/v1/copilot/conversations/${encodeURIComponent(conversationId)}/drafts/${encodeURIComponent(draftId)}/cancel`,
+      { method: 'POST' },
+    );
   },
 
   createChartAnalysis(input: {

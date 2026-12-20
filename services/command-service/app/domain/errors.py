@@ -13,3 +13,8 @@ class NotFoundError(RuntimeError):
 
 class ValidationError(ValueError):
     """Raised when a command carries invalid input."""
+
+
+class RateLimitedError(RuntimeError):
+    """Raised when a tenant has exhausted a bounded resource, such as a daily
+    LLM budget. Mapped to 429 at the API edge."""
