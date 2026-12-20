@@ -23,6 +23,18 @@ This page lists only what is open. What is already delivered is inventoried in t
 
 Two evaluable-rule gaps stay open; each is independently shippable and should get its own design note and plan before implementation.
 
+#### New feature phases (approved 2026-12-21)
+
+Five features were approved on 2026-12-21. Each is shipped independently, in order, with its own tests, docs, and commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P1 Replay trading | Planned | Open and close paper positions while a historical replay plays, so a strategy can be practiced bar by bar against the past. | A paper position can be opened and closed from the replay clock, with fills at the replayed price, and tests cover the replay-bound fill path. |
+| P2 Alert → paper order automation | Planned | Optional per-rule action: when an alert fires, open or close a paper position in a chosen paper portfolio (never a real order). | A rule with the action enabled produces a paper fill on trigger, replay-safe (idempotent per trigger), with cross-tenant tests. |
+| P3 Paper portfolio analytics | Planned | Equity curve, max drawdown, win rate, average R, and Sharpe for a paper portfolio, beyond current holdings. | A read endpoint returns the metrics and the frontend renders them for a paper portfolio. |
+| P4 Liquidation heatmap | Planned | Aggregate stored forced orders into price × time buckets and render them beside the liquidation tape. | An aggregation read endpoint exists and the Market Data page shows the heatmap. |
+| P5 Funding & open-interest history | Planned | Read endpoints and chart panels for the derivatives samples (funding, open interest, long/short ratio) already stored in PostgreSQL. | History reads are tenant-scoped and charted, with tests.
+
 #### Liquidation alert comparators
 
 `GET /v1/liquidations` and the liquidation tape are delivered, but no alert comparator reads stored forced orders yet. Add liquidation-notional comparators (with a long/short split) over a rolling series, with the usual cooldown semantics and backtest support.
