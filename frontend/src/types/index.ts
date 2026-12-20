@@ -71,6 +71,29 @@ export interface LiquidationTape {
   liquidations: Liquidation[];
 }
 
+/** One price band × time slice of forced-order notional. */
+export interface LiquidationHeatmapCell {
+  price_bucket: number;
+  time_bucket: number;
+  long_notional: number;
+  short_notional: number;
+  notional: number;
+  count: number;
+}
+
+/** Forced orders folded into a price × time grid for the heatmap. */
+export interface LiquidationHeatmap {
+  symbol: string;
+  from_ms: number;
+  to_ms: number;
+  price_min: number;
+  price_max: number;
+  price_buckets: number;
+  time_buckets: number;
+  max_notional: number;
+  cells: LiquidationHeatmapCell[];
+}
+
 /** One price bucket of a volume profile. */
 export interface VolumeProfileBin {
   price_low: number;

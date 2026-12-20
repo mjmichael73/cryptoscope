@@ -160,6 +160,8 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	// follow the same internal-token proxy as the other market-data reads.
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/depth", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/liquidations", g.proxyToQuery)
+	// The heatmap summarizes the same forced-order rows the tape reads.
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/liquidations/heatmap", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/book-imbalance", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/orderflow", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/footprint", g.proxyToQuery)

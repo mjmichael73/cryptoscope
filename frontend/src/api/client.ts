@@ -45,6 +45,7 @@ import type {
   LargePrint,
   LeadLagReport,
   LevelsSnapshot,
+  LiquidationHeatmap,
   LiquidationTape,
   LiquidityReport,
   MarketPairCoin,
@@ -254,6 +255,12 @@ export const client = {
     const p = new URLSearchParams({ symbol });
     if (limit) p.set('limit', String(limit));
     return api(`/v1/liquidations?${p}`);
+  },
+
+  getLiquidationHeatmap(symbol: string, limit?: number): Promise<LiquidationHeatmap> {
+    const p = new URLSearchParams({ symbol });
+    if (limit) p.set('limit', String(limit));
+    return api(`/v1/liquidations/heatmap?${p}`);
   },
 
   getOrderFlow(

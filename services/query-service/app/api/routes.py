@@ -65,6 +65,8 @@ from app.api.schemas import (
     LevelOut,
     LeadLagOut,
     LevelsOut,
+    LiquidationHeatmapCellOut,
+    LiquidationHeatmapOut,
     LiquidationOut,
     LiquidationsOut,
     LiquidityOut,
@@ -2042,6 +2044,47 @@ async def get_liquidations(
                 size=row.size,
             )
             for row in rows
+        ],
+    )
+
+
+@router.get("/liquidations/heatmap", response_model=LiquidationHeatmapOut)
+async def get_liquidation_heatmap(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    limit: int = Query(default=1000, ge=1),
+    price_buckets: int = Query(default=20, ge=1, le=60),
+    time_buckets: int = Query(default=40, ge=1, le=60),
+) -> LiquidationHeatmapOut:
+    """Forced orders folded into a price × time notional grid.
+
+    The same tenant-scoped rows the tape reads, bucketed for the heatmap. A
+    cell splits the liquidated notional by the side that was liquidated, and
+    ``max_notional`` is the brightest cell so a client can scale intensity.
+    """
+    grid = await _service(request).liquidation_heatmap(
+        tenant.id, symbol, limit, price_buckets, time_buckets
+    )
+    return LiquidationHeatmapOut(
+        symbol=symbol.strip().upper(),
+        from_ms=grid.from_ms,
+        to_ms=grid.to_ms,
+        price_min=grid.price_min,
+        price_max=grid.price_max,
+        price_buckets=grid.price_buckets,
+        time_buckets=grid.time_buckets,
+        max_notional=grid.max_notional,
+        cells=[
+            LiquidationHeatmapCellOut(
+                price_bucket=cell.price_bucket,
+                time_bucket=cell.time_bucket,
+                long_notional=cell.long_notional,
+                short_notional=cell.short_notional,
+                notional=cell.notional,
+                count=cell.count,
+            )
+            for cell in grid.cells
         ],
     )
 

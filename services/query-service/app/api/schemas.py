@@ -65,6 +65,29 @@ class LiquidationsOut(BaseModel):
     liquidations: list[LiquidationOut]
 
 
+class LiquidationHeatmapCellOut(BaseModel):
+    """One price band × time slice of forced-order notional."""
+
+    price_bucket: int
+    time_bucket: int
+    long_notional: float
+    short_notional: float
+    notional: float
+    count: int
+
+
+class LiquidationHeatmapOut(BaseModel):
+    symbol: str
+    from_ms: int
+    to_ms: int
+    price_min: float
+    price_max: float
+    price_buckets: int
+    time_buckets: int
+    max_notional: float
+    cells: list[LiquidationHeatmapCellOut]
+
+
 class OrderFlowRowOut(BaseModel):
     open_time_ms: int
     close: float

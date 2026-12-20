@@ -31,6 +31,7 @@ from app.domain import (
     kyle_lambda,
     lead_lag,
     levels,
+    liquidation_heatmap,
     liquidity,
     markov_regime,
     monte_carlo,
@@ -1386,6 +1387,33 @@ class QueryService:
         if limit < 1 or limit > MAX_LIQUIDATIONS:
             raise ValidationError(f"limit must be between 1 and {MAX_LIQUIDATIONS}")
         return await self._repo.liquidations(tenant_id, normalized, limit)
+
+    async def liquidation_heatmap(
+        self,
+        tenant_id: str,
+        symbol: str,
+        limit: int = MAX_LIQUIDATIONS,
+        price_buckets: int = liquidation_heatmap.DEFAULT_PRICE_BUCKETS,
+        time_buckets: int = liquidation_heatmap.DEFAULT_TIME_BUCKETS,
+    ) -> liquidation_heatmap.LiquidationHeatmap:
+        """Forced orders folded into a price × time notional grid.
+
+        The grid summarizes the same tenant-scoped rows the tape reads; the
+        bucketing itself is pure and lives in ``liquidation_heatmap``.
+        """
+        for name, value in (
+            ("price_buckets", price_buckets),
+            ("time_buckets", time_buckets),
+        ):
+            if not 1 <= value <= liquidation_heatmap.MAX_HEATMAP_BUCKETS:
+                raise ValidationError(
+                    f"{name} must be between 1 and "
+                    f"{liquidation_heatmap.MAX_HEATMAP_BUCKETS}"
+                )
+        rows = await self.get_liquidations(tenant_id, symbol, limit)
+        return liquidation_heatmap.aggregate(
+            rows, price_buckets=price_buckets, time_buckets=time_buckets
+        )
 
     async def get_footprint(
         self,

@@ -4,6 +4,7 @@ import CandleChart from "../components/CandleChart";
 import ChartDescription from "../components/ChartDescription";
 import DepthPanel from "../components/DepthPanel";
 import LiquidationTape from "../components/LiquidationTape";
+import LiquidationHeatmap from "../components/LiquidationHeatmap";
 import NotesPanel from "../components/NotesPanel";
 import OrderFlowPanel from "../components/OrderFlowPanel";
 import RiskPanel from "../components/RiskPanel";
@@ -788,6 +789,7 @@ export default function MarketData() {
 
       <DepthPanel symbol={symbol} />
       <LiquidationTape symbol={symbol} />
+      <LiquidationHeatmap symbol={symbol} />
       <VolumeProfilePanel symbol={symbol} interval={interval_} />
       <OrderFlowPanel symbol={symbol} interval={interval_} />
       <RiskPanel symbol={symbol} interval={interval_} />

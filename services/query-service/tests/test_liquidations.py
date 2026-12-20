@@ -105,3 +105,60 @@ class TestLiquidationsValidation:
         service = QueryService(FakeReadRepository())
         with pytest.raises(ValidationError, match="symbol"):
             await service.get_liquidations(TENANT_ID, "   ", 10)
+
+
+class TestLiquidationHeatmapRoute:
+    async def test_buckets_one_symbols_rows(self, headers) -> None:
+        app = _app(ROWS)
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            resp = await client.get(
+                "/v1/liquidations/heatmap",
+                params={"symbol": "btcusdt", "price_buckets": 2, "time_buckets": 2},
+                headers=headers,
+            )
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["symbol"] == "BTCUSDT"
+        assert body["price_buckets"] == 2
+        assert body["time_buckets"] == 2
+        # Only the two BTC rows are summarized; ETH stays out.
+        assert sum(cell["count"] for cell in body["cells"]) == 2
+        assert body["max_notional"] > 0
+
+    async def test_scopes_the_read_to_the_caller_tenant(self, headers) -> None:
+        repo = FakeReadRepository(liquidations=ROWS)
+        app = create_app()
+        app.state.query_service = QueryService(repo)
+
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            await client.get(
+                "/v1/liquidations/heatmap",
+                params={"symbol": "BTCUSDT", "limit": 5},
+                headers=headers,
+            )
+
+        assert repo.liquidation_calls == [(TENANT_ID, "BTCUSDT", 5)]
+
+    async def test_rejects_an_oversized_bucket_count(self, headers) -> None:
+        app = _app(ROWS)
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            resp = await client.get(
+                "/v1/liquidations/heatmap",
+                params={"symbol": "BTCUSDT", "price_buckets": 61},
+                headers=headers,
+            )
+
+        assert resp.status_code == 422
+
+    async def test_service_rejects_an_oversized_bucket_count(self) -> None:
+        service = QueryService(FakeReadRepository())
+        with pytest.raises(ValidationError, match="price_buckets"):
+            await service.liquidation_heatmap(TENANT_ID, "BTCUSDT", price_buckets=61)
+
