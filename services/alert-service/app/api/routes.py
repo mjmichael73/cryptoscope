@@ -41,6 +41,8 @@ from app.api.schemas import (
     OptimizationResultOut,
     OptimizationRowOut,
     OptimizationRunOut,
+    PaperAnalyticsOut,
+    PaperEquityPointOut,
     PaperFillOut,
     PaperPortfolioOut,
     PaperPositionOut,
@@ -1185,6 +1187,43 @@ async def get_paper_portfolio(
     if view is None:
         raise HTTPException(status_code=404, detail="paper portfolio not found")
     return _paper_out(view)
+
+
+@router.get(
+    "/v1/paper-portfolios/{portfolio_id}/analytics",
+    response_model=PaperAnalyticsOut,
+)
+async def paper_portfolio_analytics(
+    portfolio_id: str, request: Request, tenant: Tenant
+) -> PaperAnalyticsOut:
+    """Equity curve, drawdown, win rate, and trade quality for one portfolio."""
+    view = await request.app.state.paper_trader.analytics(tenant.id, portfolio_id)
+    if view is None:
+        raise HTTPException(status_code=404, detail="paper portfolio not found")
+    a = view.analytics
+    return PaperAnalyticsOut(
+        portfolio_id=view.portfolio_id,
+        initial_equity=a.initial_equity,
+        equity=a.equity,
+        realized_pnl=a.realized_pnl,
+        unrealized_pnl=a.unrealized_pnl,
+        total_return_pct=a.total_return_pct,
+        closed_trades=a.closed_trades,
+        wins=a.wins,
+        losses=a.losses,
+        win_rate_pct=a.win_rate_pct,
+        avg_win=a.avg_win,
+        avg_loss=a.avg_loss,
+        profit_factor=a.profit_factor,
+        expectancy=a.expectancy,
+        average_r=a.average_r,
+        max_drawdown_pct=a.max_drawdown_pct,
+        sharpe=a.sharpe,
+        equity_curve=[
+            PaperEquityPointOut(time_ms=point.time_ms, equity=point.equity)
+            for point in a.equity_curve
+        ],
+    )
 
 
 @router.get("/v1/notification-settings", response_model=NotificationSettingsOut)

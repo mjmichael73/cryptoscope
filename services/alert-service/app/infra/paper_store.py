@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain.evaluation import evaluate_expression
 from app.domain.paper import decide
+from app.domain.paper_analytics import ClosedTrade, PaperAnalytics, compute_analytics
 from app.infra.db import (
     PaperFillModel,
     PaperPortfolioModel,
@@ -69,6 +70,12 @@ class PaperPortfolioView:
     realized_pnl: float
     open_position: PaperPositionView | None
     fills: list[PaperFillView]
+
+
+@dataclass(frozen=True)
+class PaperAnalyticsView:
+    portfolio_id: str
+    analytics: PaperAnalytics
 
 
 def _position_view(position: PaperPositionModel) -> PaperPositionView:
@@ -440,3 +447,70 @@ class PaperTrader:
             if portfolio is None:
                 return None
             return await self._portfolio_view(session, portfolio, detail=True)
+
+    async def analytics(
+        self, tenant_id: str, portfolio_id: str
+    ) -> PaperAnalyticsView | None:
+        """Equity, drawdown, win rate, and trade quality for one portfolio.
+
+        Tenant-scoped like every paper read: another tenant's id answers None,
+        which the route maps to 404.
+        """
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(PaperPortfolioModel).where(
+                    PaperPortfolioModel.id == portfolio_id,
+                    PaperPortfolioModel.tenant_id == tenant_id,
+                )
+            )
+            portfolio = result.scalar_one_or_none()
+            if portfolio is None:
+                return None
+
+            position_result = await session.execute(
+                select(PaperPositionModel)
+                .where(
+                    PaperPositionModel.portfolio_id == portfolio.id,
+                    PaperPositionModel.status == "open",
+                )
+                .order_by(PaperPositionModel.created_at.desc())
+                .limit(1)
+            )
+            open_position = position_result.scalar_one_or_none()
+            mark_price = self._mark_price(
+                tenant_id, portfolio.symbol, portfolio.interval
+            )
+            unrealized = 0.0
+            equity = portfolio.cash
+            if open_position is not None and mark_price is not None:
+                unrealized = open_position.size * (mark_price - open_position.entry_price)
+                equity = portfolio.cash + open_position.size * mark_price
+
+            closed_result = await session.execute(
+                select(PaperPositionModel)
+                .where(
+                    PaperPositionModel.portfolio_id == portfolio.id,
+                    PaperPositionModel.status == "closed",
+                )
+                .order_by(PaperPositionModel.exit_time_ms)
+            )
+            closed = list(closed_result.scalars().all())
+            trades = [
+                ClosedTrade(
+                    pnl=position.pnl or 0.0,
+                    entry_notional=position.entry_price * position.size,
+                    exit_time_ms=position.exit_time_ms or 0,
+                )
+                for position in closed
+                if position.pnl is not None
+            ]
+            return PaperAnalyticsView(
+                portfolio_id=portfolio.id,
+                analytics=compute_analytics(
+                    initial_equity=portfolio.initial_equity,
+                    equity=equity,
+                    realized_pnl=sum(position.pnl or 0.0 for position in closed),
+                    unrealized_pnl=unrealized,
+                    trades=trades,
+                ),
+            )

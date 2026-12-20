@@ -62,6 +62,7 @@ import type {
   NotificationDigest,
   NotificationSettings,
   OrderFlow,
+  PaperAnalytics,
   PaperPortfolio,
   PatternReport,
   PatternStatsReport,
@@ -657,6 +658,10 @@ export const client = {
 
   getPaperPortfolio(id: string): Promise<PaperPortfolio> {
     return api(`/v1/paper-portfolios/${encodeURIComponent(id)}`);
+  },
+
+  getPaperAnalytics(id: string): Promise<PaperAnalytics> {
+    return api(`/v1/paper-portfolios/${encodeURIComponent(id)}/analytics`);
   },
 
   stopPaperPortfolio(id: string): Promise<PaperPortfolio> {

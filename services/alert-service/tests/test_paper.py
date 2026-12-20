@@ -139,8 +139,11 @@ class FakeSession:
             # Realized P&L of the closed positions.
             return FakeResult([p.pnl for p in self.positions if p.status == "closed"])
         if entity is PaperPositionModel:
-            open_positions = [p for p in self.positions if p.status == "open"]
-            return FakeResult(open_positions[:1])
+            status = criteria.get("status")
+            rows = [
+                p for p in self.positions if status is None or p.status == status
+            ]
+            return FakeResult(rows[:1] if status == "open" else rows)
         if entity is PaperFillModel:
             return FakeResult(sorted(self.fills, key=lambda f: -f.fill_time_ms))
         if entity is PaperPortfolioModel:
@@ -354,3 +357,38 @@ class TestRulePaperActions:
 
         assert session.positions == []
         assert session.fills == []
+
+
+class TestPaperAnalyticsStore:
+    async def test_summarizes_closed_trades(self) -> None:
+        _, session, trader = _setup()
+        session.portfolio.cash = 10_150.0
+        session.positions.append(
+            SimpleNamespace(
+                status="closed",
+                pnl=150.0,
+                entry_price=100.0,
+                size=2.0,
+                exit_time_ms=T0 + MINUTE,
+            )
+        )
+
+        view = await trader.analytics(TENANT, "paper-1")
+
+        assert view is not None
+        assert view.portfolio_id == "paper-1"
+        assert view.analytics.closed_trades == 1
+        assert view.analytics.realized_pnl == 150.0
+        assert view.analytics.equity == 10_150.0
+        assert view.analytics.win_rate_pct == 100.0
+        assert view.analytics.total_return_pct == pytest.approx(1.5)
+
+    async def test_another_tenants_portfolio_is_none(self) -> None:
+        _, _, trader = _setup()
+
+        assert (
+            await trader.analytics(
+                "22222222-2222-2222-2222-222222222222", "paper-1"
+            )
+            is None
+        )

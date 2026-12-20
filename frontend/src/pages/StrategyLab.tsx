@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { client } from "../api/client";
 import type {
   Comparator,
+  PaperAnalytics,
+  PaperEquityPoint,
   PaperPortfolio,
   RuleCondition,
   Strategy,
@@ -32,6 +34,37 @@ function equityPoints(result: StrategyBacktest): number[] {
   return curve.map((point) => ((point.equity - min) / span) * 100);
 }
 
+/** A tiny realized-equity curve for one paper portfolio. */
+function EquitySparkline({ points }: { points: PaperEquityPoint[] }) {
+  const values = points.map((point) => point.equity);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  const path = points
+    .map((point, index) => {
+      const x = points.length > 1 ? (index / (points.length - 1)) * 100 : 0;
+      const y = 28 - ((point.equity - min) / span) * 26;
+      return `${x.toFixed(2)},${y.toFixed(2)}`;
+    })
+    .join(" ");
+  return (
+    <svg
+      aria-label="Equity curve"
+      viewBox="0 0 100 30"
+      preserveAspectRatio="none"
+      className="mt-2 h-8 w-full"
+    >
+      <polyline
+        points={path}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1"
+        className="text-violet-400"
+      />
+    </svg>
+  );
+}
+
 /**
  * Strategy Lab: save entry/exit rule pairs, then replay them over history.
  * Definitions persist through command-service; the backtest runs in
@@ -53,6 +86,7 @@ export default function StrategyLab() {
   const [error, setError] = useState("");
   const [portfolios, setPortfolios] = useState<PaperPortfolio[]>([]);
   const [paperDetails, setPaperDetails] = useState<Record<string, PaperPortfolio>>({});
+  const [paperAnalytics, setPaperAnalytics] = useState<Record<string, PaperAnalytics>>({});
   const [paperBusy, setPaperBusy] = useState("");
 
   const refresh = useCallback(async () => {
@@ -159,6 +193,19 @@ export default function StrategyLab() {
       setPaperDetails((previous) => ({ ...previous, [id]: detail }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load the portfolio");
+    } finally {
+      setPaperBusy("");
+    }
+  };
+
+  const loadPaperAnalytics = async (id: string) => {
+    setPaperBusy(id);
+    setError("");
+    try {
+      const analytics = await client.getPaperAnalytics(id);
+      setPaperAnalytics((previous) => ({ ...previous, [id]: analytics }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load paper analytics");
     } finally {
       setPaperBusy("");
     }
@@ -428,6 +475,7 @@ export default function StrategyLab() {
         <div className="grid gap-3 sm:grid-cols-2">
           {portfolios.map((portfolio) => {
             const detail = paperDetails[portfolio.id] ?? portfolio;
+            const analytics = paperAnalytics[portfolio.id];
             const returnPct =
               portfolio.initial_equity > 0
                 ? ((portfolio.equity - portfolio.initial_equity) /
@@ -462,6 +510,14 @@ export default function StrategyLab() {
                       className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50"
                     >
                       {paperBusy === portfolio.id ? "Loading…" : "Details"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void loadPaperAnalytics(portfolio.id)}
+                      disabled={paperBusy === portfolio.id}
+                      className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50"
+                    >
+                      Analytics
                     </button>
                     {portfolio.status === "active" && (
                       <button
@@ -505,6 +561,51 @@ export default function StrategyLab() {
                     </span>
                   </span>
                 </div>
+                {analytics && (
+                  <div className="mt-3 rounded bg-gray-800/40 p-2 text-xs text-gray-400">
+                    <div className="flex flex-wrap gap-x-4 gap-y-1">
+                      <span>
+                        Trades{" "}
+                        <span className="font-mono text-gray-200">
+                          {analytics.closed_trades}
+                        </span>
+                      </span>
+                      <span>
+                        Win rate{" "}
+                        <span className="font-mono text-gray-200">
+                          {analytics.win_rate_pct === null
+                            ? "—"
+                            : `${analytics.win_rate_pct.toFixed(1)}%`}
+                        </span>
+                      </span>
+                      <span>
+                        Max DD{" "}
+                        <span className="font-mono text-gray-200">
+                          {analytics.max_drawdown_pct.toFixed(2)}%
+                        </span>
+                      </span>
+                      <span>
+                        Sharpe{" "}
+                        <span className="font-mono text-gray-200">
+                          {analytics.sharpe === null
+                            ? "—"
+                            : analytics.sharpe.toFixed(2)}
+                        </span>
+                      </span>
+                      <span>
+                        Avg R{" "}
+                        <span className="font-mono text-gray-200">
+                          {analytics.average_r === null
+                            ? "—"
+                            : analytics.average_r.toFixed(3)}
+                        </span>
+                      </span>
+                    </div>
+                    {analytics.equity_curve.length > 1 && (
+                      <EquitySparkline points={analytics.equity_curve} />
+                    )}
+                  </div>
+                )}
                 {portfolio.open_position && (
                   <p className="mt-2 text-xs text-gray-400">
                     Open long{" "}

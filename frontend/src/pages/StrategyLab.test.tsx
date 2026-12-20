@@ -13,6 +13,7 @@ const {
   createPaperPortfolio,
   listPaperPortfolios,
   getPaperPortfolio,
+  getPaperAnalytics,
   stopPaperPortfolio,
 } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
@@ -23,6 +24,7 @@ const {
   createPaperPortfolio: vi.fn(),
   listPaperPortfolios: vi.fn(),
   getPaperPortfolio: vi.fn(),
+  getPaperAnalytics: vi.fn(),
   stopPaperPortfolio: vi.fn(),
 }));
 
@@ -36,6 +38,7 @@ vi.mock('../api/client', () => ({
     createPaperPortfolio,
     listPaperPortfolios,
     getPaperPortfolio,
+    getPaperAnalytics,
     stopPaperPortfolio,
   },
 }));
@@ -112,6 +115,17 @@ beforeEach(() => {
     ],
   });
   stopPaperPortfolio.mockReset().mockResolvedValue({ ...portfolio, status: 'stopped' });
+  getPaperAnalytics.mockReset().mockResolvedValue({
+    portfolio_id: 'paper-1', initial_equity: 10000, equity: 10250,
+    realized_pnl: 250, unrealized_pnl: 0, total_return_pct: 2.5,
+    closed_trades: 4, wins: 3, losses: 1, win_rate_pct: 75,
+    avg_win: 120, avg_loss: -50, profit_factor: 7.2, expectancy: 62.5,
+    average_r: 0.05, max_drawdown_pct: 1.2, sharpe: 0.8,
+    equity_curve: [
+      { time_ms: 1, equity: 10000 },
+      { time_ms: 2, equity: 10250 },
+    ],
+  });
 });
 
 afterEach(() => {
@@ -171,6 +185,19 @@ describe('StrategyLab page', () => {
 
     await user.click(screen.getByRole('button', { name: 'Stop' }));
     expect(stopPaperPortfolio).toHaveBeenCalledWith('paper-1');
+  });
+
+  it('loads portfolio analytics on demand', async () => {
+    const user = userEvent.setup();
+    render(<StrategyLab />);
+    await screen.findByText('Breakout');
+
+    await user.click(screen.getByRole('button', { name: 'Analytics' }));
+
+    expect(getPaperAnalytics).toHaveBeenCalledWith('paper-1');
+    expect(await screen.findByText('75.0%')).toBeInTheDocument();
+    expect(screen.getByText('1.20%')).toBeInTheDocument();
+    expect(screen.getByLabelText('Equity curve')).toBeInTheDocument();
   });
 
   it('runs a backtest and shows its metrics', async () => {

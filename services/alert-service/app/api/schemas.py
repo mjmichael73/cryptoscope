@@ -424,6 +424,39 @@ class PaperPortfolioOut(BaseModel):
     fills: list[PaperFillOut]
 
 
+class PaperEquityPointOut(BaseModel):
+    time_ms: int
+    equity: float
+
+
+class PaperAnalyticsOut(BaseModel):
+    """Trade quality for one paper portfolio.
+
+    ``average_r`` is the mean trade return as a fraction of entry notional;
+    ``sharpe`` is per-trade (unannualized); the equity curve is realized PnL
+    stepped at each exit and ends at the marked equity.
+    """
+
+    portfolio_id: str
+    initial_equity: float
+    equity: float
+    realized_pnl: float
+    unrealized_pnl: float
+    total_return_pct: float
+    closed_trades: int
+    wins: int
+    losses: int
+    win_rate_pct: float | None
+    avg_win: float | None
+    avg_loss: float | None
+    profit_factor: float | None
+    expectancy: float | None
+    average_r: float | None
+    max_drawdown_pct: float
+    sharpe: float | None
+    equity_curve: list[PaperEquityPointOut]
+
+
 class DerivativeSampleOut(BaseModel):
     """One derivatives observation, with the gauge-friendly annualization."""
 

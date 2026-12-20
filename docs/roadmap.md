@@ -31,7 +31,7 @@ Five features were approved on 2026-12-21. Each is shipped independently, in ord
 | --- | --- | --- | --- |
 | P1 Replay trading | Delivered | Open and close paper positions while a historical replay plays, so a strategy can be practiced bar by bar against the past. | A paper position can be opened and closed from the replay clock, with fills at the replayed price, and tests cover the replay-bound fill path. |
 | P2 Alert → paper order automation | Delivered | Optional per-rule action: when an alert fires, open or close a paper position in a chosen paper portfolio (never a real order). | A rule with the action enabled produces a paper fill on trigger, replay-safe (idempotent per trigger), with cross-tenant tests. |
-| P3 Paper portfolio analytics | Planned | Equity curve, max drawdown, win rate, average R, and Sharpe for a paper portfolio, beyond current holdings. | A read endpoint returns the metrics and the frontend renders them for a paper portfolio. |
+| P3 Paper portfolio analytics | Delivered | Equity curve, max drawdown, win rate, average R, and Sharpe for a paper portfolio, beyond current holdings. | A read endpoint returns the metrics and the frontend renders them for a paper portfolio. |
 | P4 Liquidation heatmap | Planned | Aggregate stored forced orders into price × time buckets and render them beside the liquidation tape. | An aggregation read endpoint exists and the Market Data page shows the heatmap. |
 | P5 Funding & open-interest history | Planned | Read endpoints and chart panels for the derivatives samples (funding, open interest, long/short ratio) already stored in PostgreSQL. | History reads are tenant-scoped and charted, with tests.
 
@@ -68,6 +68,7 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-21.** Capability inventory reviewed against the source. Liquidation and book-imbalance comparators remain open, alongside the remaining approved feature phases.
 - **2026-12-21.** Replay practice trading (phase P1): tenant-owned replay sessions with manual buy/sell orders filled at the replay clock, a single averaged long position per session, mark-to-market equity, and a Replay page trade panel backed by command-service migration `0025_replay_trading`.
 - **2026-12-21.** Alert → paper order automation (phase P2): a rule can carry one paper action (`buy`/`sell`) targeting a tenant-owned paper portfolio. Alert-service executes it at the triggering candle's close, keyed by trigger id in `paper_fills.source_trigger_id` (unique), so redelivery cannot trade twice; migration `0026_rule_paper_actions`.
+- **2026-12-21.** Paper portfolio analytics (phase P3): a pure metrics module (win rate, profit factor, expectancy, average R, per-trade Sharpe, max drawdown, realized equity curve) served at `GET /v1/paper-portfolios/{id}/analytics` and rendered with an equity sparkline in Strategy Lab.
 
 ## Conventions
 

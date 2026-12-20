@@ -502,6 +502,34 @@ export interface PaperPortfolio {
   fills: PaperFill[];
 }
 
+/** One point of the realized paper equity curve. */
+export interface PaperEquityPoint {
+  time_ms: number;
+  equity: number;
+}
+
+/** Trade quality for one paper portfolio. */
+export interface PaperAnalytics {
+  portfolio_id: string;
+  initial_equity: number;
+  equity: number;
+  realized_pnl: number;
+  unrealized_pnl: number;
+  total_return_pct: number;
+  closed_trades: number;
+  wins: number;
+  losses: number;
+  win_rate_pct: number | null;
+  avg_win: number | null;
+  avg_loss: number | null;
+  profit_factor: number | null;
+  expectancy: number | null;
+  average_r: number | null;
+  max_drawdown_pct: number;
+  sharpe: number | null;
+  equity_curve: PaperEquityPoint[];
+}
+
 /** One open or closed long position inside a replay practice session. */
 export interface ReplayPosition {
   id: string;
