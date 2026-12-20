@@ -74,6 +74,7 @@ import type {
   PublicShare,
   RegimeReport,
   RiskReport,
+  ReplaySession,
   ReplayTriggers,
   RuleExpression,
   SeasonalityReport,
@@ -661,6 +662,41 @@ export const client = {
   stopPaperPortfolio(id: string): Promise<PaperPortfolio> {
     return api(`/v1/paper-portfolios/${encodeURIComponent(id)}/stop`, {
       method: 'POST',
+    });
+  },
+
+  createReplaySession(input: {
+    symbol: string;
+    interval: string;
+    initial_equity?: number;
+  }): Promise<{ id: string }> {
+    return api('/v1/replay-sessions', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  getReplaySession(id: string): Promise<ReplaySession> {
+    return api(`/v1/replay-sessions/${encodeURIComponent(id)}`);
+  },
+
+  placeReplayOrder(
+    id: string,
+    input: { side: 'buy' | 'sell'; price: number; time_ms: number; size?: number },
+  ): Promise<ReplaySession> {
+    return api(`/v1/replay-sessions/${encodeURIComponent(id)}/orders`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  closeReplaySession(
+    id: string,
+    input: { price: number; time_ms: number },
+  ): Promise<ReplaySession> {
+    return api(`/v1/replay-sessions/${encodeURIComponent(id)}/close`, {
+      method: 'POST',
+      body: JSON.stringify(input),
     });
   },
 

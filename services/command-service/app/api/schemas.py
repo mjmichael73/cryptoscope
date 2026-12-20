@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from cryptoscope_shared.comparators import ALLOWED_INTERVALS
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -138,6 +138,84 @@ class PaperPortfolioOut(BaseModel):
     last_open_time_ms: int
     created_at: datetime
     updated_at: datetime
+
+
+class CreateReplaySessionRequest(BaseModel):
+    """Open a manual practice account for a replay window."""
+
+    symbol: str = Field(min_length=1, max_length=32)
+    interval: str = "1m"
+    initial_equity: float = Field(default=10_000.0, gt=0, le=1_000_000_000)
+
+    @field_validator("interval")
+    @classmethod
+    def interval_must_be_supported(cls, value: str) -> str:
+        if value not in ALLOWED_INTERVALS:
+            raise ValueError(
+                f"interval must be one of: {', '.join(sorted(ALLOWED_INTERVALS))}"
+            )
+        return value
+
+
+class ReplayOrderRequest(BaseModel):
+    """A manual fill at the price the replay clock has reached."""
+
+    side: Literal["buy", "sell"]
+    price: float = Field(gt=0)
+    time_ms: int = Field(ge=0)
+    # Required to buy; a sell without it closes the whole position.
+    size: float | None = Field(default=None, gt=0, le=1_000_000_000)
+
+
+class CloseReplaySessionRequest(BaseModel):
+    """Exit any open position at this mark and stop the session."""
+
+    price: float = Field(gt=0)
+    time_ms: int = Field(ge=0)
+
+
+class ReplaySessionOut(BaseModel):
+    id: str
+    tenant_id: str
+    symbol: str
+    interval: str
+    initial_equity: float
+    cash: float
+    realized_pnl: float
+    status: str
+    last_price: float
+    last_time_ms: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class ReplayPositionOut(BaseModel):
+    id: str
+    session_id: str
+    symbol: str
+    size: float
+    entry_price: float
+    entry_time_ms: int
+    exit_price: float | None
+    exit_time_ms: int | None
+    pnl: float | None
+    status: str
+
+
+class ReplayFillOut(BaseModel):
+    side: str
+    price: float
+    size: float
+    notional: float
+    reason: str
+    fill_time_ms: int
+
+
+class ReplaySessionDetailOut(ReplaySessionOut):
+    equity: float
+    unrealized_pnl: float
+    open_position: ReplayPositionOut | None
+    fills: list[ReplayFillOut]
 
 
 class ChartWorkspaceRequest(BaseModel):

@@ -26,6 +26,9 @@ from app.domain.models import (
     PaperPortfolio,
     Portfolio,
     PortfolioPosition,
+    ReplayFill,
+    ReplayPosition,
+    ReplaySession,
     ShareLink,
     Strategy,
     Watchlist,
@@ -65,6 +68,9 @@ class FakeRepository:
         self.paper_portfolios: dict[str, PaperPortfolio] = {}
         self.portfolios: dict[str, Portfolio] = {}
         self.portfolio_positions: dict[str, PortfolioPosition] = {}
+        self.replay_sessions: dict[str, ReplaySession] = {}
+        self.replay_positions: dict[str, ReplayPosition] = {}
+        self.replay_fills: list[ReplayFill] = []
         self.share_links: dict[str, ShareLink] = {}
         self._ledger: dict[tuple[str, str], str] = {}
         self._pending: list[object] = []
@@ -106,6 +112,12 @@ class FakeRepository:
                 self.portfolios[item.id] = item
             elif isinstance(item, PortfolioPosition):
                 self.portfolio_positions[item.id] = item
+            elif isinstance(item, ReplaySession):
+                self.replay_sessions[item.id] = item
+            elif isinstance(item, ReplayPosition):
+                self.replay_positions[item.id] = item
+            elif isinstance(item, ReplayFill):
+                self.replay_fills.append(item)
             elif isinstance(item, ShareLink):
                 self.share_links[item.id] = item
         for tenant_id, key, resource_id in self._pending_ledger:
@@ -352,6 +364,49 @@ class FakeRepository:
         if link is not None and link.tenant_id == tenant_id:
             return link
         return None
+
+    async def add_replay_session(self, session: ReplaySession) -> None:
+        self._pending.append(session)
+
+    async def list_replay_sessions(self, tenant_id: str) -> list[ReplaySession]:
+        mine = [s for s in self.replay_sessions.values() if s.tenant_id == tenant_id]
+        return sorted(mine, key=lambda s: s.id)
+
+    async def get_replay_session(
+        self, tenant_id: str, session_id: str
+    ) -> ReplaySession | None:
+        session = self.replay_sessions.get(session_id)
+        if session is not None and session.tenant_id == tenant_id:
+            return session
+        return None
+
+    async def update_replay_session(self, session: ReplaySession) -> None:
+        self.replay_sessions[session.id] = session
+
+    async def add_replay_position(self, position: ReplayPosition) -> None:
+        self._pending.append(position)
+
+    async def update_replay_position(self, position: ReplayPosition) -> None:
+        self.replay_positions[position.id] = position
+
+    async def get_open_replay_position(
+        self, session_id: str
+    ) -> ReplayPosition | None:
+        open_positions = [
+            p
+            for p in self.replay_positions.values()
+            if p.session_id == session_id and p.status == "open"
+        ]
+        return open_positions[-1] if open_positions else None
+
+    async def add_replay_fill(self, fill: ReplayFill) -> None:
+        self._pending.append(fill)
+
+    async def list_replay_fills(
+        self, session_id: str, limit: int
+    ) -> list[ReplayFill]:
+        mine = [f for f in self.replay_fills if f.session_id == session_id]
+        return sorted(mine, key=lambda f: f.fill_time_ms)[:limit]
 
 
 @pytest.fixture

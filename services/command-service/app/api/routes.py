@@ -31,6 +31,7 @@ from app.api.schemas import (
     ChartWorkspaceOut,
     ChartWorkspaceRequest,
     ClosePortfolioPositionRequest,
+    CloseReplaySessionRequest,
     CopilotConversationOut,
     CopilotDraftOut,
     CopilotDraftResolutionOut,
@@ -42,6 +43,7 @@ from app.api.schemas import (
     CreatedResponse,
     CreatePaperPortfolioRequest,
     CreatePortfolioRequest,
+    CreateReplaySessionRequest,
     CreateShareLinkRequest,
     CreateStrategyRequest,
     CreateWatchlistRequest,
@@ -52,6 +54,11 @@ from app.api.schemas import (
     PortfolioOut,
     PortfolioPositionOut,
     PublicShareOut,
+    ReplayFillOut,
+    ReplayOrderRequest,
+    ReplayPositionOut,
+    ReplaySessionDetailOut,
+    ReplaySessionOut,
     ShareLinkOut,
     StrategyOut,
     UpdatePortfolioPositionRequest,
@@ -63,14 +70,17 @@ from app.domain import share as share_tokens
 from app.domain.commands import (
     AddPortfolioPosition,
     ClosePortfolioPosition,
+    CloseReplaySession,
     CreateAlertRule,
     CreateChartNote,
     CreateChartWorkspace,
     CreatePaperPortfolio,
     CreatePortfolio,
+    CreateReplaySession,
     CreateShareLink,
     CreateStrategy,
     CreateWatchlist,
+    PlaceReplayOrder,
     UpdateChartNote,
     UpdateChartWorkspace,
     UpdatePortfolio,
@@ -87,6 +97,9 @@ from app.domain.models import (
     PaperPortfolio,
     Portfolio,
     PortfolioPosition,
+    ReplayFill,
+    ReplayPosition,
+    ReplaySession,
     ShareLink,
     Strategy,
 )
@@ -434,6 +447,158 @@ async def stop_paper_portfolio(
     return _paper_portfolio_out(
         await service.stop_paper_portfolio(tenant.id, portfolio_id)
     )
+
+
+def _replay_session_out(session: ReplaySession) -> ReplaySessionOut:
+    return ReplaySessionOut(
+        id=session.id,
+        tenant_id=session.tenant_id,
+        symbol=session.symbol,
+        interval=session.interval,
+        initial_equity=session.initial_equity,
+        cash=session.cash,
+        realized_pnl=session.realized_pnl,
+        status=session.status,
+        last_price=session.last_price,
+        last_time_ms=session.last_time_ms,
+        created_at=session.created_at,
+        updated_at=session.updated_at,
+    )
+
+
+def _replay_position_out(position: ReplayPosition) -> ReplayPositionOut:
+    return ReplayPositionOut(
+        id=position.id,
+        session_id=position.session_id,
+        symbol=position.symbol,
+        size=position.size,
+        entry_price=position.entry_price,
+        entry_time_ms=position.entry_time_ms,
+        exit_price=position.exit_price,
+        exit_time_ms=position.exit_time_ms,
+        pnl=position.pnl,
+        status=position.status,
+    )
+
+
+def _replay_fill_out(fill: ReplayFill) -> ReplayFillOut:
+    return ReplayFillOut(
+        side=fill.side,
+        price=fill.price,
+        size=fill.size,
+        notional=fill.notional,
+        reason=fill.reason,
+        fill_time_ms=fill.fill_time_ms,
+    )
+
+
+async def _replay_detail(
+    service: CommandService, tenant_id: str, session: ReplaySession
+) -> ReplaySessionDetailOut:
+    """Compose a session with its open position, recent fills, and marks."""
+    position = await service.get_open_replay_position(tenant_id, session.id)
+    fills = await service.list_replay_fills(tenant_id, session.id)
+    marked = position.size * session.last_price if position is not None else 0.0
+    unrealized = (
+        (session.last_price - position.entry_price) * position.size
+        if position is not None
+        else 0.0
+    )
+    return ReplaySessionDetailOut(
+        **_replay_session_out(session).model_dump(),
+        equity=session.cash + marked,
+        unrealized_pnl=unrealized,
+        open_position=_replay_position_out(position) if position is not None else None,
+        fills=[_replay_fill_out(fill) for fill in fills],
+    )
+
+
+@router.post(
+    "/replay-sessions",
+    response_model=CreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_replay_session(
+    body: CreateReplaySessionRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CreatedResponse:
+    session_id = await service.create_replay_session(
+        CreateReplaySession(
+            tenant_id=tenant.id,
+            idempotency_key=idempotency_key,
+            symbol=body.symbol,
+            interval=body.interval,
+            initial_equity=body.initial_equity,
+        )
+    )
+    return CreatedResponse(id=session_id)
+
+
+@router.get("/replay-sessions", response_model=list[ReplaySessionOut])
+async def list_replay_sessions(
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> list[ReplaySessionOut]:
+    sessions = await service.list_replay_sessions(tenant.id)
+    return [_replay_session_out(session) for session in sessions]
+
+
+@router.get(
+    "/replay-sessions/{session_id}", response_model=ReplaySessionDetailOut
+)
+async def get_replay_session(
+    session_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> ReplaySessionDetailOut:
+    session = await service.get_replay_session(tenant.id, session_id)
+    return await _replay_detail(service, tenant.id, session)
+
+
+@router.post(
+    "/replay-sessions/{session_id}/orders",
+    response_model=ReplaySessionDetailOut,
+)
+async def place_replay_order(
+    session_id: str,
+    body: ReplayOrderRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> ReplaySessionDetailOut:
+    session = await service.place_replay_order(
+        PlaceReplayOrder(
+            tenant_id=tenant.id,
+            session_id=session_id,
+            side=body.side,
+            price=body.price,
+            time_ms=body.time_ms,
+            size=body.size,
+        )
+    )
+    return await _replay_detail(service, tenant.id, session)
+
+
+@router.post(
+    "/replay-sessions/{session_id}/close",
+    response_model=ReplaySessionDetailOut,
+)
+async def close_replay_session(
+    session_id: str,
+    body: CloseReplaySessionRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> ReplaySessionDetailOut:
+    session = await service.close_replay_session(
+        CloseReplaySession(
+            tenant_id=tenant.id,
+            session_id=session_id,
+            price=body.price,
+            time_ms=body.time_ms,
+        )
+    )
+    return await _replay_detail(service, tenant.id, session)
 
 
 def _workspace_out(workspace: ChartWorkspace) -> ChartWorkspaceOut:

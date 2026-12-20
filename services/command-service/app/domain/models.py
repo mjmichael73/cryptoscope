@@ -380,6 +380,98 @@ class PaperPortfolio(Base):
     )
 
 
+class ReplaySession(Base):
+    """A discretionary practice-trading account driven by the replay clock.
+
+    Unlike a paper portfolio, which follows a saved strategy on live candles,
+    a replay session is manual: the trader places each order at the price the
+    historical replay has reached so far. ``cash`` is uncommitted equity, so
+    total equity is ``cash`` plus the open position marked at ``last_price``.
+    ``status`` is ``active`` until the owner closes it.
+    """
+
+    __tablename__ = "replay_sessions"
+
+    id: Mapped[str] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(
+        UUIDType(), ForeignKey("tenants.id"), nullable=False
+    )
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    interval: Mapped[str] = mapped_column(String(8), nullable=False, default="1m")
+    initial_equity: Mapped[float] = mapped_column(Float, nullable=False)
+    cash: Mapped[float] = mapped_column(Float, nullable=False)
+    realized_pnl: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    # Newest replay price already seen, so the UI can mark the position and the
+    # service can reject an order that travels backwards in replay time.
+    last_price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    last_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+    __table_args__ = (Index("ix_replay_sessions_tenant", "tenant_id"),)
+
+
+class ReplayPosition(Base):
+    """One open or closed long position inside a replay session.
+
+    A session holds at most one open position. Buys while it is open average
+    into it; a sell closes it whole, so ``pnl`` is always the position's final
+    result.
+    """
+
+    __tablename__ = "replay_positions"
+
+    id: Mapped[str] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
+    session_id: Mapped[str] = mapped_column(
+        UUIDType(), ForeignKey("replay_sessions.id", ondelete="CASCADE"), nullable=False
+    )
+    tenant_id: Mapped[str] = mapped_column(UUIDType(), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    size: Mapped[float] = mapped_column(Float, nullable=False)
+    entry_price: Mapped[float] = mapped_column(Float, nullable=False)
+    entry_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    exit_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    exit_time_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    pnl: Mapped[float | None] = mapped_column(Float, nullable=True)
+    status: Mapped[str] = mapped_column(String(8), nullable=False, default="open")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+    __table_args__ = (
+        Index("ix_replay_positions_session", "session_id", "status"),
+    )
+
+
+class ReplayFill(Base):
+    """One simulated fill recorded by a replay session order."""
+
+    __tablename__ = "replay_fills"
+
+    id: Mapped[str] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
+    session_id: Mapped[str] = mapped_column(
+        UUIDType(), ForeignKey("replay_sessions.id", ondelete="CASCADE"), nullable=False
+    )
+    position_id: Mapped[str] = mapped_column(UUIDType(), nullable=False)
+    tenant_id: Mapped[str] = mapped_column(UUIDType(), nullable=False)
+    side: Mapped[str] = mapped_column(String(4), nullable=False)
+    price: Mapped[float] = mapped_column(Float, nullable=False)
+    size: Mapped[float] = mapped_column(Float, nullable=False)
+    notional: Mapped[float] = mapped_column(Float, nullable=False)
+    reason: Mapped[str] = mapped_column(String(16), nullable=False)
+    # The replay clock of the candle the order was placed against.
+    fill_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    __table_args__ = (
+        Index("ix_replay_fills_session", "session_id", "fill_time_ms"),
+    )
+
+
 class CopilotDraft(Base):
     """A proposed write action that waits for explicit user confirmation.
 

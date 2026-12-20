@@ -34,14 +34,17 @@ from app.domain import copilot, events, journal
 from app.domain.commands import (
     AddPortfolioPosition,
     ClosePortfolioPosition,
+    CloseReplaySession,
     CreateAlertRule,
     CreateChartNote,
     CreateChartWorkspace,
     CreatePaperPortfolio,
     CreatePortfolio,
+    CreateReplaySession,
     CreateShareLink,
     CreateStrategy,
     CreateWatchlist,
+    PlaceReplayOrder,
     UpdateChartNote,
     UpdateChartWorkspace,
     UpdatePortfolio,
@@ -60,6 +63,9 @@ from app.domain.models import (
     PaperPortfolio,
     Portfolio,
     PortfolioPosition,
+    ReplayFill,
+    ReplayPosition,
+    ReplaySession,
     ShareLink,
     Strategy,
     Watchlist,
@@ -300,6 +306,172 @@ class CommandService:
         portfolio.status = "stopped"
         await self._repo.commit()
         return portfolio
+
+    async def create_replay_session(self, cmd: CreateReplaySession) -> str:
+        """Open a practice account for a replay, returning the original id on retry."""
+        existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)
+        if existing is not None:
+            return existing
+        symbol, interval, initial_equity = _validated_replay_session(
+            cmd.symbol, cmd.interval, cmd.initial_equity
+        )
+        session = ReplaySession(
+            id=str(uuid.uuid4()),
+            tenant_id=cmd.tenant_id,
+            symbol=symbol,
+            interval=interval,
+            initial_equity=initial_equity,
+            cash=initial_equity,
+            realized_pnl=0.0,
+            status="active",
+            last_price=0.0,
+            last_time_ms=0,
+        )
+        await self._repo.add_replay_session(session)
+        await self._repo.record_command(cmd.tenant_id, cmd.idempotency_key, session.id)
+        await self._repo.commit()
+        return session.id
+
+    async def list_replay_sessions(self, tenant_id: str) -> list[ReplaySession]:
+        return await self._repo.list_replay_sessions(tenant_id)
+
+    async def get_replay_session(
+        self, tenant_id: str, session_id: str
+    ) -> ReplaySession:
+        session = await self._repo.get_replay_session(tenant_id, session_id)
+        if session is None:
+            raise NotFoundError("replay session not found")
+        return session
+
+    async def get_open_replay_position(
+        self, tenant_id: str, session_id: str
+    ) -> ReplayPosition | None:
+        await self.get_replay_session(tenant_id, session_id)
+        return await self._repo.get_open_replay_position(session_id)
+
+    async def list_replay_fills(
+        self, tenant_id: str, session_id: str, limit: int = 100
+    ) -> list[ReplayFill]:
+        await self.get_replay_session(tenant_id, session_id)
+        return await self._repo.list_replay_fills(session_id, limit)
+
+    async def place_replay_order(self, cmd: PlaceReplayOrder) -> ReplaySession:
+        """Fill a manual order at the replay clock's price.
+
+        Buys open or average into the single long position; a sell closes it
+        whole. The order's time must not travel backwards, so a fill can never
+        use a price the replay has not reached yet.
+        """
+        session = await self.get_replay_session(cmd.tenant_id, cmd.session_id)
+        if session.status != "active":
+            raise ValidationError("replay session is closed")
+        side, price, time_ms = _validated_replay_order(cmd.side, cmd.price, cmd.time_ms)
+        if time_ms < session.last_time_ms:
+            raise ValidationError("order time precedes the replay clock")
+
+        position = await self._repo.get_open_replay_position(session.id)
+        if side == "buy":
+            size = _validated_replay_size(cmd.size)
+            cost = size * price
+            if cost > session.cash + 1e-9:
+                raise ValidationError("insufficient cash for this order")
+            if position is None:
+                position = ReplayPosition(
+                    id=str(uuid.uuid4()),
+                    session_id=session.id,
+                    tenant_id=session.tenant_id,
+                    symbol=session.symbol,
+                    size=size,
+                    entry_price=price,
+                    entry_time_ms=time_ms,
+                    status="open",
+                )
+                await self._repo.add_replay_position(position)
+            else:
+                total = position.size + size
+                position.entry_price = (
+                    position.entry_price * position.size + price * size
+                ) / total
+                position.size = total
+                await self._repo.update_replay_position(position)
+            session.cash -= cost
+        else:
+            if position is None:
+                raise ValidationError("no open position to sell")
+            size = position.size if cmd.size is None else _validated_replay_size(cmd.size)
+            if size > position.size + 1e-9:
+                raise ValidationError("sell size exceeds the open position")
+            proceeds = size * price
+            session.cash += proceeds
+            session.realized_pnl += (price - position.entry_price) * size
+            if size >= position.size - 1e-9:
+                position.exit_price = price
+                position.exit_time_ms = time_ms
+                position.pnl = (price - position.entry_price) * position.size
+                position.status = "closed"
+            else:
+                position.size -= size
+            await self._repo.update_replay_position(position)
+
+        await self._repo.add_replay_fill(
+            ReplayFill(
+                id=str(uuid.uuid4()),
+                session_id=session.id,
+                position_id=position.id,
+                tenant_id=session.tenant_id,
+                side=side,
+                price=price,
+                size=size,
+                notional=size * price,
+                reason="entry" if side == "buy" else "exit",
+                fill_time_ms=time_ms,
+            )
+        )
+        session.last_price = price
+        session.last_time_ms = time_ms
+        await self._repo.update_replay_session(session)
+        await self._repo.commit()
+        return session
+
+    async def close_replay_session(self, cmd: CloseReplaySession) -> ReplaySession:
+        """Exit any open position at ``price`` and stop accepting orders."""
+        session = await self.get_replay_session(cmd.tenant_id, cmd.session_id)
+        price, time_ms = _validated_replay_mark(cmd.price, cmd.time_ms)
+        if session.status != "active":
+            raise ValidationError("replay session is closed")
+        if time_ms < session.last_time_ms:
+            raise ValidationError("order time precedes the replay clock")
+
+        position = await self._repo.get_open_replay_position(session.id)
+        if position is not None:
+            session.cash += position.size * price
+            pnl = (price - position.entry_price) * position.size
+            session.realized_pnl += pnl
+            position.exit_price = price
+            position.exit_time_ms = time_ms
+            position.pnl = pnl
+            position.status = "closed"
+            await self._repo.update_replay_position(position)
+            await self._repo.add_replay_fill(
+                ReplayFill(
+                    id=str(uuid.uuid4()),
+                    session_id=session.id,
+                    position_id=position.id,
+                    tenant_id=session.tenant_id,
+                    side="sell",
+                    price=price,
+                    size=position.size,
+                    notional=position.size * price,
+                    reason="exit",
+                    fill_time_ms=time_ms,
+                )
+            )
+        session.status = "closed"
+        session.last_price = price
+        session.last_time_ms = time_ms
+        await self._repo.update_replay_session(session)
+        await self._repo.commit()
+        return session
 
     async def create_portfolio(self, cmd: CreatePortfolio) -> str:
         """Open a holdings book, returning the original id on a retried key."""
@@ -1104,3 +1276,52 @@ def _validated_position_entry(
     if price <= 0:
         raise ValidationError("price must be positive")
     return clean_symbol, clean_side, quantity, price
+
+
+# A practice account starts with a bounded amount of virtual equity.
+MAX_REPLAY_EQUITY = 1_000_000_000.0
+REPLAY_SIDES = {"buy", "sell"}
+
+
+def _validated_replay_session(
+    symbol: str, interval: str, initial_equity: float
+) -> tuple[str, str, float]:
+    """Normalize a practice session before it is stored."""
+    clean_symbol = symbol.strip().upper()
+    if not clean_symbol:
+        raise ValidationError("symbol is required")
+    if len(clean_symbol) > 32:
+        raise ValidationError("symbol must be at most 32 characters")
+    if interval not in ALLOWED_INTERVALS:
+        raise ValidationError(
+            f"interval must be one of: {', '.join(sorted(ALLOWED_INTERVALS))}"
+        )
+    if not 0 < initial_equity <= MAX_REPLAY_EQUITY:
+        raise ValidationError(
+            f"initial_equity must be positive and at most {MAX_REPLAY_EQUITY:g}"
+        )
+    return clean_symbol, interval, initial_equity
+
+
+def _validated_replay_order(
+    side: str, price: float, time_ms: int
+) -> tuple[str, float, int]:
+    clean_side = side.strip().lower()
+    if clean_side not in REPLAY_SIDES:
+        raise ValidationError("side must be buy or sell")
+    clean_price, clean_time = _validated_replay_mark(price, time_ms)
+    return clean_side, clean_price, clean_time
+
+
+def _validated_replay_mark(price: float, time_ms: int) -> tuple[float, int]:
+    if price <= 0:
+        raise ValidationError("price must be positive")
+    if time_ms < 0:
+        raise ValidationError("time_ms must not be negative")
+    return price, time_ms
+
+
+def _validated_replay_size(size: float | None) -> float:
+    if size is None or size <= 0:
+        raise ValidationError("size must be positive")
+    return size

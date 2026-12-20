@@ -29,7 +29,7 @@ Five features were approved on 2026-12-21. Each is shipped independently, in ord
 
 | Phase | Status | Scope | Done when |
 | --- | --- | --- | --- |
-| P1 Replay trading | Planned | Open and close paper positions while a historical replay plays, so a strategy can be practiced bar by bar against the past. | A paper position can be opened and closed from the replay clock, with fills at the replayed price, and tests cover the replay-bound fill path. |
+| P1 Replay trading | Delivered | Open and close paper positions while a historical replay plays, so a strategy can be practiced bar by bar against the past. | A paper position can be opened and closed from the replay clock, with fills at the replayed price, and tests cover the replay-bound fill path. |
 | P2 Alert → paper order automation | Planned | Optional per-rule action: when an alert fires, open or close a paper position in a chosen paper portfolio (never a real order). | A rule with the action enabled produces a paper fill on trigger, replay-safe (idempotent per trigger), with cross-tenant tests. |
 | P3 Paper portfolio analytics | Planned | Equity curve, max drawdown, win rate, average R, and Sharpe for a paper portfolio, beyond current holdings. | A read endpoint returns the metrics and the frontend renders them for a paper portfolio. |
 | P4 Liquidation heatmap | Planned | Aggregate stored forced orders into price × time buckets and render them beside the liquidation tape. | An aggregation read endpoint exists and the Market Data page shows the heatmap. |
@@ -65,7 +65,8 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-14 → 2026-12-17.** The planned phase series advanced rapidly across analytics, charting, and trading workflows: depth capture and streaming, replay, order flow and footprint, strategies and backtests, the copilot, volume profile, correlation, levels, alert insights, chart workspaces and notes, anchored VWAP, risk, candlestick patterns, seasonality, multi-timeframe alignment, regime detection, divergences, data quality, journal insights, SMC, Fibonacci, sessions, Monte Carlo, pattern statistics, Hurst, liquidity, volatility cone, chart types, cascades, Kalman, GARCH, cointegration, lead-lag, book imbalance, VPIN, Kyle lambda, half-life, entropy, and Markov regimes.
 - **2026-12-19.** Manual portfolios with valuation, the anomaly radar, derivatives sampling with funding comparators, share links, and scheduled market digests.
 - **2026-12-20.** Price action and the copilot's final slice (SSE turns, usage metering, confirm-only drafts); the five proposed phases were reconciled against the code, with correlation clusters, watchlist concentration warnings, the depth heatmap, the walk-forward optimizer, and liquidation capture/reads shipping from the remaining gaps.
-- **2026-12-21.** Capability inventory reviewed against the source. Liquidation and book-imbalance comparators remain the only planned feature phases open.
+- **2026-12-21.** Capability inventory reviewed against the source. Liquidation and book-imbalance comparators remain open, alongside the remaining approved feature phases.
+- **2026-12-21.** Replay practice trading (phase P1): tenant-owned replay sessions with manual buy/sell orders filled at the replay clock, a single averaged long position per session, mark-to-market equity, and a Replay page trade panel backed by command-service migration `0025_replay_trading`.
 
 ## Conventions
 

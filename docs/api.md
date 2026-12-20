@@ -219,6 +219,18 @@ A strategy is a tenant-owned entry/exit pair saved through command-service and r
 
 `interval` is one of `1m`, `5m`, `1h`; `position_size` is the fraction of equity committed per trade in `(0, 1]`. The backtest is long-only and close-based: the entry tree opens a position at the triggering bar's close, the exit tree closes it at its bar's close, an entry while long or an exit while flat is ignored, and a position still open at the end is closed on the last bar (`reason: "end"`). The response carries `final_equity`, `total_return_pct`, `win_rate_pct` (null without trades), `max_drawdown_pct`, `exposure_pct`, every fill and round-trip trade, and the mark-to-market equity curve. The range is capped at the same `MAX_BARS` limit as rule backtests, and the candle read is tenant-scoped through query-service.
 
+## Replay practice trading
+
+A replay session is a tenant-owned, discretionary paper account for a replay window, owned by command-service. Orders fill at the price the replay clock has reached, so a position is always marked with a candle the replay already delivered. Unlike paper portfolios, no strategy drives it: the trader places every order, and a session holds at most one long position (buys average in; a sell closes it whole).
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /v1/replay-sessions` | Open a session; requires `Idempotency-Key`; body `{ "symbol", "interval"?, "initial_equity"? }` (`initial_equity` default 10,000, >0); returns `201 {"id"}` |
+| `GET /v1/replay-sessions` | List the caller's sessions |
+| `GET /v1/replay-sessions/{session_id}` | One session with its open position, fills, `equity`, and `unrealized_pnl`; another tenant's session is `404` |
+| `POST /v1/replay-sessions/{session_id}/orders` | Fill a manual order; body `{ "side": "buy"\|"sell", "price", "time_ms", "size"? }`; `size` is required to buy and defaults to the whole position on a sell; an order cannot precede the session's replay clock |
+| `POST /v1/replay-sessions/{session_id}/close` | Exit any open position at the given `price`/`time_ms` and mark the session `closed` |
+
 ## Portfolios
 
 A portfolio is a tenant-owned book of manually tracked holdings, owned by command-service. Positions are entered by hand; entries on the same symbol and side average into the open position, and partial closes accumulate realized PnL. Valuation is a separate stateless query-service call that marks holdings to the latest candle closes, so the Portfolio page combines the two.

@@ -502,6 +502,50 @@ export interface PaperPortfolio {
   fills: PaperFill[];
 }
 
+/** One open or closed long position inside a replay practice session. */
+export interface ReplayPosition {
+  id: string;
+  session_id: string;
+  symbol: string;
+  size: number;
+  entry_price: number;
+  entry_time_ms: number;
+  exit_price: number | null;
+  exit_time_ms: number | null;
+  pnl: number | null;
+  status: string;
+}
+
+/** One manual fill recorded at a replay clock price. */
+export interface ReplayFill {
+  side: string;
+  price: number;
+  size: number;
+  notional: number;
+  reason: string;
+  fill_time_ms: number;
+}
+
+/** A discretionary practice-trading account driven by the replay clock. */
+export interface ReplaySession {
+  id: string;
+  tenant_id: string;
+  symbol: string;
+  interval: string;
+  initial_equity: number;
+  cash: number;
+  realized_pnl: number;
+  status: string;
+  last_price: number;
+  last_time_ms: number;
+  created_at: string;
+  updated_at: string;
+  equity: number;
+  unrealized_pnl: number;
+  open_position: ReplayPosition | null;
+  fills: ReplayFill[];
+}
+
 /** Result of replaying a strategy over stored candles. */
 export interface StrategyBacktest {
   symbol: string;

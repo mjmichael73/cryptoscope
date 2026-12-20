@@ -24,6 +24,9 @@ from app.domain.models import (
     Portfolio,
     PortfolioPosition,
     ProcessedCommand,
+    ReplayFill,
+    ReplayPosition,
+    ReplaySession,
     ShareLink,
     Strategy,
     Watchlist,
@@ -311,6 +314,68 @@ class SqlAlchemyWriteRepository:
             )
         )
         return result.scalar_one_or_none()
+
+    async def add_replay_session(self, session: ReplaySession) -> None:
+        self._session.add(session)
+        await self._session.flush()
+
+    async def list_replay_sessions(self, tenant_id: str) -> list[ReplaySession]:
+        result = await self._session.execute(
+            select(ReplaySession)
+            .where(ReplaySession.tenant_id == tenant_id)
+            .order_by(ReplaySession.created_at.desc())
+        )
+        return list(result.scalars().all())
+
+    async def get_replay_session(
+        self, tenant_id: str, session_id: str
+    ) -> ReplaySession | None:
+        result = await self._session.execute(
+            select(ReplaySession).where(
+                ReplaySession.id == session_id,
+                ReplaySession.tenant_id == tenant_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def update_replay_session(self, session: ReplaySession) -> None:
+        await self._session.flush()
+
+    async def add_replay_position(self, position: ReplayPosition) -> None:
+        self._session.add(position)
+        await self._session.flush()
+
+    async def update_replay_position(self, position: ReplayPosition) -> None:
+        await self._session.flush()
+
+    async def get_open_replay_position(
+        self, session_id: str
+    ) -> ReplayPosition | None:
+        result = await self._session.execute(
+            select(ReplayPosition)
+            .where(
+                ReplayPosition.session_id == session_id,
+                ReplayPosition.status == "open",
+            )
+            .order_by(ReplayPosition.created_at.desc())
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
+    async def add_replay_fill(self, fill: ReplayFill) -> None:
+        self._session.add(fill)
+        await self._session.flush()
+
+    async def list_replay_fills(
+        self, session_id: str, limit: int
+    ) -> list[ReplayFill]:
+        result = await self._session.execute(
+            select(ReplayFill)
+            .where(ReplayFill.session_id == session_id)
+            .order_by(ReplayFill.fill_time_ms, ReplayFill.created_at)
+            .limit(limit)
+        )
+        return list(result.scalars().all())
 
     async def add_portfolio(self, portfolio: Portfolio) -> None:
         self._session.add(portfolio)

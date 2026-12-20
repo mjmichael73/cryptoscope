@@ -3,17 +3,37 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Replay from './Replay';
 
-const { listSymbols, createStreamToken, listAlertRules, getReplayTriggers } = vi.hoisted(
-  () => ({
-    listSymbols: vi.fn(),
-    createStreamToken: vi.fn(),
-    listAlertRules: vi.fn(),
-    getReplayTriggers: vi.fn(),
-  }),
-);
+const {
+  listSymbols,
+  createStreamToken,
+  listAlertRules,
+  getReplayTriggers,
+  createReplaySession,
+  getReplaySession,
+  placeReplayOrder,
+  closeReplaySession,
+} = vi.hoisted(() => ({
+  listSymbols: vi.fn(),
+  createStreamToken: vi.fn(),
+  listAlertRules: vi.fn(),
+  getReplayTriggers: vi.fn(),
+  createReplaySession: vi.fn(),
+  getReplaySession: vi.fn(),
+  placeReplayOrder: vi.fn(),
+  closeReplaySession: vi.fn(),
+}));
 
 vi.mock('../api/client', () => ({
-  client: { listSymbols, createStreamToken, listAlertRules, getReplayTriggers },
+  client: {
+    listSymbols,
+    createStreamToken,
+    listAlertRules,
+    getReplayTriggers,
+    createReplaySession,
+    getReplaySession,
+    placeReplayOrder,
+    closeReplaySession,
+  },
 }));
 
 vi.mock('../components/CandleChart', () => ({
@@ -51,6 +71,47 @@ class FakeEventSource extends EventTarget {
   }
 }
 
+const sessionFixture = {
+  id: 'session-1',
+  tenant_id: 'tenant-1',
+  symbol: 'BTCUSDT',
+  interval: '1m',
+  initial_equity: 10000,
+  cash: 10000,
+  realized_pnl: 0,
+  status: 'active',
+  last_price: 0,
+  last_time_ms: 0,
+  created_at: '2026-12-21T00:00:00Z',
+  updated_at: '2026-12-21T00:00:00Z',
+  equity: 10000,
+  unrealized_pnl: 0,
+  open_position: null,
+  fills: [],
+};
+
+const openPosition = {
+  id: 'pos-1',
+  session_id: 'session-1',
+  symbol: 'BTCUSDT',
+  size: 1,
+  entry_price: 2,
+  entry_time_ms: 1000,
+  exit_price: null,
+  exit_time_ms: null,
+  pnl: null,
+  status: 'open',
+};
+
+const buyFill = {
+  side: 'buy',
+  price: 2,
+  size: 1,
+  notional: 2,
+  reason: 'entry',
+  fill_time_ms: 1000,
+};
+
 beforeEach(() => {
   FakeEventSource.instances = [];
   vi.stubGlobal('EventSource', FakeEventSource);
@@ -69,6 +130,10 @@ beforeEach(() => {
     trigger_count: 1,
     triggers: [{ open_time_ms: 1000, close: 2, value: 1.5 }],
   });
+  createReplaySession.mockReset().mockResolvedValue({ id: 'session-1' });
+  getReplaySession.mockReset().mockResolvedValue(sessionFixture);
+  placeReplayOrder.mockReset().mockResolvedValue(sessionFixture);
+  closeReplaySession.mockReset().mockResolvedValue(sessionFixture);
 });
 
 afterEach(() => {
@@ -192,5 +257,142 @@ describe('Replay page', () => {
     expect(screen.getByTestId('candle-chart')).toHaveAttribute('data-markers', '1');
     expect(screen.getByText(/close 2\.00/)).toBeInTheDocument();
     expect(screen.getByText(/value 1\.50/)).toBeInTheDocument();
+  });
+
+  it('starts a practice account and buys at the replayed close', async () => {
+    const user = userEvent.setup();
+    placeReplayOrder.mockResolvedValue({
+      ...sessionFixture,
+      cash: 9998,
+      equity: 10000,
+      open_position: openPosition,
+      fills: [buyFill],
+    });
+    render(<Replay />);
+    await screen.findByLabelText('Symbol');
+
+    await user.click(screen.getByRole('button', { name: 'Start replay' }));
+    await flush();
+    const source = FakeEventSource.instances[0];
+    await act(async () => {
+      source.emit('candle', {
+        open_time_ms: 1000,
+        open: 1,
+        high: 2,
+        low: 1,
+        close: 2,
+        volume: 5,
+      });
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Start practice account' }));
+    await flush();
+    expect(createReplaySession).toHaveBeenCalledWith({
+      symbol: 'BTCUSDT',
+      interval: '1m',
+      initial_equity: 10000,
+    });
+    expect(getReplaySession).toHaveBeenCalledWith('session-1');
+
+    await user.click(screen.getByRole('button', { name: 'Buy' }));
+    await flush();
+    expect(placeReplayOrder).toHaveBeenCalledWith('session-1', {
+      side: 'buy',
+      price: 2,
+      time_ms: 1000,
+      size: 1,
+    });
+    expect(await screen.findByText(/Long 1 @ 2\.00/)).toBeInTheDocument();
+  });
+
+  it('sells the open position at the replayed close', async () => {
+    const user = userEvent.setup();
+    getReplaySession.mockResolvedValue({
+      ...sessionFixture,
+      cash: 9998,
+      open_position: openPosition,
+      fills: [buyFill],
+    });
+    placeReplayOrder.mockResolvedValue({
+      ...sessionFixture,
+      cash: 10002,
+      realized_pnl: 2,
+      fills: [
+        buyFill,
+        { ...buyFill, side: 'sell', reason: 'exit', fill_time_ms: 2000 },
+      ],
+    });
+    render(<Replay />);
+    await screen.findByLabelText('Symbol');
+
+    await user.click(screen.getByRole('button', { name: 'Start replay' }));
+    await flush();
+    const source = FakeEventSource.instances[0];
+    await act(async () => {
+      source.emit('candle', {
+        open_time_ms: 1000,
+        open: 1,
+        high: 2,
+        low: 1,
+        close: 2,
+        volume: 5,
+      });
+    });
+    await user.click(screen.getByRole('button', { name: 'Start practice account' }));
+    await flush();
+
+    await user.click(screen.getByRole('button', { name: 'Sell' }));
+    await flush();
+    expect(placeReplayOrder).toHaveBeenCalledWith('session-1', {
+      side: 'sell',
+      price: 2,
+      time_ms: 1000,
+    });
+    expect(await screen.findByText('SELL')).toBeInTheDocument();
+  });
+
+  it('closes the practice account at the replayed close', async () => {
+    const user = userEvent.setup();
+    closeReplaySession.mockResolvedValue({ ...sessionFixture, status: 'closed' });
+    render(<Replay />);
+    await screen.findByLabelText('Symbol');
+
+    await user.click(screen.getByRole('button', { name: 'Start replay' }));
+    await flush();
+    const source = FakeEventSource.instances[0];
+    await act(async () => {
+      source.emit('candle', {
+        open_time_ms: 1000,
+        open: 1,
+        high: 2,
+        low: 1,
+        close: 2,
+        volume: 5,
+      });
+    });
+    await user.click(screen.getByRole('button', { name: 'Start practice account' }));
+    await flush();
+
+    await user.click(screen.getByRole('button', { name: 'Close account' }));
+    await flush();
+    expect(closeReplaySession).toHaveBeenCalledWith('session-1', {
+      price: 2,
+      time_ms: 1000,
+    });
+    expect(await screen.findByText(/BTCUSDT · 1m · closed/)).toBeInTheDocument();
+  });
+
+  it('keeps trading disabled until a candle arrives', async () => {
+    const user = userEvent.setup();
+    render(<Replay />);
+    await screen.findByLabelText('Symbol');
+
+    await user.click(screen.getByRole('button', { name: 'Start replay' }));
+    await flush();
+    await user.click(screen.getByRole('button', { name: 'Start practice account' }));
+    await flush();
+
+    expect(screen.getByRole('button', { name: 'Buy' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Sell' })).toBeDisabled();
   });
 });

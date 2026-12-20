@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { client } from "../api/client";
 import CandleChart from "../components/CandleChart";
-import type { AlertRule, BacktestTrigger, Candle, LargePrint } from "../types";
+import type { AlertRule, BacktestTrigger, Candle, LargePrint, ReplaySession } from "../types";
 
 const GATEWAY = "/api";
 const INTERVALS = ["1m", "5m", "1h", "1d"];
@@ -33,6 +33,10 @@ export default function Replay() {
   const [total, setTotal] = useState(0);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
+  const [session, setSession] = useState<ReplaySession | null>(null);
+  const [tradeSize, setTradeSize] = useState(1);
+  const [trading, setTrading] = useState(false);
+  const [tradeError, setTradeError] = useState("");
   const sourceRef = useRef<EventSource | null>(null);
   // The markers fetched before the stream starts, so a trigger event can be
   // expanded with the rule's evaluated close and value as it arrives.
@@ -68,6 +72,10 @@ export default function Replay() {
     setActiveTriggers([]);
     setTotal(0);
     setError("");
+    // A practice account is bound to one symbol and interval; a new replay
+    // starts a fresh one rather than trading a different series by mistake.
+    setSession(null);
+    setTradeError("");
     setRunning(true);
     try {
       const to = Date.now();
@@ -152,6 +160,68 @@ export default function Replay() {
     } catch (err) {
       setRunning(false);
       setError(err instanceof Error ? err.message : "Could not start the replay");
+    }
+  };
+
+  const lastCandle = candles.length > 0 ? candles[candles.length - 1] : null;
+  const markPrice = lastCandle?.close ?? 0;
+  const markTime = lastCandle?.open_time_ms ?? 0;
+  const canTrade =
+    session !== null &&
+    session.status === "active" &&
+    lastCandle !== null &&
+    running &&
+    !trading;
+
+  const startPractice = async () => {
+    setTradeError("");
+    try {
+      const { id } = await client.createReplaySession({
+        symbol,
+        interval: interval_,
+        initial_equity: 10_000,
+      });
+      setSession(await client.getReplaySession(id));
+    } catch (err) {
+      setTradeError(err instanceof Error ? err.message : "Could not start practice trading");
+    }
+  };
+
+  const trade = async (side: "buy" | "sell") => {
+    if (!session || !lastCandle) return;
+    setTradeError("");
+    setTrading(true);
+    try {
+      setSession(
+        await client.placeReplayOrder(session.id, {
+          side,
+          price: markPrice,
+          time_ms: markTime,
+          ...(side === "buy" ? { size: tradeSize } : {}),
+        }),
+      );
+    } catch (err) {
+      setTradeError(err instanceof Error ? err.message : "Could not place the order");
+    } finally {
+      setTrading(false);
+    }
+  };
+
+  const closePractice = async () => {
+    if (!session || !lastCandle) return;
+    setTradeError("");
+    setTrading(true);
+    try {
+      setSession(
+        await client.closeReplaySession(session.id, {
+          price: markPrice,
+          time_ms: markTime,
+        }),
+      );
+    } catch (err) {
+      setTradeError(err instanceof Error ? err.message : "Could not close the account");
+    } finally {
+      setTrading(false);
     }
   };
 
@@ -327,6 +397,135 @@ export default function Replay() {
           )}
         </aside>
       </div>
+
+      <section className="rounded-lg border border-gray-800 bg-gray-900 p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-medium text-gray-300">Practice trading</h3>
+          <span className="text-xs text-gray-500">
+            {session
+              ? `${session.symbol} · ${session.interval} · ${session.status}`
+              : "A discretionary paper account driven by the replay clock"}
+          </span>
+        </div>
+
+        {!session ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => void startPractice()}
+              disabled={!running || !symbol}
+              className="px-3 py-1.5 rounded text-xs font-medium bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-50"
+            >
+              Start practice account
+            </button>
+            <span className="text-xs text-gray-500">
+              Orders fill at the close of the candle the replay has reached.
+              Start a replay first.
+            </span>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+              {[
+                { label: "Equity", value: session.equity },
+                { label: "Cash", value: session.cash },
+                { label: "Realized PnL", value: session.realized_pnl },
+                { label: "Unrealized PnL", value: session.unrealized_pnl },
+              ].map((stat) => (
+                <div key={stat.label} className="rounded bg-gray-800/40 px-2 py-1">
+                  <div className="text-gray-500">{stat.label}</div>
+                  <div className="font-mono text-gray-200">{stat.value.toFixed(2)}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-end gap-2">
+              <div>
+                <label
+                  className="block text-xs text-gray-500 mb-1"
+                  htmlFor="replay-size"
+                >
+                  Size
+                </label>
+                <input
+                  id="replay-size"
+                  type="number"
+                  min={0.0001}
+                  step="any"
+                  value={tradeSize}
+                  onChange={(e) => setTradeSize(Number(e.target.value))}
+                  className="w-24 bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-xs"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => void trade("buy")}
+                disabled={!canTrade}
+                className="px-3 py-1.5 rounded text-xs font-medium bg-emerald-700 text-white hover:bg-emerald-600 disabled:opacity-50"
+              >
+                Buy
+              </button>
+              <button
+                type="button"
+                onClick={() => void trade("sell")}
+                disabled={!canTrade || !session.open_position}
+                className="px-3 py-1.5 rounded text-xs font-medium bg-red-800 text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                Sell
+              </button>
+              <button
+                type="button"
+                onClick={() => void closePractice()}
+                disabled={trading || session.status !== "active" || !lastCandle}
+                className="ml-auto px-3 py-1.5 rounded text-xs font-medium bg-gray-800 text-gray-300 hover:bg-gray-700 disabled:opacity-50"
+              >
+                Close account
+              </button>
+            </div>
+
+            {session.open_position ? (
+              <p className="text-xs text-gray-400">
+                Long {session.open_position.size} @{" "}
+                {session.open_position.entry_price.toFixed(2)} · mark{" "}
+                {markPrice.toFixed(2)}
+              </p>
+            ) : (
+              <p className="text-xs text-gray-500">No open position.</p>
+            )}
+
+            {session.fills.length > 0 && (
+              <ul className="max-h-40 space-y-1 overflow-auto text-xs">
+                {session.fills.map((fill, index) => (
+                  <li
+                    key={`${fill.fill_time_ms}-${index}`}
+                    className="flex items-center justify-between gap-2 rounded bg-gray-800/40 px-2 py-1"
+                  >
+                    <span
+                      className={
+                        fill.side === "buy" ? "text-emerald-400" : "text-red-400"
+                      }
+                    >
+                      {fill.side.toUpperCase()}
+                    </span>
+                    <span className="font-mono text-gray-400">
+                      {fill.size} @ {fill.price.toFixed(2)}
+                    </span>
+                    <span className="text-gray-500">
+                      {new Date(fill.fill_time_ms).toLocaleTimeString()}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {tradeError && (
+          <div className="mt-3 rounded border border-red-800 bg-red-900/20 p-2 text-xs text-red-400">
+            {tradeError}
+          </div>
+        )}
+      </section>
 
       <p className="text-xs text-gray-500">
         The server paces the stream: each event is sent after its gap in market

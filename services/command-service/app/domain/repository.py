@@ -21,6 +21,9 @@ from app.domain.models import (
     PaperPortfolio,
     Portfolio,
     PortfolioPosition,
+    ReplayFill,
+    ReplayPosition,
+    ReplaySession,
     ShareLink,
     Strategy,
     Watchlist,
@@ -135,6 +138,30 @@ class WriteRepository(Protocol):
     async def get_paper_portfolio(
         self, tenant_id: str, portfolio_id: str
     ) -> PaperPortfolio | None: ...
+
+    async def add_replay_session(self, session: ReplaySession) -> None: ...
+
+    async def list_replay_sessions(self, tenant_id: str) -> list[ReplaySession]: ...
+
+    async def get_replay_session(
+        self, tenant_id: str, session_id: str
+    ) -> ReplaySession | None: ...
+
+    async def update_replay_session(self, session: ReplaySession) -> None: ...
+
+    async def add_replay_position(self, position: ReplayPosition) -> None: ...
+
+    async def update_replay_position(self, position: ReplayPosition) -> None: ...
+
+    async def get_open_replay_position(
+        self, session_id: str
+    ) -> ReplayPosition | None: ...
+
+    async def add_replay_fill(self, fill: ReplayFill) -> None: ...
+
+    async def list_replay_fills(
+        self, session_id: str, limit: int
+    ) -> list[ReplayFill]: ...
 
     async def add_portfolio(self, portfolio: Portfolio) -> None: ...
 

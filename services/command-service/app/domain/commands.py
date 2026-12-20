@@ -120,6 +120,43 @@ class CreatePaperPortfolio:
 
 
 @dataclass(frozen=True)
+class CreateReplaySession:
+    """Open a manual practice-trading account for a replay window."""
+
+    tenant_id: str
+    idempotency_key: str
+    symbol: str
+    interval: str = "1m"
+    initial_equity: float = 10_000.0
+
+
+@dataclass(frozen=True)
+class PlaceReplayOrder:
+    """Buy or sell at the replay clock's current price.
+
+    ``size`` is required to buy and defaults to the whole open position when
+    selling, so a sell always closes the position.
+    """
+
+    tenant_id: str
+    session_id: str
+    side: str
+    price: float
+    time_ms: int
+    size: float | None = None
+
+
+@dataclass(frozen=True)
+class CloseReplaySession:
+    """Close any open position at the given price and stop the session."""
+
+    tenant_id: str
+    session_id: str
+    price: float
+    time_ms: int
+
+
+@dataclass(frozen=True)
 class CreatePortfolio:
     """Open a manually tracked book of holdings."""
 
