@@ -757,6 +757,57 @@ export interface BacktestRun {
   finished_at: string | null;
 }
 
+/** One grid combination from a walk-forward optimization. */
+export interface OptimizationRow {
+  threshold: number;
+  window_seconds: number | null;
+  in_sample_triggers: number;
+  out_sample_triggers: number;
+  in_sample_score: number | null;
+  out_sample_score: number | null;
+  /** In-sample minus out-of-sample score; large positive values smell of overfitting. */
+  overfit_delta: number | null;
+}
+
+export interface OptimizationResult {
+  train_fraction: number;
+  split_ms: number;
+  combinations: number;
+  completed: number;
+  best: OptimizationRow | null;
+  rows: OptimizationRow[];
+}
+
+/** The values swept around a rule's current parameters. */
+export interface OptimizationGrid {
+  thresholds?: number[];
+  windows?: number[];
+}
+
+export interface OptimizationRun {
+  id: string;
+  tenant_id: string;
+  rule_id: string;
+  symbol: string;
+  symbol_b: string | null;
+  interval: string;
+  comparator: string;
+  threshold: number;
+  window_seconds: number | null;
+  cooldown_seconds: number;
+  from_ms: number;
+  to_ms: number;
+  status: BacktestStatus;
+  combinations: number;
+  completed: number;
+  best: OptimizationRow | null;
+  result: OptimizationResult | null;
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
 /** One symbol's row from the market screener. */
 export interface ScreenerRow {
   symbol: string;

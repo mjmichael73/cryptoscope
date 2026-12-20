@@ -37,6 +37,10 @@ from app.api.schemas import (
     NotificationChannelUpdate,
     NotificationSettingsIn,
     NotificationSettingsOut,
+    OptimizationRequest,
+    OptimizationResultOut,
+    OptimizationRowOut,
+    OptimizationRunOut,
     PaperFillOut,
     PaperPortfolioOut,
     PaperPositionOut,
@@ -52,7 +56,7 @@ from app.api.schemas import (
     StrategyTradeOut,
     SymbolInsightOut,
 )
-from app.domain import insights
+from app.domain import insights, optimizer
 from app.domain.backtest import MAX_BARS, bar_count
 from app.domain.strategy import simulate
 from app.domain.notifications import (
@@ -60,7 +64,7 @@ from app.domain.notifications import (
     NotificationConfigError,
     QuietHours,
 )
-from app.infra import market_digest_store, notification_store
+from app.infra import market_digest_store, notification_store, optimization_store
 from app.infra.backfill import INTERVAL_MS, compute_window, fetch_closes
 from app.infra.backfill_store import (
     cancel_job,
@@ -664,6 +668,205 @@ def _run_out(run: BacktestRunModel) -> BacktestRunOut:
         result=(
             BacktestMetricsOut.model_validate(run.result) if run.result else None
         ),
+        error=run.error,
+        created_at=run.created_at,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+    )
+
+
+@router.post(
+    "/v1/alert-rules/{rule_id}/optimizations",
+    status_code=202,
+    response_model=OptimizationRunOut,
+)
+async def create_optimization_run(
+    rule_id: str,
+    payload: OptimizationRequest,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> OptimizationRunOut:
+    """Queue a walk-forward sweep of one tenant-owned rule.
+
+    The run snapshots the rule's parameters, the grid, and the train/test split
+    at queue time, so a later rule edit cannot change what a stored ranking
+    means. The worker replays the grid; this route only validates and returns.
+    Scope comes from the gateway-forwarded tenant, so another tenant's rule is
+    a 404.
+    """
+    async with session_factory() as session:
+        result = await session.execute(
+            select(AlertRuleModel).where(
+                AlertRuleModel.id == rule_id,
+                AlertRuleModel.tenant_id == tenant.id,
+            )
+        )
+        rule = result.scalar_one_or_none()
+    if rule is None:
+        raise HTTPException(status_code=404, detail="alert rule not found")
+
+    now_ms = int(time.time() * 1000)
+    to_ms = payload.to_ms or now_ms
+    if to_ms > now_ms + 60_000:
+        raise HTTPException(status_code=422, detail="to_ms must not be in the future")
+
+    bars = bar_count(payload.days, rule.interval)
+    if bars > MAX_BARS:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"optimization range covers {bars} bars at {rule.interval}, more than "
+                f"the {MAX_BARS}-bar limit; reduce days or use a larger interval"
+            ),
+        )
+
+    try:
+        optimizer.expand_grid(
+            base_threshold=rule.threshold,
+            base_window=rule.window_seconds,
+            thresholds=payload.grid.thresholds,
+            windows=payload.grid.windows,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    run = await optimization_store.create_run(
+        session_factory,
+        tenant_id=tenant.id,
+        rule_id=rule.id,
+        symbol=rule.symbol,
+        interval=rule.interval,
+        comparator=rule.comparator,
+        threshold=rule.threshold,
+        window_seconds=rule.window_seconds,
+        cooldown_seconds=rule.cooldown_seconds,
+        grid={
+            "thresholds": payload.grid.thresholds,
+            "windows": payload.grid.windows,
+        },
+        train_fraction=payload.train_fraction,
+        from_ms=to_ms - payload.days * 86_400_000,
+        to_ms=to_ms,
+        expression=rule.expression,
+        symbol_b=rule.symbol_b,
+    )
+    return _optimization_out(run)
+
+
+@router.get("/v1/optimizations", response_model=list[OptimizationRunOut])
+async def list_optimization_runs(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    rule_id: str | None = None,
+    limit: int = Query(default=20, ge=1, le=100),
+) -> list[OptimizationRunOut]:
+    runs = await optimization_store.list_runs(
+        session_factory, tenant_id=tenant.id, rule_id=rule_id, limit=limit
+    )
+    return [_optimization_out(run) for run in runs]
+
+
+@router.get("/v1/optimizations/{run_id}", response_model=OptimizationRunOut)
+async def get_optimization_run(
+    run_id: str,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> OptimizationRunOut:
+    try:
+        uuid.UUID(run_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="optimization run not found") from None
+    run = await optimization_store.get_run(
+        session_factory, tenant_id=tenant.id, run_id=run_id
+    )
+    if run is None:
+        raise HTTPException(status_code=404, detail="optimization run not found")
+    return _optimization_out(run)
+
+
+@router.post("/v1/optimizations/{run_id}/cancel", response_model=OptimizationRunOut)
+async def cancel_optimization_run(
+    run_id: str,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> OptimizationRunOut:
+    """Cancel a queued or running sweep owned by the caller's tenant."""
+    try:
+        uuid.UUID(run_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="optimization run not found") from None
+
+    run = await optimization_store.cancel_run(
+        session_factory, tenant_id=tenant.id, run_id=run_id
+    )
+    if run is not None:
+        return _optimization_out(run)
+
+    existing = await optimization_store.get_run(
+        session_factory, tenant_id=tenant.id, run_id=run_id
+    )
+    if existing is None:
+        raise HTTPException(status_code=404, detail="optimization run not found")
+    raise HTTPException(
+        status_code=409, detail=f"optimization run is already {existing.status}"
+    )
+
+
+@router.post(
+    "/v1/optimizations/{run_id}/retry",
+    response_model=OptimizationRunOut,
+    status_code=202,
+)
+async def retry_optimization_run(
+    run_id: str,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> OptimizationRunOut:
+    """Re-queue a failed sweep in place over the same grid and split."""
+    try:
+        uuid.UUID(run_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="optimization run not found") from None
+
+    run = await optimization_store.retry_run(
+        session_factory, tenant_id=tenant.id, run_id=run_id
+    )
+    if run is not None:
+        return _optimization_out(run)
+
+    existing = await optimization_store.get_run(
+        session_factory, tenant_id=tenant.id, run_id=run_id
+    )
+    if existing is None:
+        raise HTTPException(status_code=404, detail="optimization run not found")
+    raise HTTPException(
+        status_code=409,
+        detail=f"only failed optimization runs can be retried (status: {existing.status})",
+    )
+
+
+def _optimization_out(run: Any) -> OptimizationRunOut:
+    return OptimizationRunOut(
+        id=run.id,
+        tenant_id=run.tenant_id,
+        rule_id=run.rule_id,
+        symbol=run.symbol,
+        symbol_b=run.symbol_b,
+        interval=run.interval,
+        comparator=run.comparator,
+        threshold=run.threshold,
+        window_seconds=run.window_seconds,
+        cooldown_seconds=run.cooldown_seconds,
+        expression=run.expression,
+        grid=run.grid,
+        train_fraction=run.train_fraction,
+        from_ms=run.from_ms,
+        to_ms=run.to_ms,
+        status=run.status,
+        combinations=run.combinations,
+        completed=run.completed,
+        best=OptimizationRowOut.model_validate(run.best) if run.best else None,
+        result=OptimizationResultOut.model_validate(run.result) if run.result else None,
         error=run.error,
         created_at=run.created_at,
         started_at=run.started_at,

@@ -145,6 +145,45 @@ class BacktestRunModel(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class OptimizationRunModel(Base):
+    """A walk-forward sweep of one alert rule over a parameter grid.
+
+    The rule's parameters are snapshotted at queue time; the grid and the
+    train/test split are stored with the run so a stored ranking can be
+    reproduced. ``best`` mirrors the top row for cheap listing while
+    ``result`` keeps every combination's in-sample and out-of-sample metrics.
+    """
+
+    __tablename__ = "optimization_runs"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False, index=True)
+    rule_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False, index=True)
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+    symbol_b: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    interval: Mapped[str] = mapped_column(String(8), nullable=False)
+    comparator: Mapped[str] = mapped_column(String(32), nullable=False)
+    threshold: Mapped[float] = mapped_column(Float, nullable=False)
+    window_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cooldown_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    expression: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    grid: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    train_fraction: Mapped[float] = mapped_column(Float, nullable=False, default=0.7)
+    from_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    to_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    combinations: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    completed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    best: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class NotificationChannelModel(Base):
     """A tenant-owned delivery destination.
 

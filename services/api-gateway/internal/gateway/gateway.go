@@ -270,6 +270,16 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
 		Post("/v1/backtests/{run_id}/retry", g.proxyToAlert)
 
+	// Walk-forward optimizations queue and poll the same way as backtests.
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
+		Post("/v1/alert-rules/{rule_id}/optimizations", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/optimizations", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/optimizations/{run_id}", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
+		Post("/v1/optimizations/{run_id}/cancel", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
+		Post("/v1/optimizations/{run_id}/retry", g.proxyToAlert)
+
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/candles/stream-token", g.createStreamToken)
 
 	// Admin-only operations. DEV_MODE disables authentication, so the role

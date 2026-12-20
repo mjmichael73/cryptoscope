@@ -141,6 +141,50 @@ async def evaluate_rule(
     Shared by the queued backtest worker and the synchronous replay-trigger
     route so both evaluate a rule exactly the same way. Every candle read goes
     through query-service with the caller's tenant.
+    """
+    loaded = await load_rule_series(
+        client=client,
+        settings=settings,
+        tenant_id=tenant_id,
+        symbol=symbol,
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        comparator=comparator,
+        expression=expression,
+        symbol_b=symbol_b,
+    )
+    return replay_loaded(
+        loaded,
+        comparator=comparator,
+        threshold=threshold,
+        window_seconds=window_seconds,
+        cooldown_seconds=cooldown_seconds,
+        interval=interval,
+        settings=settings,
+        symbol_b=symbol_b,
+    )
+
+
+async def load_rule_series(
+    *,
+    client: httpx.AsyncClient,
+    settings: Settings,
+    tenant_id: str,
+    symbol: str,
+    interval: str,
+    from_ms: int,
+    to_ms: int,
+    comparator: str,
+    expression: dict[str, Any] | None,
+    symbol_b: str | None,
+) -> dict[str, Any]:
+    """Fetch every series a rule reads over the window, exactly once.
+
+    Returns the replay keyword arguments shared by the backtest worker, the
+    synchronous replay route, and the optimizer, which fetches once and then
+    slices the same data into its in-sample and out-of-sample windows instead
+    of re-reading query-service for every combination.
 
     Close-based rules fetch only closes. Order-flow rules (delta divergence,
     absorption) fetch full bars with volume and the taker split, and pass them
@@ -195,19 +239,64 @@ async def evaluate_rule(
             # A flat spread rule replays against both legs over the same
             # range; alignment happens in the replay itself.
             closes_b, _ = await read(symbol_b)
+    return {
+        "closes": closes,
+        "series": series,
+        "closes_b": closes_b,
+        "bars": bars,
+        "bar_series": bar_series,
+        "expression": expression,
+    }
+
+
+def _open_time(row: Any) -> int:
+    if isinstance(row, tuple):
+        return int(row[0])
+    return int(row.open_time_ms)
+
+
+def slice_loaded(
+    loaded: dict[str, Any], *, from_ms: int, to_ms: int
+) -> dict[str, Any]:
+    """Keep only rows whose open time falls inside ``[from_ms, to_ms]``.
+
+    Slicing by time rather than by count is what makes the walk-forward split
+    honest: no bar can land on both sides, whatever the interval's gaps.
+    """
+
+    def keep(rows: list[Any]) -> list[Any]:
+        return [row for row in rows if from_ms <= _open_time(row) <= to_ms]
+
+    sliced = dict(loaded)
+    for key in ("closes", "bars", "closes_b"):
+        if sliced.get(key) is not None:
+            sliced[key] = keep(sliced[key])
+    for key in ("series", "bar_series"):
+        if sliced.get(key) is not None:
+            sliced[key] = {name: keep(rows) for name, rows in sliced[key].items()}
+    return sliced
+
+
+def replay_loaded(
+    loaded: dict[str, Any],
+    *,
+    comparator: str,
+    threshold: float,
+    window_seconds: int | None,
+    cooldown_seconds: int,
+    interval: str,
+    settings: Settings,
+    symbol_b: str | None,
+) -> dict[str, Any]:
+    """Replay one parameter set over already-loaded series."""
     return run_backtest(
         comparator=comparator,
         threshold=threshold,
         window_seconds=window_seconds,
         cooldown_seconds=cooldown_seconds,
-        closes=closes,
         interval=interval,
         history_maxlen=settings.price_history_maxlen,
-        expression=expression,
-        series=series,
-        closes_b=closes_b,
         baseline_maxlen=settings.price_history_retention_maxlen,
         symbol_b=symbol_b,
-        bars=bars,
-        bar_series=bar_series,
+        **loaded,
     )

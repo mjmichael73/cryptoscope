@@ -240,6 +240,11 @@ These paths are proxied to alert-service:
 | `GET /v1/backtests/{run_id}` | Fetch one run and its metrics; another tenant's run is `404` |
 | `POST /v1/backtests/{run_id}/cancel` | Cancel a queued or running run; a terminal run is `409` |
 | `POST /v1/backtests/{run_id}/retry` | Re-queue a failed run (`202`); any other status is `409` |
+| `POST /v1/alert-rules/{rule_id}/optimizations` | Queue a walk-forward sweep of one of the caller's rules; body `{ "days"?, "to_ms"?, "train_fraction"?, "grid": { "thresholds"?, "windows"? } }`; returns `202` with the run |
+| `GET /v1/optimizations?rule_id={rule_id}&limit=20` | List the caller's optimization runs, optionally for one rule (`limit` 1–100) |
+| `GET /v1/optimizations/{run_id}` | Fetch one run, its ranking, and its best row; another tenant's run is `404` |
+| `POST /v1/optimizations/{run_id}/cancel` | Cancel a queued or running sweep; a terminal run is `409` |
+| `POST /v1/optimizations/{run_id}/retry` | Re-queue a failed sweep over the same grid and split (`202`); any other status is `409` |
 
 Scope comes from the identity the gateway forwards, never from a request parameter; a `tenant_id` query parameter is ignored. Alert-service routes return `401` when the forwarded tenant identity is missing or not a UUID. Rules and triggers expose the optional second leg as `symbol_b`.
 
@@ -254,6 +259,10 @@ Retrying is only valid for `failed` runs. It resets the same row to `pending`, c
 The `result` object reports `bars`, `trigger_count`, the most recent 200 `triggers` (`open_time_ms`, `close`, `value`), `triggers_truncated`, `warmup_bars`, `window_fits_history`, `forward_returns` keyed by `1h`/`4h`/`1d` (each with `mean_pct`, `win_rate_pct`, and `samples`), `max_adverse_excursion_pct`, `longest_quiet_seconds`, plus `evaluation: "close_based"` and a `note`. Cooldown is applied on candle open times, matching the engine's suppression of a sustained condition.
 
 Backtests are **close-based**. Candles are aggregated from one-second ticks, so intrabar path is unknown and no fill, slippage, or stop-loss simulation is implied. `window_fits_history: false` means the rule needs more closes than the alert engine keeps (`PRICE_HISTORY_MAXLEN`, 480 by default; for spread baselines, the retained bound `PRICE_HISTORY_RETENTION_MAXLEN`), so it cannot fire in production even if the replay triggered.
+
+Optimizations replay a grid around the rule's current parameters. `train_fraction` (0.5–0.9, default 0.7) splits the window by candle open time: the first share is the in-sample window the grid is ranked on, and the rest is the out-of-sample window the search never sees. The grid holds up to 20 threshold values and 10 window values; duplicates collapse against the rule's current values, and a grid expanding to more than 100 combinations is rejected with `422` before any candle is read. The run snapshots the rule's parameters, the grid, and the split at queue time, keeps the same 5,000-bar cap and 15-minute lease as a backtest, and is replayed by its own worker.
+
+Each row of the stored ranking keeps `threshold`, `window_seconds`, trigger counts and a mean-forward-return score (`1h`/`4h`/`1d` means averaged over the horizons that have samples) for **both** splits, plus `overfit_delta` (in-sample minus out-of-sample; large positive values are the smell of a fitted threshold). Rows rank by out-of-sample score, then in-sample score, then threshold and window; a combination that never triggered has no score and ranks last. The out-of-sample replay warms up from the split boundary, so its first triggers can be under-counted: read them as conservative, not missing. Like backtests, evaluation is close-based and the UI must say so.
 
 ## Derivatives
 

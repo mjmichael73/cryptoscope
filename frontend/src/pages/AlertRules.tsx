@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { client } from "../api/client";
 import CandleChart from "../components/CandleChart";
+import OptimizationPanel from "../components/OptimizationPanel";
 import type {
   AlertRule,
   AlertTemplate,
@@ -82,6 +83,7 @@ export default function AlertRules() {
   const [routingSelection, setRoutingSelection] = useState<string[]>([]);
   const [routingBusy, setRoutingBusy] = useState(false);
   const [routingError, setRoutingError] = useState<string | null>(null);
+  const [optimizingRule, setOptimizingRule] = useState<AlertRule | null>(null);
 
   const chartStep = backtest
     ? (INTERVAL_MS[backtest.interval] ?? 60_000)
@@ -610,6 +612,7 @@ export default function AlertRules() {
                     <td className="px-4 py-3">
                       <div className="flex gap-2">
                         <button type="button" aria-label={`Backtest rule for ${rule.symbol}`} disabled={backtestingId === rule.id} onClick={() => void runBacktest(rule)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400">{backtestingId === rule.id ? 'Queueing…' : 'Test'}</button>
+                        <button type="button" aria-label={`Optimize rule for ${rule.symbol}`} onClick={() => setOptimizingRule(rule)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400">Optimize</button>
                         <button type="button" aria-label={`Notify rule for ${rule.symbol}`} onClick={() => void openRouting(rule)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400">Notify</button>
                         <button type="button" aria-label={`Delete rule for ${rule.symbol}`} disabled={deletingId === rule.id} onClick={() => void removeRule(rule)} className="min-h-10 rounded-lg border border-rose-900 px-3 text-xs font-medium text-rose-300 hover:bg-rose-950/60 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400">{deletingId === rule.id ? 'Deleting…' : 'Delete'}</button>
                       </div>
@@ -677,6 +680,22 @@ export default function AlertRules() {
             {routingBusy ? "Saving…" : "Save routing"}
           </button>
         </section>
+      )}
+
+      {optimizingRule && (
+        <OptimizationPanel
+          rule={optimizingRule}
+          onClose={() => setOptimizingRule(null)}
+          onApply={(threshold, windowSeconds) => {
+            setThreshold(String(threshold));
+            if (windowSeconds != null) setWindowSeconds(String(windowSeconds));
+            setSuccess(
+              `Best parameters copied into the form: threshold ${threshold}` +
+                (windowSeconds != null ? `, window ${windowSeconds}s` : ""),
+            );
+            setOptimizingRule(null);
+          }}
+        />
       )}
 
       <section aria-live="polite" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">

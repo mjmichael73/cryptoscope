@@ -739,7 +739,7 @@ func TestNewManagementRoutesRequireAuthOutsideDevMode(t *testing.T) {
 	}
 }
 
-func TestBacktestRoutesProxyToAlertService(t *testing.T) {
+func TestAlertRunRoutesProxyToAlertService(t *testing.T) {
 	received := make(chan string, 3)
 	alertBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		received <- r.Method + " " + r.URL.RequestURI() + " " + r.Header.Get("X-Tenant-Id")
@@ -761,6 +761,11 @@ func TestBacktestRoutesProxyToAlertService(t *testing.T) {
 		{http.MethodGet, "/v1/backtests/run-1"},
 		{http.MethodPost, "/v1/backtests/run-1/cancel"},
 		{http.MethodPost, "/v1/backtests/run-1/retry"},
+		{http.MethodPost, "/v1/alert-rules/rule-1/optimizations"},
+		{http.MethodGet, "/v1/optimizations?rule_id=rule-1"},
+		{http.MethodGet, "/v1/optimizations/run-1"},
+		{http.MethodPost, "/v1/optimizations/run-1/cancel"},
+		{http.MethodPost, "/v1/optimizations/run-1/retry"},
 	}
 	for _, tc := range cases {
 		req := httptest.NewRequest(tc.method, tc.path, nil)

@@ -168,6 +168,71 @@ class BacktestRunOut(BaseModel):
     finished_at: datetime | None = None
 
 
+class OptimizationGridIn(BaseModel):
+    """The values swept around the rule's current parameters."""
+
+    thresholds: list[float] = Field(default_factory=list, max_length=20)
+    windows: list[int | None] = Field(default_factory=list, max_length=10)
+
+
+class OptimizationRequest(BaseModel):
+    """A tenant's request to sweep one of its rules over stored candles."""
+
+    days: int = Field(default=7, ge=1, le=90)
+    to_ms: int | None = Field(default=None, gt=0)
+    # Share of the window replayed in-sample; the rest is the honest test.
+    train_fraction: float = Field(default=0.7, ge=0.5, le=0.9)
+    grid: OptimizationGridIn = Field(default_factory=OptimizationGridIn)
+
+
+class OptimizationRowOut(BaseModel):
+    """One grid combination's outcome on both sides of the split."""
+
+    threshold: float
+    window_seconds: int | None = None
+    in_sample_triggers: int
+    out_sample_triggers: int
+    in_sample_score: float | None = None
+    out_sample_score: float | None = None
+    overfit_delta: float | None = None
+
+
+class OptimizationResultOut(BaseModel):
+    train_fraction: float
+    split_ms: int
+    combinations: int
+    completed: int
+    best: OptimizationRowOut | None = None
+    rows: list[OptimizationRowOut] = Field(default_factory=list)
+
+
+class OptimizationRunOut(BaseModel):
+    id: str
+    tenant_id: str
+    rule_id: str
+    symbol: str
+    symbol_b: str | None = None
+    interval: str
+    comparator: str
+    threshold: float
+    window_seconds: int | None = None
+    cooldown_seconds: int
+    expression: dict[str, Any] | None = None
+    grid: dict[str, Any]
+    train_fraction: float
+    from_ms: int
+    to_ms: int
+    status: str
+    combinations: int
+    completed: int
+    best: OptimizationRowOut | None = None
+    result: OptimizationResultOut | None = None
+    error: str | None = None
+    created_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
 class BackfillJobOut(BaseModel):
     id: str
     tenant_id: str

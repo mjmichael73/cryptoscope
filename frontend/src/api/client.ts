@@ -56,6 +56,8 @@ import type {
   NotificationChannel,
   NotificationChannelKind,
   NotificationDelivery,
+  OptimizationGrid,
+  OptimizationRun,
   NotificationDigest,
   NotificationSettings,
   OrderFlow,
@@ -999,6 +1001,32 @@ export const client = {
 
   retryBacktestRun(runId: string): Promise<BacktestRun> {
     return alertApi(`/v1/backtests/${encodeURIComponent(runId)}/retry`, {
+      method: 'POST',
+    });
+  },
+
+  createOptimizationRun(
+    ruleId: string,
+    payload: { days: number; train_fraction: number; grid: OptimizationGrid },
+  ): Promise<OptimizationRun> {
+    return alertApi(`/v1/alert-rules/${encodeURIComponent(ruleId)}/optimizations`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getOptimizationRun(runId: string): Promise<OptimizationRun> {
+    return alertApi(`/v1/optimizations/${encodeURIComponent(runId)}`);
+  },
+
+  cancelOptimizationRun(runId: string): Promise<OptimizationRun> {
+    return alertApi(`/v1/optimizations/${encodeURIComponent(runId)}/cancel`, {
+      method: 'POST',
+    });
+  },
+
+  retryOptimizationRun(runId: string): Promise<OptimizationRun> {
+    return alertApi(`/v1/optimizations/${encodeURIComponent(runId)}/retry`, {
       method: 'POST',
     });
   },

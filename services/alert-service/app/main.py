@@ -15,6 +15,7 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from app.api.routes import router
 from app.infra.backfill import BackfillWorker
 from app.infra.backtest_worker import BacktestWorker
+from app.infra.optimization_worker import OptimizationWorker
 from app.infra.consumer import AlertEngine
 from app.infra.db import build_engine, build_session_factory
 from app.infra.derivatives_store import DerivativePoller
@@ -118,6 +119,16 @@ async def lifespan(app: FastAPI) -> Any:
     app.state.backtest_worker = backtest_worker
     backtest_task = asyncio.create_task(backtest_worker.run())
 
+    # Walk-forward sweeps replay many parameter combinations, so they run on
+    # their own worker and never hold an HTTP request open.
+    optimization_worker = OptimizationWorker(
+        session_factory=app.state.session_factory,
+        settings=settings,
+        logger=logger,
+    )
+    app.state.optimization_worker = optimization_worker
+    optimization_task = asyncio.create_task(optimization_worker.run())
+
     # All provider calls happen here, never on the candle evaluation path.
     box = SecretBox(settings.notification_secret_key)
     if not box.enabled:
@@ -180,6 +191,7 @@ async def lifespan(app: FastAPI) -> Any:
         engine_task.cancel()
         backfill_task.cancel()
         backtest_task.cancel()
+        optimization_task.cancel()
         notification_task.cancel()
         market_digest_task.cancel()
         if derivative_task is not None:
@@ -187,6 +199,7 @@ async def lifespan(app: FastAPI) -> Any:
         await asyncio.gather(
             backfill_task,
             backtest_task,
+            optimization_task,
             notification_task,
             market_digest_task,
             *([derivative_task] if derivative_task is not None else []),

@@ -9,12 +9,14 @@ const {
   createBacktestRun, getBacktestRun, getCandles,
   cancelBacktestRun, retryBacktestRun,
   listNotificationChannels, getRuleChannels, setRuleChannels,
+  createOptimizationRun, getOptimizationRun,
 } = vi.hoisted(() => ({
   listAlertRules: vi.fn(), listSymbols: vi.fn(), listAlertTemplates: vi.fn(),
   createAlertRule: vi.fn(), deleteAlertRule: vi.fn(),
   createBacktestRun: vi.fn(), getBacktestRun: vi.fn(), getCandles: vi.fn(),
   cancelBacktestRun: vi.fn(), retryBacktestRun: vi.fn(),
   listNotificationChannels: vi.fn(), getRuleChannels: vi.fn(), setRuleChannels: vi.fn(),
+  createOptimizationRun: vi.fn(), getOptimizationRun: vi.fn(),
 }));
 vi.mock('../api/client', () => ({
   client: {
@@ -22,6 +24,7 @@ vi.mock('../api/client', () => ({
     createBacktestRun, getBacktestRun, getCandles,
     cancelBacktestRun, retryBacktestRun,
     listNotificationChannels, getRuleChannels, setRuleChannels,
+    createOptimizationRun, getOptimizationRun,
   },
 }));
 
@@ -62,6 +65,8 @@ beforeEach(() => {
   getCandles.mockReset().mockResolvedValue({ candles: [] });
   cancelBacktestRun.mockReset();
   retryBacktestRun.mockReset();
+  createOptimizationRun.mockReset();
+  getOptimizationRun.mockReset();
   vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
 });
 
@@ -221,5 +226,18 @@ describe('AlertRules page', () => {
 
     await waitFor(() => expect(retryBacktestRun).toHaveBeenCalledWith('run-1'));
     expect(await screen.findByText('Replaying candles…')).toBeInTheDocument();
+  });
+
+  it('opens the optimizer seeded with the rule parameters', async () => {
+    const user = userEvent.setup();
+    render(<AlertRules />);
+    await screen.findByRole('table', { name: 'Alert rules' });
+
+    await user.click(screen.getByRole('button', { name: 'Optimize rule for BTCUSDT' }));
+
+    expect(
+      screen.getByRole('region', { name: 'Optimize rule for BTCUSDT' }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Threshold sweep')).toHaveValue('65000');
   });
 });
