@@ -21,7 +21,19 @@ This page lists only what is open. The dated narrative of everything delivered (
 
 ## Planned phases
 
-No planned phases are open. Each new phase is independently shippable and gets its own spec and plan under `docs/superpowers/` before implementation.
+The five phases proposed on December 20, 2026 were reconciled against the code the same day: most were already delivered, and the remaining gaps shipped. Two evaluable-rule gaps stay open; each is independently shippable and gets its own spec and plan under `docs/superpowers/` before implementation.
+
+### Liquidation alert comparators
+
+`GET /v1/liquidations` and the liquidation tape are delivered, but no alert comparator reads stored forced orders yet. Add liquidation-notional comparators (with a long/short split) over a rolling series, with the usual cooldown semantics and backtest support.
+
+**Done when:** a rule fires on a synthetic liquidation cascade and the engine, route, and cross-tenant tests cover it.
+
+### Book-imbalance alert comparators
+
+`GET /v1/book-imbalance` and the depth heatmap are delivered, but the imbalance report is not an evaluable rule comparator. Persist the imbalance closes and add `book_imbalance_above` / `book_imbalance_below`.
+
+**Done when:** an alert fires on a synthetic imbalance series and cross-tenant depth can never feed it.
 
 ## Conventions
 
