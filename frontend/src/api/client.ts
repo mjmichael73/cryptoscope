@@ -45,6 +45,7 @@ import type {
   LargePrint,
   LeadLagReport,
   LevelsSnapshot,
+  LiquidationTape,
   LiquidityReport,
   MarketPairCoin,
   MarkovRegimeReport,
@@ -245,6 +246,12 @@ export const client = {
     const p = new URLSearchParams({ symbol });
     if (limit) p.set('limit', String(limit));
     return api(`/v1/depth?${p}`);
+  },
+
+  getLiquidations(symbol: string, limit?: number): Promise<LiquidationTape> {
+    const p = new URLSearchParams({ symbol });
+    if (limit) p.set('limit', String(limit));
+    return api(`/v1/liquidations?${p}`);
   },
 
   getOrderFlow(

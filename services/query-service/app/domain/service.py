@@ -51,7 +51,14 @@ from app.domain import (
     vpin,
 )
 from app.domain.errors import UnavailableError, ValidationError
-from app.domain.models import Candle, DepthSnapshot, IndicatorPoint, LargePrint, SymbolSummary
+from app.domain.models import (
+    Candle,
+    DepthSnapshot,
+    IndicatorPoint,
+    LargePrint,
+    Liquidation,
+    SymbolSummary,
+)
 from app.domain.price_action import (
     build as price_action_build,
     chart_patterns as price_action_patterns,
@@ -75,6 +82,10 @@ MAX_LARGE_PRINTS = 1000
 # cadence that is about an hour of book history, which is enough for a heatmap
 # panel without shipping an unbounded series.
 MAX_DEPTH_SNAPSHOTS = 3600
+
+# One liquidation request may return this many forced orders. A cascade emits
+# thousands in seconds, so the page is bounded rather than unbounded.
+MAX_LIQUIDATIONS = 1000
 
 # A footprint grid is bounded like a volume profile: enough bins for detail,
 # few enough that one bar's level list stays small.
@@ -1358,6 +1369,23 @@ class QueryService:
                 f"limit must be between 1 and {MAX_DEPTH_SNAPSHOTS}"
             )
         return await self._repo.depth(tenant_id, symbol.strip().upper(), limit)
+
+    async def get_liquidations(
+        self, tenant_id: str, symbol: str, limit: int = 60
+    ) -> list[Liquidation]:
+        """The newest forced orders for one symbol, oldest first.
+
+        Liquidation rows are exchange-level market data (the same force order
+        is visible to every tenant), but the read stays tenant-scoped like the
+        rest of the market-data surface. ``limit`` is capped because a cascade
+        can produce thousands of rows in seconds.
+        """
+        normalized = symbol.strip().upper()
+        if not normalized:
+            raise ValidationError("symbol is required")
+        if limit < 1 or limit > MAX_LIQUIDATIONS:
+            raise ValidationError(f"limit must be between 1 and {MAX_LIQUIDATIONS}")
+        return await self._repo.liquidations(tenant_id, normalized, limit)
 
     async def get_footprint(
         self,

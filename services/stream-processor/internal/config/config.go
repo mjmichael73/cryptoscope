@@ -24,12 +24,13 @@ var tenantIDPattern = regexp.MustCompile(
 type Config struct {
 	LogLevel string
 
-	KafkaBrokers    []string
-	TicksTopic      string
-	DepthTopic      string
-	DeadLetterTopic string
-	ConsumerGroup   string
-	EventsTopic     string
+	KafkaBrokers      []string
+	TicksTopic        string
+	DepthTopic        string
+	LiquidationsTopic string
+	DeadLetterTopic   string
+	ConsumerGroup     string
+	EventsTopic       string
 
 	MongoURI string
 	MongoDB  string
@@ -52,12 +53,13 @@ func Load() Config {
 	return Config{
 		LogLevel: shared.Getenv("LOG_LEVEL", "info"),
 
-		KafkaBrokers:    shared.GetenvList("KAFKA_BROKERS", []string{"localhost:9092"}),
-		TicksTopic:      shared.Getenv("KAFKA_TOPIC_TICKS", "market.ticks.raw"),
-		DepthTopic:      shared.Getenv("KAFKA_TOPIC_DEPTH", "market.depth.raw"),
-		DeadLetterTopic: shared.Getenv("KAFKA_TOPIC_TICKS_DLQ", "market.ticks.dlq"),
-		ConsumerGroup:   shared.Getenv("KAFKA_CONSUMER_GROUP", "cryptoscope") + "-processor",
-		EventsTopic:     shared.Getenv("KAFKA_TOPIC_EVENTS", "domain.events"),
+		KafkaBrokers:      shared.GetenvList("KAFKA_BROKERS", []string{"localhost:9092"}),
+		TicksTopic:        shared.Getenv("KAFKA_TOPIC_TICKS", "market.ticks.raw"),
+		DepthTopic:        shared.Getenv("KAFKA_TOPIC_DEPTH", "market.depth.raw"),
+		LiquidationsTopic: shared.Getenv("KAFKA_TOPIC_LIQUIDATIONS", "market.liquidations.raw"),
+		DeadLetterTopic:   shared.Getenv("KAFKA_TOPIC_TICKS_DLQ", "market.ticks.dlq"),
+		ConsumerGroup:     shared.Getenv("KAFKA_CONSUMER_GROUP", "cryptoscope") + "-processor",
+		EventsTopic:       shared.Getenv("KAFKA_TOPIC_EVENTS", "domain.events"),
 
 		MongoURI: shared.GetenvSecret("MONGO_URI", "mongodb://localhost:27017"),
 		MongoDB:  shared.Getenv("MONGO_DB", "cryptoscope"),

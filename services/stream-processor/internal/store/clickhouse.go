@@ -43,6 +43,9 @@ func NewClickHouseCandles(ctx context.Context, addr, database, user, password st
 	if err := ensureOrderBookTable(ctx, conn); err != nil {
 		return nil, fmt.Errorf("ensure order_book_snapshots table: %w", err)
 	}
+	if err := ensureLiquidationsTable(ctx, conn); err != nil {
+		return nil, fmt.Errorf("ensure liquidations table: %w", err)
+	}
 	return &ClickHouseCandles{conn: conn}, nil
 }
 
@@ -161,6 +164,39 @@ func (c *ClickHouseCandles) SaveDepthSnapshot(ctx context.Context, tenantID stri
 		bidSizes,
 		askPrices,
 		askSizes,
+	)
+}
+
+// ensureLiquidationsTable creates the forced-order table. The ORDER BY key
+// holds a record's identity, so a redelivered message converges on merge.
+func ensureLiquidationsTable(ctx context.Context, conn driver.Conn) error {
+	return conn.Exec(ctx, `
+		CREATE TABLE IF NOT EXISTS liquidations (
+			tenant_id String,
+			symbol    String,
+			source    String,
+			side      String,
+			price     Float64,
+			size      Float64,
+			ts_millis Int64
+		) ENGINE = ReplacingMergeTree()
+		ORDER BY (tenant_id, symbol, ts_millis, side, price, size)
+	`)
+}
+
+// SaveLiquidation writes one forced order.
+func (c *ClickHouseCandles) SaveLiquidation(ctx context.Context, tenantID string, liquidation domain.Liquidation) error {
+	return c.conn.Exec(ctx, `
+		INSERT INTO liquidations (
+			tenant_id, symbol, source, side, price, size, ts_millis
+		) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		tenantID,
+		liquidation.Symbol,
+		liquidation.Source,
+		liquidation.Side,
+		liquidation.Price,
+		liquidation.Size,
+		liquidation.TsMillis,
 	)
 }
 

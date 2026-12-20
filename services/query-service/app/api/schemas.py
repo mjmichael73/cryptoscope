@@ -49,6 +49,22 @@ class DepthOut(BaseModel):
     snapshots: list[DepthSnapshotOut]
 
 
+class LiquidationOut(BaseModel):
+    """One forced order; side names the liquidated position."""
+
+    symbol: str
+    ts_ms: int
+    source: str
+    side: str
+    price: float
+    size: float
+
+
+class LiquidationsOut(BaseModel):
+    symbol: str
+    liquidations: list[LiquidationOut]
+
+
 class OrderFlowRowOut(BaseModel):
     open_time_ms: int
     close: float

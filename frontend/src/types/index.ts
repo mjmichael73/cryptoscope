@@ -55,6 +55,22 @@ export interface DepthBook {
   snapshots: DepthSnapshot[];
 }
 
+/** One forced order from a derivatives venue. */
+export interface Liquidation {
+  symbol: string;
+  ts_ms: number;
+  source: string;
+  /** The liquidated position: a long was sold out, a short was bought back. */
+  side: 'long' | 'short';
+  price: number;
+  size: number;
+}
+
+export interface LiquidationTape {
+  symbol: string;
+  liquidations: Liquidation[];
+}
+
 /** One price bucket of a volume profile. */
 export interface VolumeProfileBin {
   price_low: number;

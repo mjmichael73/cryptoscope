@@ -96,3 +96,15 @@ type DepthSnapshot struct {
 	Bids     []DepthLevel `json:"bids"`
 	Asks     []DepthLevel `json:"asks"`
 }
+
+// Liquidation mirrors the forced-order record produced by the ingest service.
+// Side names the liquidated position: a long was sold out, a short was bought
+// back.
+type Liquidation struct {
+	Symbol   string  `json:"symbol"`
+	Source   string  `json:"source"`
+	Side     string  `json:"side"`
+	Price    float64 `json:"price"`
+	Size     float64 `json:"size"`
+	TsMillis int64   `json:"ts_millis"`
+}

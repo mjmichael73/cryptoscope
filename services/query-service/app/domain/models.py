@@ -64,6 +64,22 @@ class DepthSnapshot:
 
 
 @dataclass(frozen=True)
+class Liquidation:
+    """One forced order from a derivatives venue.
+
+    ``side`` names the liquidated position: "long" was sold out by the
+    exchange, "short" was bought back.
+    """
+
+    symbol: str
+    ts_ms: int
+    source: str
+    side: str
+    price: float
+    size: float
+
+
+@dataclass(frozen=True)
 class SymbolSummary:
     """Historical coverage of one symbol in the candle store."""
 

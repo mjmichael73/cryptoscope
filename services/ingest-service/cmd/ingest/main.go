@@ -102,6 +102,13 @@ func main() {
 		defer depthProducer.Close()
 	}
 
+	// Forced orders get their own topic and producer for the same reason.
+	var liquidationProducer *kafka.Producer
+	if cfg.WebSocketEnabled && cfg.LiquidationsEnabled {
+		liquidationProducer = kafka.NewProducerWithTransport(cfg.KafkaBrokers, cfg.LiquidationsTopic, kafkaTransport)
+		defer liquidationProducer.Close()
+	}
+
 	proc := pipeline.New(deduper, producer, logger)
 
 	// Trade cursors are persisted so a restart resumes from the last counted
@@ -159,12 +166,32 @@ func main() {
 					}
 				}()
 			}
+			if liquidationProducer != nil {
+				liquidationRunner := pipeline.NewLiquidationRunner(
+					[]source.LiquidationStream{
+						source.NewBinanceForceOrderStream(source.StreamConfig{
+							URL:    cfg.BinanceFuturesStreamURL,
+							Logger: logger,
+						}),
+					},
+					symbols,
+					liquidationProducer,
+					logger,
+				)
+				go func() {
+					if err := liquidationRunner.Run(runCtx); err != nil && err != context.Canceled {
+						logger.Error("liquidation runner stopped with error", "error", err)
+					}
+				}()
+			}
 			logger.Info("ingest service starting with WebSocket trade streams",
 				"symbols", symbols,
 				"flush", cfg.StreamFlush.String(),
 				"topic", cfg.TicksTopic,
 				"depth_topic", cfg.DepthTopic,
 				"depth_enabled", depthProducer != nil,
+				"liquidations_topic", cfg.LiquidationsTopic,
+				"liquidations_enabled", liquidationProducer != nil,
 			)
 			return runner.Run(runCtx)
 		})

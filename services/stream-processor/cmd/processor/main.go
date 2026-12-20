@@ -110,19 +110,25 @@ func main() {
 	defer depthConsumer.Close()
 	depthProc := etl.NewDepth(candles, cfg.TenantID, logger)
 
+	liquidationConsumer := kafka.NewConsumerWithTransport(cfg.KafkaBrokers, cfg.LiquidationsTopic, cfg.ConsumerGroup+"-liquidations", kafkaTransport)
+	defer liquidationConsumer.Close()
+	liquidationProc := etl.NewLiquidations(candles, cfg.TenantID, logger)
+
 	logger.Info("stream processor starting",
 		"topic", cfg.TicksTopic,
 		"depth_topic", cfg.DepthTopic,
+		"liquidations_topic", cfg.LiquidationsTopic,
 		"dead_letter_topic", cfg.DeadLetterTopic,
 		"group", cfg.ConsumerGroup,
 		"intervals", cfg.Intervals,
 	)
 
-	// Ticks and depth are independent pipelines: a depth outage must not stop
-	// candle aggregation, and each consumer commits its own offsets.
+	// Ticks, depth, and liquidations are independent pipelines: one outage
+	// must not stop candle aggregation, and each consumer commits its own
+	// offsets.
 	runCtx, cancel := context.WithCancel(ctx)
 	var runWG sync.WaitGroup
-	runWG.Add(2)
+	runWG.Add(3)
 	go func() {
 		defer runWG.Done()
 		if err := run(runCtx, consumer, proc, logger); err != nil && !errors.Is(err, context.Canceled) {
@@ -134,6 +140,13 @@ func main() {
 		defer runWG.Done()
 		if err := run(runCtx, depthConsumer, depthProc, logger); err != nil && !errors.Is(err, context.Canceled) {
 			logger.Error("depth consumer stopped with error", "error", err)
+			cancel()
+		}
+	}()
+	go func() {
+		defer runWG.Done()
+		if err := run(runCtx, liquidationConsumer, liquidationProc, logger); err != nil && !errors.Is(err, context.Canceled) {
+			logger.Error("liquidation consumer stopped with error", "error", err)
 			cancel()
 		}
 	}()

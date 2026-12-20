@@ -39,6 +39,13 @@ type DepthStore interface {
 	SaveDepthSnapshot(ctx context.Context, tenantID string, snapshot domain.DepthSnapshot) error
 }
 
+// LiquidationStore persists forced orders for the derivatives read side.
+type LiquidationStore interface {
+	// SaveLiquidation appends one forced order. The write must be idempotent
+	// so a redelivered message converges instead of duplicating a row.
+	SaveLiquidation(ctx context.Context, tenantID string, liquidation domain.Liquidation) error
+}
+
 // EventPublisher emits domain events for downstream consumers (alert-service).
 type EventPublisher interface {
 	Publish(ctx context.Context, key string, value any) error

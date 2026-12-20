@@ -9,7 +9,14 @@ from typing import Any
 import clickhouse_connect
 from clickhouse_connect.driver.client import Client
 
-from app.domain.models import Candle, DepthLevel, DepthSnapshot, LargePrint, SymbolSummary
+from app.domain.models import (
+    Candle,
+    DepthLevel,
+    DepthSnapshot,
+    LargePrint,
+    Liquidation,
+    SymbolSummary,
+)
 
 
 @dataclass
@@ -227,6 +234,44 @@ class ClickHouseReadRepository:
                 ],
             )
         return [snapshots[ts] for ts in sorted(snapshots)]
+
+    async def liquidations(
+        self, tenant_id: str, symbol: str, limit: int
+    ) -> list[Liquidation]:
+        """The newest ``limit`` forced orders for one symbol, oldest first.
+
+        ReplacingMergeTree can still hold duplicate rows for a key until a
+        merge runs, so duplicates are collapsed here instead of paying for
+        FINAL on every read.
+        """
+        query = """
+            SELECT ts_millis, source, side, price, size
+            FROM liquidations
+            WHERE tenant_id = %(tenant_id)s
+              AND symbol = %(symbol)s
+            ORDER BY ts_millis DESC
+            LIMIT %(limit)s
+        """
+        params = {"tenant_id": tenant_id, "symbol": symbol, "limit": limit}
+        rows = await self._pool.query(query, params)
+        seen: set[tuple] = set()
+        liquidations: list[Liquidation] = []
+        for row in rows:
+            identity = (int(row[0]), str(row[1]), str(row[2]), float(row[3]), float(row[4]))
+            if identity in seen:
+                continue
+            seen.add(identity)
+            liquidations.append(
+                Liquidation(
+                    symbol=symbol,
+                    ts_ms=identity[0],
+                    source=identity[1],
+                    side=identity[2],
+                    price=identity[3],
+                    size=identity[4],
+                )
+            )
+        return sorted(liquidations, key=lambda row: row.ts_ms)
 
     async def large_prints(
         self,

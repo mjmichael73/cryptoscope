@@ -22,6 +22,12 @@ type Config struct {
 	// DepthEnabled turns on order-book depth capture alongside the trade
 	// streams. It only applies in WebSocket mode.
 	DepthEnabled bool
+	// LiquidationsTopic carries forced orders from derivatives venues when
+	// LiquidationsEnabled is set.
+	LiquidationsTopic string
+	// LiquidationsEnabled turns on forced-order capture alongside the trade
+	// streams. It only applies in WebSocket mode.
+	LiquidationsEnabled bool
 
 	RedisAddr         string
 	RedisPassword     string
@@ -38,7 +44,10 @@ type Config struct {
 	WebSocketEnabled  bool
 	BinanceStreamURL  string
 	CoinbaseStreamURL string
-	StreamFlush       time.Duration
+	// BinanceFuturesStreamURL is the USD-M futures WebSocket base used for
+	// forced orders; it is a different host from the spot stream.
+	BinanceFuturesStreamURL string
+	StreamFlush             time.Duration
 
 	Symbols      []string
 	PollInterval time.Duration
@@ -58,10 +67,12 @@ func Load() Config {
 	return Config{
 		LogLevel: shared.Getenv("LOG_LEVEL", "info"),
 
-		KafkaBrokers: shared.GetenvList("KAFKA_BROKERS", []string{"localhost:9092"}),
-		TicksTopic:   shared.Getenv("KAFKA_TOPIC_TICKS", "market.ticks.raw"),
-		DepthTopic:   shared.Getenv("KAFKA_TOPIC_DEPTH", "market.depth.raw"),
-		DepthEnabled: !strings.EqualFold(strings.TrimSpace(shared.Getenv("INGEST_DEPTH_ENABLED", "true")), "false"),
+		KafkaBrokers:        shared.GetenvList("KAFKA_BROKERS", []string{"localhost:9092"}),
+		TicksTopic:          shared.Getenv("KAFKA_TOPIC_TICKS", "market.ticks.raw"),
+		DepthTopic:          shared.Getenv("KAFKA_TOPIC_DEPTH", "market.depth.raw"),
+		DepthEnabled:        !strings.EqualFold(strings.TrimSpace(shared.Getenv("INGEST_DEPTH_ENABLED", "true")), "false"),
+		LiquidationsTopic:   shared.Getenv("KAFKA_TOPIC_LIQUIDATIONS", "market.liquidations.raw"),
+		LiquidationsEnabled: !strings.EqualFold(strings.TrimSpace(shared.Getenv("INGEST_LIQUIDATIONS_ENABLED", "true")), "false"),
 
 		RedisAddr:         shared.Getenv("REDIS_ADDR", "localhost:6379"),
 		RedisPassword:     shared.GetenvSecret("REDIS_PASSWORD", ""),
@@ -72,10 +83,11 @@ func Load() Config {
 		BinanceBaseURL:  shared.Getenv("BINANCE_BASE_URL", "https://api.binance.com"),
 		CoinbaseBaseURL: shared.Getenv("COINBASE_BASE_URL", "https://api.exchange.coinbase.com"),
 
-		WebSocketEnabled:  !strings.EqualFold(strings.TrimSpace(shared.Getenv("INGEST_WEBSOCKET_ENABLED", "true")), "false"),
-		BinanceStreamURL:  shared.Getenv("BINANCE_STREAM_URL", "wss://stream.binance.com:9443/stream"),
-		CoinbaseStreamURL: shared.Getenv("COINBASE_STREAM_URL", "wss://ws-feed.exchange.coinbase.com"),
-		StreamFlush:       streamFlush(shared.GetenvDuration("INGEST_STREAM_FLUSH_SECONDS", 1)),
+		WebSocketEnabled:        !strings.EqualFold(strings.TrimSpace(shared.Getenv("INGEST_WEBSOCKET_ENABLED", "true")), "false"),
+		BinanceStreamURL:        shared.Getenv("BINANCE_STREAM_URL", "wss://stream.binance.com:9443/stream"),
+		CoinbaseStreamURL:       shared.Getenv("COINBASE_STREAM_URL", "wss://ws-feed.exchange.coinbase.com"),
+		BinanceFuturesStreamURL: shared.Getenv("BINANCE_FUTURES_STREAM_URL", "wss://fstream.binance.com/ws"),
+		StreamFlush:             streamFlush(shared.GetenvDuration("INGEST_STREAM_FLUSH_SECONDS", 1)),
 
 		Symbols:      shared.GetenvList("INGEST_SYMBOLS", []string{"BTCUSDT", "ETHUSDT"}),
 		PollInterval: shared.GetenvDuration("INGEST_POLL_INTERVAL_SECONDS", 15),
@@ -128,6 +140,9 @@ func (c Config) Validate() error {
 		}
 		if !strings.HasPrefix(strings.ToLower(c.CoinbaseStreamURL), "wss://") {
 			return fmt.Errorf("COINBASE_STREAM_URL must use wss:// in production")
+		}
+		if c.LiquidationsEnabled && !strings.HasPrefix(strings.ToLower(c.BinanceFuturesStreamURL), "wss://") {
+			return fmt.Errorf("BINANCE_FUTURES_STREAM_URL must use wss:// in production")
 		}
 	}
 	return nil

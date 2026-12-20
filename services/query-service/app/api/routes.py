@@ -65,6 +65,8 @@ from app.api.schemas import (
     LevelOut,
     LeadLagOut,
     LevelsOut,
+    LiquidationOut,
+    LiquidationsOut,
     LiquidityOut,
     MarketPairSearchOut,
     MonteCarloOut,
@@ -2010,6 +2012,36 @@ async def get_depth(
                 imbalance=snapshot.imbalance,
             )
             for snapshot in snapshots
+        ],
+    )
+
+
+@router.get("/liquidations", response_model=LiquidationsOut)
+async def get_liquidations(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol: str = Query(min_length=1),
+    limit: int = Query(default=60, ge=1),
+) -> LiquidationsOut:
+    """Forced orders for one symbol, oldest first.
+
+    The rows are exchange-level market data, but the read is tenant-scoped
+    like every other market-data route. A cascade can produce thousands of
+    rows, so ``limit`` is capped by the service.
+    """
+    rows = await _service(request).get_liquidations(tenant.id, symbol, limit)
+    return LiquidationsOut(
+        symbol=symbol.strip().upper(),
+        liquidations=[
+            LiquidationOut(
+                symbol=row.symbol,
+                ts_ms=row.ts_ms,
+                source=row.source,
+                side=row.side,
+                price=row.price,
+                size=row.size,
+            )
+            for row in rows
         ],
     )
 

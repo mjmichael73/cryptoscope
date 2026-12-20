@@ -159,6 +159,7 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	// Depth snapshots are read from the order_book_snapshots table, so they
 	// follow the same internal-token proxy as the other market-data reads.
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/depth", g.proxyToQuery)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/liquidations", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/book-imbalance", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/orderflow", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/footprint", g.proxyToQuery)
