@@ -1,41 +1,62 @@
 # Roadmap
 
-This page lists only what is open. What is already delivered is inventoried in the [capability inventory](CAPABILITIES.md). The dated narrative of everything delivered (November 15, 2026 onward) is preserved in [archived roadmap history](archive/roadmap-history.md); do not add new history here. The archive keeps the relative links of its original location, so a few links inside it do not resolve from `docs/archive/`.
+This page lists only what is open. What is already delivered is inventoried in the [capability inventory](capabilities.md), and a condensed record of delivered milestones follows the open work. Detailed dated plans and reports from earlier documentation revisions are preserved in git history.
 
 ## Open work
 
 ### Production verification
 
-- **Deploy either supported path to a real cluster.** Neither the Swarm stack nor the Kubernetes overlays have run against a live cluster. Replace the operator placeholders first: Kafka broker endpoints, datastore `ipBlock` CIDRs, the CORS origin, TLS certificates, the `cryptoscope-secrets` Secret and registry pull secret, and a default StorageClass. See [production topologies](production-topology.md#gaps-to-close-before-exposure).
-- **Run the outage-recovery drill.** Procedures exist in the [outage drill runbook](runbooks/outage-drills.md) for broker, database, and downstream outages plus consumer replay; none has been executed.
-- **Back up observability state.** Prometheus, Grafana, Loki and Jaeger state are excluded from the backup scripts ([backup and restore](runbooks/backup-restore.md)). Kafka topics and Redis are documented as manual/rebuildable.
+- **Deploy either supported path to a real cluster.** Neither the Swarm stack nor the Kubernetes overlays have run against a live cluster. Replace the operator placeholders first: Kafka broker endpoints, datastore `ipBlock` CIDRs, the CORS origin, TLS certificates, the `cryptoscope-secrets` Secret and registry pull secret, and a default StorageClass. See [deployment](deployment.md#gaps-to-close-before-exposure).
+- **Run the outage-recovery drill.** Procedures exist in [operations](operations.md#outage-and-replay-drills) for broker, database, and downstream outages plus consumer replay; none has been executed end to end (the 2026-12-06 attempt only verified datastore/broker restart recovery).
+- **Back up observability state.** Prometheus, Grafana, Loki, and Jaeger state are excluded from the backup scripts ([operations](operations.md#backup-and-restore)). Kafka topics and Redis are documented as manual/rebuildable.
 - **Re-confirm the SLOs in the target environment.** The latency targets in [operations](operations.md) come from a single-host Compose baseline with about 3× headroom; no error budget is in force yet.
 
 ### Security hardening
 
-- **Stream tokens travel in query strings.** They are short-lived and series-scoped, but edge and access logs must strip query parameters; keep `STREAM_TOKEN_TTL_SECONDS` short. See [security](SECURITY.md).
+- **Stream tokens travel in query strings.** They are short-lived and series-scoped, but edge and access logs must strip query parameters; keep `STREAM_TOKEN_TTL_SECONDS` short. See [security](security.md).
 
 ### Test depth
 
-- The deferred review minors from the B0-B8 refactor batches are recorded in each batch plan under `docs/superpowers/plans/`; the largest remaining frontend gaps are the `Admin`, `AlertRules`, and `MarketData` page branches.
+- The largest remaining frontend gaps are the `Admin`, `AlertRules`, and `MarketData` page branches. Deferred review minors from earlier refactor batches were recorded in the planning documents preserved in git history.
 
-## Planned phases
+### Planned phases
 
-The five phases proposed on December 20, 2026 were reconciled against the code the same day: most were already delivered, and the remaining gaps shipped. Two evaluable-rule gaps stay open; each is independently shippable and gets its own spec and plan under `docs/superpowers/` before implementation.
+Two evaluable-rule gaps stay open; each is independently shippable and should get its own design note and plan before implementation.
 
-### Liquidation alert comparators
+#### Liquidation alert comparators
 
 `GET /v1/liquidations` and the liquidation tape are delivered, but no alert comparator reads stored forced orders yet. Add liquidation-notional comparators (with a long/short split) over a rolling series, with the usual cooldown semantics and backtest support.
 
 **Done when:** a rule fires on a synthetic liquidation cascade and the engine, route, and cross-tenant tests cover it.
 
-### Book-imbalance alert comparators
+#### Book-imbalance alert comparators
 
 `GET /v1/book-imbalance` and the depth heatmap are delivered, but the imbalance report is not an evaluable rule comparator. Persist the imbalance closes and add `book_imbalance_above` / `book_imbalance_below`.
 
 **Done when:** an alert fires on a synthetic imbalance series and cross-tenant depth can never feed it.
 
+## Delivered milestones
+
+A condensed timeline. The [capability inventory](capabilities.md) is the current feature map; this section is history.
+
+- **2026-08-23 — 0.1.0.** Initial platform: three Go services (ingest, stream processor, gateway), three Python services (query, command, alert), React frontend, shared Go/Python libraries, protobuf contracts, Compose stack, and test runners.
+- **2026-11-15 — 0.2.0 and documentation review.** Crossing, percent-change, and RSI comparators; Telegram notifications; per-rule cooldowns; rule templates; trigger acknowledgment; migration `0004_alert_rule_params`. The documentation set was rewritten against the implementation, and historical ADRs were marked as intent rather than current behavior.
+- **2026-11-26.** Alert-service tenant enforcement with cross-tenant route tests; ingestion claim/confirm/release dedupe; `Idempotency-Key` in CORS preflight; tenant-bound SSE stream tokens; real CSV/JSON export; `DEV_MODE` restricted to explicitly development environments; staging overlay no longer enables the auth bypass.
+- **2026-11-27.** Persisted alert price history with admin backfill jobs; ingest coverage metrics and reasoned misses; dead-letter handling for malformed ticks; Coinbase ticks published under their actual quote (`BTCUSD`); shared internal auth token between gateway and services; production topology documented.
+- **2026-11-28.** Eight high-priority product features started landing: rule backtesting, cross-venue spread rules, the market screener, multi-series live streams, composite AND/OR/NOT rules, per-rule notification routing with quiet hours and digests, batched indicator reads, and the corresponding UI work.
+- **2026-11-29.** WebSocket trade streams became available (later the default), with durable Redis trade cursors and `buy_volume` in the candle contract.
+- **2026-11-30.** Trade-based volume and order flow; large-print markers; `trade-semantics.md`; load-test harness, Prometheus alerts, operations/SLO page, and backup/restore scripts. The Coinbase maker-side inversion and the Binance `M`-flag decoding bug were fixed.
+- **2026-12-01.** First load baseline recorded; backup/restore drill executed (all counts matched). The drill exposed and fixed restore-script and Compose defects.
+- **2026-12-05.** Spread percentile comparators, retained spread baselines, and spread backtesting; Kubernetes production wiring (file-backed secrets, `CRYPTOSCOPE_ENV=production`, SASL_SSL, Redis TLS, HTTPS CORS, observability stack); Swarm health checks; self-contained local Compose (`docker-compose.local.yml`); WebSocket streams became the ingest default; advisory-locked migrations on every path; SLO latency targets adopted.
+- **2026-12-06.** Recovery regression tests for processor redelivery; scratch-stack check that PostgreSQL/ClickHouse rows survive restart and Kafka replays a record. The full outage drill remains open.
+- **2026-12-11.** Gateway Prometheus metrics (route-pattern labeled) closing the last recorded code gap for the availability and latency signals.
+- **2026-12-14 → 2026-12-17.** The planned phase series advanced rapidly across analytics, charting, and trading workflows: depth capture and streaming, replay, order flow and footprint, strategies and backtests, the copilot, volume profile, correlation, levels, alert insights, chart workspaces and notes, anchored VWAP, risk, candlestick patterns, seasonality, multi-timeframe alignment, regime detection, divergences, data quality, journal insights, SMC, Fibonacci, sessions, Monte Carlo, pattern statistics, Hurst, liquidity, volatility cone, chart types, cascades, Kalman, GARCH, cointegration, lead-lag, book imbalance, VPIN, Kyle lambda, half-life, entropy, and Markov regimes.
+- **2026-12-19.** Manual portfolios with valuation, the anomaly radar, derivatives sampling with funding comparators, share links, and scheduled market digests.
+- **2026-12-20.** Price action and the copilot's final slice (SSE turns, usage metering, confirm-only drafts); the five proposed phases were reconciled against the code, with correlation clusters, watchlist concentration warnings, the depth heatmap, the walk-forward optimizer, and liquidation capture/reads shipping from the remaining gaps.
+- **2026-12-21.** Capability inventory reviewed against the source. Liquidation and book-imbalance comparators remain the only planned feature phases open.
+
 ## Conventions
 
-- Record completed work in the [history file](archive/roadmap-history.md), not here.
-- Every item here should name its evidence (a command, a report, or a file) so "done" is checkable.
+- Record completed work in the delivered-milestones section above, condensed, not as a new essay. Keep the capability inventory current in the same change that ships a feature.
+- Every open item should name its evidence (a command, a report, or a file) so "done" is checkable.
+- Historical planning documents live in git history; don't resurrect them as current truth. ADRs are the exception and stay in [adr/](adr/README.md).

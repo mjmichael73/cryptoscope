@@ -1,10 +1,65 @@
-# Supported production topologies and secret delivery
+# Deployment
 
-This document records the two production deployment paths the repository supports, what each one actually deploys, which infrastructure you must supply, and how every credential reaches a container on each path.
+This page covers running Cryptoscope locally and the two supported production paths. The production details come from checked-in configuration, not from a live environment: neither path has been deployed to a real cluster, so no runtime behavior here is verified.
 
-The details below come from the checked-in configuration, not from a live environment: `docker-compose.prod.yml`, `deploy/k8s/**`, the Makefile deploy targets, and the service configuration loaders. The Kubernetes overlays were re-rendered with `kubectl kustomize` on **December 5, 2026** after the production-wiring changes below (file-backed secrets, `CRYPTOSCOPE_ENV=production` in the production overlay, the observability stack) to confirm names, environment variables, and resource counts. **Neither path has been deployed to a real cluster for this document**, and no runtime behavior here should be read as verified.
+## Local Docker Compose
 
-## Supported topologies at a glance
+Docker Compose v2 is required. There are two local stacks, sharing one `.env`:
+
+| Stack | Command | File | PostgreSQL |
+| --- | --- | --- | --- |
+| Default | `make up` | `docker-compose.yml` | **External**: the shared PostgreSQL from `~/projects/shared-services` on the external `shared-services-network`. `POSTGRES_DSN` must be set in `.env`. |
+| Self-contained | `make up-local` | `docker-compose.local.yml` | **Bundled**: a `postgres` service on the Compose-managed `cryptoscope-network`. Leave `POSTGRES_DSN` unset; the DSN is built from `POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB`. |
+
+`docker-compose.yml` intentionally stays on the shared-services topology; for a clean checkout with no external prerequisites, use `docker-compose.local.yml`. Copy `.env.example` to `.env` first, then adjust: uncomment and set `POSTGRES_DSN` for `make up`, or leave it commented for `make up-local`.
+
+```sh
+make up        # apply PostgreSQL migrations, start the stack, seed demo data
+make ps
+make logs
+make seed      # re-seed the demo watchlist and alert rule (idempotent keys)
+make down      # stop the stack and remove Compose volumes
+```
+
+`make up` and `make up-local` both run command-service migrations (`python -m app.migrate`, advisory-locked) in a one-off container before starting the stack, so the schema is current before application services start, and both finish by running `scripts/bootstrap.sh`, which waits for the gateway and seeds the demo watchlist and alert rule. When starting services directly with Docker Compose, command-service also applies migrations under the same lock during its own startup.
+
+`make up-all` starts backend and observability containers, then runs the Vite frontend on the host at port 5173 (requires Node/npm). It does not start Keycloak; use `make up` first if you need OIDC login. Alternatively, `make frontend-dev` starts Vite when the backend is already running.
+
+`make up`/`make up-local` enable the `dev` Compose profile, which starts Keycloak alongside the frontend container. Keycloak uses realm `cryptoscope`, client `cryptoscope-frontend`, user `demo@cryptoscope.local`, and `KEYCLOAK_DEMO_PASSWORD` (default `demo-password`). Keycloak and gateway dev defaults are for local use only, and `make seed` assumes the stack is running in its local dev configuration.
+
+The frontend uses the authorization-code flow with PKCE and requests `openid profile email`. The realm template lets Keycloak create its built-in client scopes, assigns tenant/audience mappers directly to the frontend client, and supplies a complete demo user profile. Both frontend proxies preserve the browser's host and port for `/auth/` requests. Tokens are kept in the tab's `sessionStorage`; the local gateway still bypasses JWT validation while `DEV_MODE=true`.
+
+Market Data chart analysis is optional. Configure the server-side LLM provider in `.env` using the [LLM providers guide](llm-providers.md). Keep real provider keys out of source control and use mounted secrets in production.
+
+## Local service endpoints
+
+| Component | Port | Notes |
+| --- | --- | ---: |
+| Frontend | 5173 | Vite or frontend container |
+| API gateway | 8080 | Public local HTTP/SSE edge |
+| Keycloak | 8081 | Started by `make up` via the `dev` profile |
+| Query-service | 8001 / 9001 | HTTP / gRPC; internal use, bound to `127.0.0.1` |
+| Command-service | 8002 | Internal HTTP, bound to `127.0.0.1` |
+| Alert-service | 8003 | Internal HTTP, bound to `127.0.0.1` |
+| PostgreSQL | 5432 (loopback) | Bundled only in `docker-compose.local.yml`; the default stack uses the shared instance (override with `POSTGRES_DSN` in `.env`) |
+| ClickHouse | 8123 / 9000 | HTTP / native protocol |
+| MongoDB | 27017 | Raw tick archive |
+| Redis | 6380 | Host port mapped to container port 6379 |
+| Kafka | 9092 | Local broker |
+| Prometheus / Grafana | 9090 / 3000 | Metrics and dashboards |
+
+Check the Compose file for exact published ports and credentials before relying on this table in a modified environment. Internal service ports are bound to loopback on purpose.
+
+## Compose files
+
+- `docker-compose.yml`: local application stack on the shared-services topology (external PostgreSQL and network), plus Keycloak and observability services.
+- `docker-compose.local.yml`: the same stack, self-contained with a bundled PostgreSQL on its own network.
+- `docker-compose.tests.yml`: isolated test and lint runners using source bind mounts.
+- `docker-compose.prod.yml`: Docker Swarm application/observability stack using external data services and Swarm secrets. It does not provision the external Postgres, Kafka, Redis, ClickHouse, or MongoDB clusters.
+
+## Production paths
+
+Two production paths are supported. Both deploy the application tier and leave the stateful tier to you.
 
 | | Docker Swarm | Kubernetes |
 | --- | --- | --- |
@@ -12,27 +67,14 @@ The details below come from the checked-in configuration, not from a live enviro
 | Deploy command | `make swarm-deploy` | `make k8s-deploy K8S_OVERLAY=overlays/production` |
 | Data tier | External, managed, reached over the overlay network | In-namespace pods **or** managed endpoints (service egress `ipBlock` rules; replace the placeholder CIDRs) |
 | Kafka | Wired for managed `SASL_SSL` (SCRAM-SHA-512) | Production overlay wired for `SASL_SSL`; base `KAFKA_BROKERS` still names in-cluster `kafka:9092` — patch it to your managed endpoints |
-| Credential mechanism | Swarm secrets mounted as files at `/run/secrets/*`, read through `<VAR>_FILE` | One `Opaque` Secret created out-of-band (template: `secrets.example.yaml`), mounted as files at `/etc/cryptoscope/secrets`, read through `<VAR>_FILE` |
+| Credential mechanism | Swarm secrets mounted as files at `/run/secrets/*`, read through `<VAR>_FILE` | One `Opaque` Secret created out-of-band (template: `deploy/k8s/base/secrets.example.yaml`), mounted as files at `/etc/cryptoscope/secrets`, read through `<VAR>_FILE` |
 | Autoscaling | None; static replica counts | CPU HPAs for gateway, query-service, command-service |
 | Starter/migration | `python -m app.migrate` inside every command-service replica | `python -m app.migrate` initContainer in every command-service pod |
-| Assessment | Closest to the documented production rules; TLS termination is still yours to add at the edge | Production validation and SASL wiring are in place; you must still create the Secret and TLS/registry secrets, point `KAFKA_BROKERS` at SASL_SSL endpoints, and replace the `ipBlock` placeholders — see [gaps](#gaps-to-close-before-exposure) |
+| Assessment | Closest to the documented production rules; TLS termination is still yours to add at the edge | Production validation and SASL wiring are in place; you must still create the Secret and TLS/registry secrets, point `KAFKA_BROKERS` at SASL_SSL endpoints, and replace the `ipBlock` placeholders |
 
 Migrations on both paths run through `app.migrate`, which holds a PostgreSQL advisory lock, so replicas can boot together without applying the same migration concurrently.
 
-Both paths deploy the same application tier and leave the stateful tier to you. If you need managed, network-separated Kafka and databases today, Swarm's wiring is ready as-is; on Kubernetes the remaining edits are operator-supplied values (brokers, CIDRs, certificates), listed under [gaps](#gaps-to-close-before-exposure).
-
-## What the repository deploys, and what you supply
-
-| Component | In the repository | You supply |
-| --- | --- | --- |
-| `ingest-service`, `stream-processor`, `query-service`, `command-service`, `alert-service`, `api-gateway`, `frontend` | Images built by `make k8s-build` / `docker compose build` | A registry and the `cryptoscope-registry` pull secret the pods reference, and image tags |
-| Kafka, PostgreSQL, ClickHouse, MongoDB, Redis | Nothing | Provisioned instances, TLS, credentials, topic creation, and retention |
-| Keycloak | Local realm and demo user under `deploy/keycloak/` (Swarm only) | A production realm, realm roles (`admin` for backfill), signing keys, and HTTPS endpoints |
-| Prometheus, Grafana, Jaeger, OpenTelemetry collector, Loki, Fluent Bit | Deployments in both paths; configs under `deploy/` (Kustomize copies in `deploy/k8s/base/config/`) | A default StorageClass for the Prometheus/Grafana PVCs, and exposure decisions; Jaeger storage is in-memory |
-| Ingress, TLS certificates, DNS | nginx `Ingress`es for `api.cryptoscope.example.com` and `app.cryptoscope.example.com` with `tls:` blocks naming cert Secrets | The certificate Secrets (`cryptoscope-tls`, `cryptoscope-frontend-tls`), DNS records, and an nginx ingress controller |
-| Secrets | Swarm: external secret names; Kubernetes: `secrets.example.yaml` template, no committed Secret | Real values, and an external secret workflow if you want one |
-
-## Service ports and exposure
+### Service ports and exposure
 
 | Service | Ports | Swarm exposure | Kubernetes exposure |
 | --- | --- | --- | --- |
@@ -48,7 +90,7 @@ Both paths deploy the same application tier and leave the stateful tier to you. 
 
 Internal service ports are never published on either path. Tenant headers are trusted only from the gateway, and that trust rests on the shared internal token described below; do not expose `8001`–`8003` or `9001` through an ingress or edge proxy.
 
-## Topology A — Docker Swarm
+### Docker Swarm
 
 `docker-compose.prod.yml` deploys the application tier, Keycloak, and observability onto a Swarm overlay network named `cryptoscope-prod`, with the stateful tier reachable on that network but managed elsewhere.
 
@@ -73,6 +115,27 @@ Operational characteristics to plan around:
 - **Keycloak runs in production mode behind your TLS edge.** The stack starts Keycloak with `kc.sh start --import-realm`, sets `KC_HOSTNAME` from the environment (default `auth.example.com` — set the real hostname), allows the plaintext hop from the terminating front (`KC_HTTP_ENABLED=true`), and publishes `8081:8080` through the routing mesh. Set `KEYCLOAK_ISSUER`/`VITE_OIDC_ISSUER` to the matching HTTPS issuer. Its embedded database is single-instance (the service is pinned at 1 replica); externalize with `KC_DB_URL_*` for anything durable.
 - **Published ports** are limited to `frontend` 80, `api-gateway` 8080, Jaeger 16686, Prometheus 9090, and Grafana 3000. Restrict the last three at the network edge; they have no authentication in this stack apart from Grafana's admin login.
 
+### Kubernetes
+
+Kustomize bases live in `deploy/k8s/base`; `overlays/staging` (namespace `cryptoscope-staging`, prefix `staging-`) and `overlays/production` (namespace `cryptoscope-prod`, prefix `prod-`) both build on it. The rendered production overlay contains 12 Deployments (the seven services plus Loki, Prometheus, Grafana, the OpenTelemetry collector, and Jaeger), 1 DaemonSet (Fluent Bit), 12 Services, 2 Ingresses, 16 NetworkPolicies, 3 HPAs, 3 PVCs (Loki, Prometheus, Grafana), 7 ConfigMaps (Loki's plus the generated observability configs), and **no Secret** — `cryptoscope-secrets` is created out-of-band, so pods stay `Pending` until it and the registry pull secret exist.
+
+```
+Ingress (nginx) ─ /api ─▶ api-gateway ─┬─▶ query-service:9001 (gRPC) / 8001
+  api.<domain>                         ├─▶ command-service:8002
+  app.<domain> ─▶ frontend:80           └─▶ alert-service:8003
+                                              └─▶ query-service:8001 (backfill reads)
+```
+
+- **Ingress.** `api.cryptoscope.example.com` maps `/api(/|$)(.*)` to the gateway with `rewrite-target: /$2`, so the gateway receives `/v1/...` paths; `app.cryptoscope.example.com` maps `/` to the frontend. Both Ingresses carry a `tls:` block naming an out-of-band certificate Secret (`cryptoscope-tls` / `cryptoscope-frontend-tls`); create them with cert-manager or `kubectl create secret tls` before applying, or the controller will serve no certificate. Hostnames are placeholders, and the nginx ingress class must exist.
+- **Namespaces and prefixes.** Each overlay rewrites the namespace and adds a prefix, which kustomize applies consistently to resources and to Secret references (`secretName` volumes, `secretKeyRef`), so the out-of-band Secret in the production namespace must be named `prod-cryptoscope-secrets`. NetworkPolicies, Roles, and the Fluent Bit `ClusterRole` match the in-namespace `app:` labels, not the prefix.
+- **Autoscaling.** The production overlay adds CPU-utilization HPAs for `api-gateway`, `query-service`, and `command-service` and deliberately omits static `replicas` patches for those three. It requires metrics-server. `ingest-service`, `stream-processor`, `alert-service`, and the frontend remain at base replica counts.
+- **Probes.** Every service has `/healthz` liveness and readiness probes on its own HTTP or metrics port; the frontend probes `/`. The internal-token middleware leaves `/healthz` open, so probes need no credentials.
+- **Network policy.** `network-policies.yaml` applies namespace-wide default deny for both directions. Per-service policies then allow only: the ingress controller to the gateway and Grafana, Prometheus scrapes (`app: prometheus`), the gateway to query/command/alert, alert-service to query-service on 8001, each service to its own data stores, OTLP to the collector, and DNS to CoreDNS. `ingest-service` additionally gets `443` egress to public addresses only.
+- **Data store expectations.** The datastore policies select `app: postgres`, `app: clickhouse`, `app: mongo`, `app: redis`, and `app: kafka` pods inside the namespace. **The base deploys none of them**, so either run those pods in this namespace with those labels, or use the managed-endpoint egress each service policy carries: an `ipBlock: 10.0.0.0/8` rule on the relevant datastore ports. That CIDR is a placeholder for private addressing — replace it with your providers' endpoint CIDRs (and note the Kafka rules still target in-namespace `app: kafka` pods on 9092; managed Kafka also needs the `KAFKA_BROKERS` patch described above). DNS egress to CoreDNS is allowed namespace-wide.
+- **Observability.** The base deploys the full stack: Fluent Bit (DaemonSet), Loki, Prometheus (with the alert rules from `deploy/prometheus/alerts.yaml`), Grafana (provisioned datasources and dashboards), the OpenTelemetry collector, and Jaeger all-in-one. Configuration is generated from copies under `deploy/k8s/base/config/` because Kustomize cannot read files above the base (a drift-guard test, `tests/test_k8s_config_copies.py`, keeps the copies identical to the Compose originals). Prometheus and Grafana persist on PVCs using the cluster-default StorageClass; Jaeger storage is in-memory — spans vanish on restart.
+
+## Secrets
+
 ### Swarm secret delivery
 
 `make swarm-secrets` creates each external secret from `./secrets/<name>.txt` if it does not already exist; `secrets/` is git-ignored. `docker stack deploy` cannot read file-based secrets, which is why every secret below is declared `external: true` and created ahead of the deploy.
@@ -90,26 +153,7 @@ Operational characteristics to plan around:
 | `stream_token_secret` | `/run/secrets/stream_token_secret` | `api-gateway` | `STREAM_TOKEN_SECRET_FILE` |
 | `internal_auth_token` | `/run/secrets/internal_auth_token` | `api-gateway`, `query-service`, `command-service`, `alert-service` | `INTERNAL_AUTH_TOKEN_FILE` |
 
-All services run with `CRYPTOSCOPE_ENV=production`, which activates the strict validation described under [how the services validate credentials](#how-the-services-validate-credentials). Note that `alert-service` notification settings (`SMTP_*`, `SLACK_WEBHOOK_URL`, `ALERT_WEBHOOK_URL`, `ALERT_WEBHOOK_AUTH`) and the Grafana admin credentials are still plain environment variables from `.env`, not secrets — keep that file out of source control and prefer injecting them at deploy time.
-
-## Topology B — Kubernetes
-
-Kustomize bases live in `deploy/k8s/base`; `overlays/staging` (namespace `cryptoscope-staging`, prefix `staging-`) and `overlays/production` (namespace `cryptoscope-prod`, prefix `prod-`) both build on it. The rendered production overlay contains 12 Deployments (the seven services plus Loki, Prometheus, Grafana, the OpenTelemetry collector, and Jaeger), 1 DaemonSet (Fluent Bit), 12 Services, 2 Ingresses, 16 NetworkPolicies, 3 HPAs, 3 PVCs (Loki, Prometheus, Grafana), 7 ConfigMaps (Loki's plus the generated observability configs), and **no Secret** — `cryptoscope-secrets` is created out-of-band (see below), so pods stay `Pending` until it and the registry pull secret exist.
-
-```
-Ingress (nginx) ─ /api ─▶ api-gateway ─┬─▶ query-service:9001 (gRPC) / 8001
-  api.<domain>                         ├─▶ command-service:8002
-  app.<domain> ─▶ frontend:80           └─▶ alert-service:8003
-                                              └─▶ query-service:8001 (backfill reads)
-```
-
-- **Ingress.** `api.cryptoscope.example.com` maps `/api(/|$)(.*)` to the gateway with `rewrite-target: /$2`, so the gateway receives `/v1/...` paths; `app.cryptoscope.example.com` maps `/` to the frontend. Both Ingresses carry a `tls:` block naming an out-of-band certificate Secret (`cryptoscope-tls` / `cryptoscope-frontend-tls`); create them with cert-manager or `kubectl create secret tls` before applying, or the controller will serve no certificate. Hostnames are placeholders, and the nginx ingress class must exist.
-- **Namespaces and prefixes.** Each overlay rewrites the namespace and adds a prefix, which kustomize applies consistently to resources and to Secret references (`secretName` volumes, `secretKeyRef`), so the out-of-band Secret in the production namespace must be named `prod-cryptoscope-secrets`. NetworkPolicies, Roles, and the Fluent Bit `ClusterRole` match the in-namespace `app:` labels, not the prefix.
-- **Autoscaling.** The production overlay adds CPU-utilization HPAs for `api-gateway`, `query-service`, and `command-service` and deliberately omits static `replicas` patches for those three. It requires metrics-server. `ingest-service`, `stream-processor`, `alert-service`, and the frontend remain at base replica counts.
-- **Probes.** Every service has `/healthz` liveness and readiness probes on its own HTTP or metrics port; the frontend probes `/`. The internal-token middleware leaves `/healthz` open, so probes need no credentials.
-- **Network policy.** `network-policies.yaml` applies namespace-wide default deny for both directions. Per-service policies then allow only: the ingress controller to the gateway and Grafana, Prometheus scrapes (`app: prometheus`), the gateway to query/command/alert, alert-service to query-service on 8001, each service to its own data stores, OTLP to the collector, and DNS to CoreDNS. `ingest-service` additionally gets `443` egress to public addresses only.
-- **Data store expectations.** The datastore policies select `app: postgres`, `app: clickhouse`, `app: mongo`, `app: redis`, and `app: kafka` pods inside the namespace. **The base deploys none of them**, so either run those pods in this namespace with those labels, or use the managed-endpoint egress each service policy now carries: an `ipBlock: 10.0.0.0/8` rule on the relevant datastore ports. That CIDR is a placeholder for private addressing — replace it with your providers' endpoint CIDRs (and note the Kafka rules still target in-namespace `app: kafka` pods on 9092; managed Kafka also needs the `KAFKA_BROKERS` patch described above). DNS egress to CoreDNS is allowed namespace-wide.
-- **Observability.** The base deploys the full stack: Fluent Bit (DaemonSet), Loki, Prometheus (with the alert rules from `deploy/prometheus/alerts.yaml`), Grafana (provisioned datasources and dashboards), the OpenTelemetry collector, and Jaeger all-in-one. Configuration is generated from copies under `deploy/k8s/base/config/` because Kustomize cannot read files above the base (a drift-guard test, `tests/test_k8s_config_copies.py`, keeps the copies identical to the Compose originals). Prometheus and Grafana persist on PVCs using the cluster-default StorageClass; Jaeger storage is in-memory — spans vanish on restart.
+All services run with `CRYPTOSCOPE_ENV=production`, which activates the strict validation described below. Note that `alert-service` notification settings (`SMTP_*`, `SLACK_WEBHOOK_URL`, `ALERT_WEBHOOK_URL`, `ALERT_WEBHOOK_AUTH`) and the Grafana admin credentials are still plain environment variables from `.env`, not secrets — keep that file out of source control and prefer injecting them at deploy time.
 
 ### Kubernetes secret delivery
 
@@ -144,6 +188,18 @@ Two consequences worth stating explicitly:
 1. **Swarm satisfies these rules by construction** — it sets `CRYPTOSCOPE_ENV=production` and mounts every required `_FILE`.
 2. **The Kubernetes production overlay now satisfies them too** — it patches `CRYPTOSCOPE_ENV=production` (plus `KAFKA_SECURITY_PROTOCOL=SASL_SSL`, Redis TLS, and `CORS_ALLOWED_ORIGINS`) onto every service, and the base mounts the Secret as `_FILE`s. The staging overlay sets `CRYPTOSCOPE_ENV=staging` on every service instead, which keeps the production-only checks off while still requiring Keycloak auth at the gateway. The remaining operator duties are the values no manifest can supply: create `cryptoscope-secrets` with real credentials, point `KAFKA_BROKERS` at SASL_SSL endpoints, and replace the placeholder CORS origin and `ipBlock` CIDRs.
 
+Supported file-backed settings in service code:
+
+| Service | Secret variables |
+| --- | --- |
+| `api-gateway`, `ingest-service` | `REDIS_PASSWORD_FILE` |
+| `api-gateway` | `STREAM_TOKEN_SECRET` (or `STREAM_TOKEN_SECRET_FILE`); at least 16 characters, shared by every gateway replica |
+| `api-gateway`, `query-service`, `command-service`, `alert-service` | `INTERNAL_AUTH_TOKEN` (or `INTERNAL_AUTH_TOKEN_FILE`); at least 16 characters, the same value on every service and replica |
+| Kafka clients | `KAFKA_SASL_USERNAME_FILE`, `KAFKA_SASL_PASSWORD_FILE`, optional `KAFKA_TLS_CA_FILE` |
+| `command-service`, `alert-service` | `POSTGRES_DSN_FILE` |
+| `stream-processor` | `MONGO_URI_FILE`, `CLICKHOUSE_USER_FILE`, `CLICKHOUSE_PASSWORD_FILE` |
+| `query-service` | `CLICKHOUSE_USER_FILE`, `CLICKHOUSE_PASSWORD_FILE` |
+
 ## Secret rotation
 
 | Secret | Rotation effect |
@@ -172,6 +228,21 @@ These are not credentials but must be correct before traffic arrives, and severa
 
 Provision the dead-letter topic (`market.ticks.dlq` by default) with retention long enough to inspect and replay malformed ticks; the processor commits a malformed message only after the copy is durable, so a broker failure stalls that partition instead of dropping data.
 
+## Production checklist
+
+- Set `CRYPTOSCOPE_ENV=production` and `DEV_MODE=false` where supported. The gateway accepts `DEV_MODE=true` only when the environment is explicitly development (`development`, `dev`, `local`, or `test`).
+- Configure Keycloak JWKS URL, issuer, and audience on the gateway.
+- Set explicit HTTPS `CORS_ALLOWED_ORIGINS` on the gateway. The CORS allow headers include `Idempotency-Key`, so browser writes from those origins pass preflight.
+- Provide Kafka SASL_SSL credentials and CA trust as mounted files for Kafka clients.
+- Provide PostgreSQL, MongoDB, ClickHouse, and Redis endpoints and credentials. Components use `_FILE` settings selectively; inspect the table above and each service config because not every secret is uniformly file-backed.
+- Set the same `INTERNAL_AUTH_TOKEN` (mounted as `INTERNAL_AUTH_TOKEN_FILE` in production) on the gateway and on query-service, command-service, and alert-service. The services reject requests that do not carry it, so resolve it before the gateway starts.
+- Set `QUERY_SERVICE_URL` for alert-service (default `http://query-service:8001`). Its backfill worker calls query-service's HTTP API with the shared internal token; allow alert-service → query-service on port 8001. The Kubernetes NetworkPolicy and Compose stack already include this path, and `make migrate` creates the `price_history` and `backfill_jobs` tables via migrations `0006` and `0007`.
+- Configure durable storage, retention, backups, restore procedures, alerting, and restricted network access for internal service ports. See [operations](operations.md).
+- Provision `KAFKA_TOPIC_TICKS_DLQ` (default `market.ticks.dlq`) alongside the tick and event topics, with enough retention to inspect and replay malformed ticks.
+- Note that Coinbase supplies USD quotes: a requested `BTCUSDT` is ingested as the `BTCUSD` series, so USD and USDT candles are deliberately separate and not converted.
+- Review the remaining items in [the roadmap](roadmap.md) - production deployment to a real cluster, the outage drill, and observability-state backups - before multi-tenant exposure.
+- Compare a rendered overlay against the documented inventory before applying: this page records what each path deploys, every secret's delivery mechanism, and the remaining operator-supplied values (Kafka broker endpoints, datastore `ipBlock` CIDRs, TLS certificates, the out-of-band Secret and pull Secret, and a default StorageClass).
+
 ## Gaps to close before exposure
 
 Recorded from the checked-in configuration; none of these were exercised against a live cluster.
@@ -179,11 +250,25 @@ Recorded from the checked-in configuration; none of these were exercised against
 1. **Kubernetes broker endpoints are still yours to patch.** The production overlay sets `SASL_SSL` and the Secret carries (template) SASL keys, but `KAFKA_BROKERS` in the base still names in-cluster `kafka:9092`. Point it at your managed SASL_SSL endpoints (and add escaping/`KAFKA_TLS_CA` if your broker uses a private CA) before applying the production overlay to managed Kafka.
 2. **Managed data-store `ipBlock` CIDRs are placeholders.** Service policies allow egress to `10.0.0.0/8` on datastore ports; replace with your providers' CIDRs. In-namespace datastores (pods labeled `app: postgres|clickhouse|mongo|redis|kafka`) work as before.
 3. **TLS certificates are out-of-band.** The Kubernetes Ingresses name cert Secrets you must create; the Swarm stack still publishes plaintext ports and needs an HTTPS edge proxy (Traefik/nginx/load balancer) in front. Credentials, bearer tokens, and stream tokens in query strings must never cross the network unencrypted.
-4. **Create the secrets before applying.** No placeholder Secret is committed anymore: pods mount `cryptoscope-secrets` (prefixed per overlay) and reference a `cryptoscope-registry` pull secret, so both must exist in the target namespace or pods stay `Pending`. Production validation, `CORS_ALLOWED_ORIGINS`, and the example Secret template are in place.
+4. **Create the secrets before applying.** No placeholder Secret is committed: pods mount `cryptoscope-secrets` (prefixed per overlay) and reference a `cryptoscope-registry` pull secret, so both must exist in the target namespace or pods stay `Pending`.
 5. **Observability state is thin.** Prometheus and Grafana persist on PVCs bound through the cluster-default StorageClass (confirm one exists and allows dynamic provisioning); Jaeger is all-in-one with in-memory storage, and observability state is still excluded from the backup scripts.
 6. **Migrations are serialized, not eliminated.** `app.migrate`'s advisory lock makes per-replica boot safe on both paths; it requires PostgreSQL reachability at boot (already true) and adds no dedicated migration Job.
 7. **Swarm has health checks but no autoscaling.** Every service defines a healthcheck and Keycloak runs in production mode on a published port behind your TLS edge; replica counts remain static (`docker service scale`).
-8. **`docs/production.md`'s secret table remains a Swarm↔Kubernetes mapping to re-check per change.** Both paths are now file-backed for the validated secrets, but the gateway still receives Keycloak/stream-token settings as env vars on both paths; keep them out of plain environment files.
+8. **This page's secret tables remain a Swarm↔Kubernetes mapping to re-check per change.** Both paths are file-backed for the validated secrets, but the gateway still receives Keycloak/stream-token settings as env vars on both paths; keep them out of plain environment files.
+
+## External dependencies
+
+Provision supported versions, persistence, TLS, backups, and network policy for:
+
+- Kafka with topic creation/retention and SASL_SSL credentials for production.
+- Redis with TLS and AUTH for gateway rate limiting and ingest dedupe.
+- PostgreSQL for tenant, watchlist, alert-rule, and trigger records.
+- ClickHouse for candle writes and queries.
+- MongoDB for raw tick archival.
+- Keycloak (or a compatible issuer) with a signing key set and matching issuer/audience claims.
+- Prometheus/Grafana/Loki/trace storage or managed equivalents.
+
+No production SLO, capacity target, or restore objective is established in the repository. Set these before launch and exercise recovery procedures ([operations](operations.md)).
 
 ## Verifying changes to these assets
 
@@ -196,10 +281,3 @@ make swarm-secrets                                  # idempotent; reports missin
 ```
 
 Rendering proves the manifests are syntactically valid and shows the names and environment variables that will be applied. It does not prove that a cluster accepts them, that probes pass, or that NetworkPolicies admit the intended traffic.
-
-## Related documentation
-
-- [Production deployment notes](production.md) — external dependencies, secret settings, and the operations still to define.
-- [Deployment and local setup](DEPLOYMENT.md) — Compose workflow and the production checklist.
-- [Security](SECURITY.md) — authentication boundaries and enforcement.
-- [Roadmap](roadmap.md) — open operational work: production deployment, the outage drill, observability backups, and SLO re-confirmation.

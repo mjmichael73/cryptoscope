@@ -4,4 +4,4 @@ Python/FastAPI write side for tenant-owned watchlists and alert rules. It persis
 
 Routes are proxied by `api-gateway`; request models and validation are in `app/api/schemas.py`. PostgreSQL schema changes use Alembic migrations under `migrations/versions/`. `make migrate` applies migrations and `make migrate-new msg="description"` creates one when the service/database environment is running.
 
-Creates require an `Idempotency-Key`. Run `make test-command` when validation is requested. See the [API reference](../../docs/API.md) and [development guide](../../docs/guides/development.md).
+Creates require an `Idempotency-Key`. Run `make test-command` when validation is requested. See the [API reference](../../docs/api.md) and [development guide](../../docs/development.md).

@@ -2,16 +2,16 @@
 
 What the platform already does, grouped by product area, so a new feature request can be reconciled against reality before it becomes a plan. **Check this file first** when asked for a feature: much of what sounds new may already exist in some form, and rebuilding it duplicates shipped work.
 
-Sources of truth, strongest first: the implementation, [`API.md`](API.md) for routes, then this file. If they disagree, the code wins and both docs should be corrected in the same change.
+Sources of truth, strongest first: the implementation, [api.md](api.md) for routes, then this file. If they disagree, the code wins and both docs should be corrected in the same change.
 
-Last reviewed: **December 21, 2026** against the checked-in source and the route tables in `API.md`.
+Last reviewed: **December 21, 2026** against the checked-in source and the route tables in [api.md](api.md).
 
 ## How to use and maintain it
 
-- Before proposing a feature: search this file, `API.md`, and `roadmap.md`. Use CodeGraph to confirm whether code already exists.
-- When a feature ships: add or update its row here in the same commit, and record the delivered work in the [archived roadmap history](archive/roadmap-history.md) following the roadmap conventions.
+- Before proposing a feature: search this file, [api.md](api.md), and [roadmap.md](roadmap.md). Use CodeGraph to confirm whether code already exists.
+- When a feature ships: add or update its row here in the same commit, and record the delivered work in [roadmap.md](roadmap.md) following its conventions.
 - When a capability is removed: delete its row rather than leaving a stale claim.
-- Keep rows at capability level (what a user can do), not endpoint level; `API.md` already lists every route.
+- Keep rows at capability level (what a user can do), not endpoint level; [api.md](api.md) already lists every route.
 
 ---
 
@@ -24,7 +24,7 @@ Last reviewed: **December 21, 2026** against the checked-in source and the route
 | Large-print extraction | `ingest-service` → `large_prints` | Trades above `INGEST_LARGE_PRINT_NOTIONAL` (20 per tick max) |
 | Order-book depth capture | `ingest-service` → `market.depth.raw` → `order_book_snapshots` | Binance partial depth and Coinbase level2; top-20 complete books, one row per observation |
 | Forced-order (liquidation) capture | `ingest-service` → `market.liquidations.raw` → `liquidations` | Binance USD-M all-market `!forceOrder@arr`, filtered to tracked symbols |
-| Candle aggregation | `stream-processor` → `candles` | `1m`, `5m`, `1h` by default (configurable); OHLCV + `buy_volume` + trade count |
+| Candle aggregation | `stream-processor` → `candles` | `1m`, `5m`, `1h` by default (configurable via `PROCESSOR_INTERVALS`, `1d` supported); OHLCV + `buy_volume` + trade count |
 | Raw tick archive | `stream-processor` → MongoDB `raw_ticks` | Audit and replay source |
 | Dead-letter handling | `stream-processor` → `market.ticks.dlq` | Unparseable payloads keep source coordinates and original bytes |
 | Candle events for downstream consumers | `stream-processor` → `domain.events` | `candle_updated` drives alert evaluation and paper trading |
@@ -135,7 +135,7 @@ These are boundaries worth knowing before a request assumes otherwise:
 - **No client WebSocket endpoint.** Live updates are SSE only.
 - **No FX conversion or USD/USDT blending.** Coinbase USD series and Binance USDT series stay separate (`BTCUSD` vs `BTCUSDT`).
 - **Liquidations come from Binance USD-M only.** Coinbase has no forced-order feed in the pipeline.
-- **No liquidation or book-imbalance alert comparators yet.** They are open roadmap phases; the reads exist, the rule comparators do not.
+- **No liquidation or book-imbalance alert comparators yet.** They are open roadmap items; the reads exist, the rule comparators do not.
 - **No options, on-chain, or order-book delta data.** Depth is periodic complete snapshots, not deltas.
 - **Analytics are close-based.** No intrabar path, fill, or slippage simulation.
-- **Production deployment is not verified.** The Swarm/Kubernetes assets exist but have not run against a live cluster (see `roadmap.md`).
+- **Production deployment is not verified.** The Swarm/Kubernetes assets exist but have not run against a live cluster (see [roadmap](roadmap.md)).
