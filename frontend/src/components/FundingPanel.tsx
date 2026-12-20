@@ -11,7 +11,15 @@ export function gaugeWidth(annualizedPct: number): number {
   return Math.min(100, Math.abs(annualizedPct));
 }
 
-function FundingSparkline({ values }: { values: number[] }) {
+function SeriesSparkline({
+  values,
+  label,
+  className,
+}: {
+  values: number[];
+  label: string;
+  className: string;
+}) {
   if (values.length < 2) return null;
   const min = Math.min(...values);
   const max = Math.max(...values);
@@ -26,12 +34,12 @@ function FundingSparkline({ values }: { values: number[] }) {
   return (
     <svg
       role="img"
-      aria-label="Funding history"
+      aria-label={label}
       viewBox="0 0 100 18"
       preserveAspectRatio="none"
       className="h-12 w-full"
     >
-      <polyline fill="none" strokeWidth="1.5" points={points} className="stroke-amber-400" />
+      <polyline fill="none" strokeWidth="1.5" points={points} className={className} />
     </svg>
   );
 }
@@ -73,6 +81,10 @@ export default function FundingPanel({ symbol }: Props) {
   const latest = samples[samples.length - 1];
   const annualized = latest?.annualized_funding_pct ?? 0;
   const width = gaugeWidth(annualized);
+  const series = (pick: (sample: DerivativeSample) => number | null): number[] =>
+    samples
+      .map(pick)
+      .filter((value): value is number => value !== null);
 
   return (
     <section aria-label="Funding and derivatives" className="rounded-xl border border-gray-800 bg-gray-900 p-5">
@@ -140,7 +152,30 @@ export default function FundingPanel({ symbol }: Props) {
             </div>
           </dl>
 
-          <FundingSparkline values={samples.map((sample) => sample.annualized_funding_pct)} />
+          <div>
+            <p className="text-xs text-gray-500">Funding history (annualized)</p>
+            <SeriesSparkline
+              values={samples.map((sample) => sample.annualized_funding_pct)}
+              label="Funding history"
+              className="stroke-amber-400"
+            />
+          </div>
+          <div>
+            <p className="text-xs text-gray-500">Open interest history</p>
+            <SeriesSparkline
+              values={series((sample) => sample.open_interest)}
+              label="Open interest history"
+              className="stroke-sky-400"
+            />
+          </div>
+          <div>
+            <p className="text-xs text-gray-500">Long/short ratio history</p>
+            <SeriesSparkline
+              values={series((sample) => sample.long_short_ratio)}
+              label="Long/short history"
+              className="stroke-violet-400"
+            />
+          </div>
         </div>
       )}
     </section>

@@ -42,6 +42,7 @@ All reads are tenant-scoped through `query-service` (REST, some over gRPC) and p
 | Historical replay | `GET /v1/replay` (paced SSE, optional trigger markers) |
 | Screener and anomalies | `GET /v1/screener`, `GET /v1/anomalies`, `GET /v1/anomalies/stream` |
 | Correlation and relative strength | `GET /v1/correlation` (matrix, clusters, benchmark excess) |
+| Derivatives history | `GET /v1/derivatives` (funding, open interest, long/short samples; charted in the Funding & derivatives panel) |
 | Regime, quality, divergence reads | `GET /v1/regime`, `GET /v1/data-quality`, `GET /v1/divergences` |
 | Technical studies | `/v1/anchored-vwap`, `/v1/risk`, `/v1/patterns`, `/v1/pattern-stats`, `/v1/seasonality`, `/v1/smc`, `/v1/fibonacci`, `/v1/sessions`, `/v1/monte-carlo`, `/v1/hurst`, `/v1/liquidity`, `/v1/volatility-cone`, `/v1/chart-types`, `/v1/cascades`, `/v1/kalman`, `/v1/garch`, `/v1/vpin`, `/v1/kyle-lambda`, `/v1/half-life`, `/v1/entropy`, `/v1/markov-regime`, `/v1/cointegration`, `/v1/lead-lag`, `/v1/book-imbalance`, `/v1/mtf-alignment`, `/v1/price-action`, `/v1/levels` |
 | Order flow and book reads | `GET /v1/footprint`, `GET /v1/orderflow`, `GET /v1/volume-profile`, `GET /v1/large-prints`, `GET /v1/depth`, `GET /v1/depth/stream`, `GET /v1/liquidations`, `GET /v1/liquidations/heatmap` |

@@ -1,0 +1,141 @@
+"""Derivatives history: the stored-sample read and its route."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any, Self
+
+import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.api.routes import router
+from app.infra.db import DerivativeSampleModel
+from app.infra.derivatives_store import list_samples
+
+TENANT = "11111111-1111-1111-1111-111111111111"
+
+
+class StubSession:
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        pass
+
+
+def _row(**overrides: Any) -> SimpleNamespace:
+    defaults: dict[str, Any] = {
+        "symbol": "BTCUSDT",
+        "ts_millis": 1_700_000_000_000,
+        "funding_rate": 0.0001,
+        "mark_price": 42_000.0,
+        "open_interest": 12_345.0,
+        "long_short_ratio": 1.75,
+        "source": "binance",
+    }
+    defaults.update(overrides)
+    return SimpleNamespace(**defaults)
+
+
+def _app(
+    monkeypatch: pytest.MonkeyPatch, calls: list[Any], rows: list[Any]
+) -> FastAPI:
+    application = FastAPI()
+    application.include_router(router)
+    application.state.session_factory = lambda: StubSession()
+
+    async def fake_list_samples(
+        session: Any, symbol: str, limit: int, since_ms: int | None = None
+    ) -> list[Any]:
+        calls.append((symbol, limit, since_ms))
+        return rows
+
+    monkeypatch.setattr(
+        "app.infra.derivatives_store.list_samples", fake_list_samples
+    )
+    return application
+
+
+@pytest.fixture
+def headers() -> dict[str, str]:
+    return {"X-Tenant-Id": TENANT}
+
+
+class TestDerivativesRoute:
+    async def test_returns_history_for_the_normalized_symbol(
+        self, monkeypatch, headers
+    ) -> None:
+        calls: list[Any] = []
+        application = _app(monkeypatch, calls, [_row()])
+        async with AsyncClient(
+            transport=ASGITransport(app=application), base_url="http://test"
+        ) as client:
+            resp = await client.get(
+                "/v1/derivatives",
+                params={"symbol": "btcusdt", "limit": 5, "since_ms": 123},
+                headers=headers,
+            )
+
+        assert resp.status_code == 200
+        assert calls == [("BTCUSDT", 5, 123)]
+        body = resp.json()
+        assert body[0]["symbol"] == "BTCUSDT"
+        assert body[0]["ts_ms"] == 1_700_000_000_000
+        assert body[0]["annualized_funding_pct"] == pytest.approx(10.95)
+        assert body[0]["open_interest"] == 12_345.0
+        assert body[0]["long_short_ratio"] == 1.75
+
+    async def test_requires_a_tenant(self, monkeypatch) -> None:
+        application = _app(monkeypatch, [], [_row()])
+        async with AsyncClient(
+            transport=ASGITransport(app=application), base_url="http://test"
+        ) as client:
+            resp = await client.get("/v1/derivatives", params={"symbol": "BTCUSDT"})
+
+        assert resp.status_code == 401
+
+    async def test_rejects_an_oversized_limit(self, monkeypatch, headers) -> None:
+        application = _app(monkeypatch, [], [])
+        async with AsyncClient(
+            transport=ASGITransport(app=application), base_url="http://test"
+        ) as client:
+            resp = await client.get(
+                "/v1/derivatives",
+                params={"symbol": "BTCUSDT", "limit": 501},
+                headers=headers,
+            )
+
+        assert resp.status_code == 422
+
+
+class TestListSamples:
+    async def test_orders_the_newest_page_oldest_first_and_filters(self) -> None:
+        engine = create_async_engine("sqlite+aiosqlite://")
+        async with engine.begin() as connection:
+            await connection.run_sync(DerivativeSampleModel.__table__.create)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as session:
+            for symbol, ts in (
+                ("BTCUSDT", 100),
+                ("BTCUSDT", 300),
+                ("BTCUSDT", 200),
+                ("ETHUSDT", 400),
+            ):
+                session.add(
+                    DerivativeSampleModel(
+                        symbol=symbol,
+                        ts_millis=ts,
+                        funding_rate=0.1,
+                        source="binance",
+                    )
+                )
+            await session.commit()
+
+            rows = await list_samples(session, "BTCUSDT", 2)
+            assert [row.ts_millis for row in rows] == [200, 300]
+
+            rows = await list_samples(session, "BTCUSDT", 10, since_ms=200)
+            assert [row.ts_millis for row in rows] == [200, 300]
+        await engine.dispose()

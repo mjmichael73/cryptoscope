@@ -282,7 +282,7 @@ The derivatives poller in alert-service samples Binance USD-M futures funding, o
 | --- | --- |
 | `GET /v1/derivatives?symbol=BTCUSDT&limit=100&since_ms=` | Newest-first origin, oldest-first response: `[{"symbol","ts_ms","funding_rate","annualized_funding_pct","mark_price","open_interest","long_short_ratio","source"}]`; `limit` is 1–500. Samples are exchange-level market data shared by every tenant, so the same series is returned to everyone; the tenant header is still required. |
 
-`funding_rate` is the raw per-8h rate (a fraction: `0.0001` is 1 bp), which is what a rule threshold compares; `annualized_funding_pct` is `rate × 3 × 365 × 100` for display and the gauge. The Market Data page's Funding & derivatives panel shows the newest sample, a clamped gauge, and the funding history; positive funding means longs pay shorts.
+`funding_rate` is the raw per-8h rate (a fraction: `0.0001` is 1 bp), which is what a rule threshold compares; `annualized_funding_pct` is `rate × 3 × 365 × 100` for display and the gauge. The Market Data page's Funding & derivatives panel shows the newest sample, a clamped gauge, and the funding, open-interest, and long/short histories; positive funding means longs pay shorts.
 
 ## Notifications
 

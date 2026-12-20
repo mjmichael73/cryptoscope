@@ -33,7 +33,7 @@ Five features were approved on 2026-12-21. Each is shipped independently, in ord
 | P2 Alert → paper order automation | Delivered | Optional per-rule action: when an alert fires, open or close a paper position in a chosen paper portfolio (never a real order). | A rule with the action enabled produces a paper fill on trigger, replay-safe (idempotent per trigger), with cross-tenant tests. |
 | P3 Paper portfolio analytics | Delivered | Equity curve, max drawdown, win rate, average R, and Sharpe for a paper portfolio, beyond current holdings. | A read endpoint returns the metrics and the frontend renders them for a paper portfolio. |
 | P4 Liquidation heatmap | Delivered | Aggregate stored forced orders into price × time buckets and render them beside the liquidation tape. | An aggregation read endpoint exists and the Market Data page shows the heatmap. |
-| P5 Funding & open-interest history | Planned | Read endpoints and chart panels for the derivatives samples (funding, open interest, long/short ratio) already stored in PostgreSQL. | History reads are tenant-scoped and charted, with tests.
+| P5 Funding & open-interest history | Delivered | Read endpoints and chart panels for the derivatives samples (funding, open interest, long/short ratio) already stored in PostgreSQL. | History reads are tenant-scoped and charted, with tests. |
 
 #### Liquidation alert comparators
 
@@ -70,6 +70,7 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-21.** Alert → paper order automation (phase P2): a rule can carry one paper action (`buy`/`sell`) targeting a tenant-owned paper portfolio. Alert-service executes it at the triggering candle's close, keyed by trigger id in `paper_fills.source_trigger_id` (unique), so redelivery cannot trade twice; migration `0026_rule_paper_actions`.
 - **2026-12-21.** Paper portfolio analytics (phase P3): a pure metrics module (win rate, profit factor, expectancy, average R, per-trade Sharpe, max drawdown, realized equity curve) served at `GET /v1/paper-portfolios/{id}/analytics` and rendered with an equity sparkline in Strategy Lab.
 - **2026-12-21.** Liquidation heatmap (phase P4): a pure price × time notional bucketing of forced orders served at `GET /v1/liquidations/heatmap` (long/short split per cell, capped grid) and drawn beside the liquidation tape on the Market Data page.
+- **2026-12-21.** Funding & open-interest history (phase P5): the existing `GET /v1/derivatives` read was reconciled as already shipped; the Funding & derivatives panel now charts open-interest and long/short history beside funding, and the read has route and store tests (newest-page ordering, `since_ms`, tenant requirement, limit bounds).
 
 ## Conventions
 

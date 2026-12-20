@@ -45,6 +45,34 @@ describe('FundingPanel', () => {
     expect(screen.getByRole('img', { name: 'Funding history' })).toBeInTheDocument();
   });
 
+  it('charts open interest and long/short history too', async () => {
+    listDerivatives.mockResolvedValue([
+      sample({ ts_ms: 1, open_interest: 100, long_short_ratio: 1.1 }),
+      sample({ ts_ms: 2, open_interest: 120, long_short_ratio: 1.3 }),
+    ]);
+
+    render(<FundingPanel symbol="BTCUSDT" />);
+
+    expect(
+      await screen.findByRole('img', { name: 'Open interest history' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Long/short history' })).toBeInTheDocument();
+  });
+
+  it('skips a series whose samples are all null', async () => {
+    listDerivatives.mockResolvedValue([
+      sample({ ts_ms: 1, open_interest: null }),
+      sample({ ts_ms: 2, open_interest: null }),
+    ]);
+
+    render(<FundingPanel symbol="BTCUSDT" />);
+
+    expect(await screen.findByRole('img', { name: 'Funding history' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('img', { name: 'Open interest history' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('says when there are no samples yet', async () => {
     listDerivatives.mockResolvedValue([]);
     render(<FundingPanel symbol="BTCUSDT" />);
