@@ -1,4 +1,5 @@
 import { useDepthStream } from '../hooks/useDepthStream';
+import DepthHeatmap from './DepthHeatmap';
 
 /** How many price levels of each side are drawn; the API returns the full book. */
 export const DEPTH_LEVELS_SHOWN = 8;
@@ -117,6 +118,13 @@ export default function DepthPanel({ symbol }: Props) {
               />
             ))}
           </div>
+        </div>
+      )}
+
+      {snapshots.length > 0 && (
+        <div className="mt-3">
+          <h4 className="mb-1 text-xs font-medium text-gray-400">Depth heatmap</h4>
+          <DepthHeatmap snapshots={snapshots} />
         </div>
       )}
     </section>
