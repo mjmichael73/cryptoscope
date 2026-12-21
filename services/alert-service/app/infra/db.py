@@ -199,7 +199,13 @@ class OptimizationRunModel(Base):
 
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
     tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False, index=True)
-    rule_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False, index=True)
+    rule_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False), nullable=True, index=True)
+    # "rule" for an alert-rule sweep, "strategy" for a saved-strategy sweep.
+    # A strategy run keeps its saved trees in strategy_snapshot instead of the
+    # flat rule columns, and shares the worker queue.
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="rule")
+    strategy_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False), nullable=True, index=True)
+    strategy_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     symbol: Mapped[str] = mapped_column(String(20), nullable=False)
     symbol_b: Mapped[str | None] = mapped_column(String(32), nullable=True)
     interval: Mapped[str] = mapped_column(String(8), nullable=False)

@@ -235,6 +235,48 @@ class OptimizationRunOut(BaseModel):
     finished_at: datetime | None = None
 
 
+class StrategyOptimizationGridIn(BaseModel):
+    """Threshold values to sweep for a strategy's entry and exit trees."""
+
+    entry_thresholds: list[float] = Field(default_factory=list, max_length=10)
+    exit_thresholds: list[float] = Field(default_factory=list, max_length=10)
+
+
+class StrategyOptimizationRequest(BaseModel):
+    """A tenant's request to sweep one of its saved strategies."""
+
+    days: int = Field(default=7, ge=1, le=90)
+    to_ms: int | None = Field(default=None, gt=0)
+    # Share of the window simulated in-sample; the rest is the honest test.
+    train_fraction: float = Field(default=0.7, ge=0.5, le=0.9)
+    grid: StrategyOptimizationGridIn = Field(
+        default_factory=StrategyOptimizationGridIn
+    )
+
+
+class StrategyOptimizationRunOut(BaseModel):
+    """A queued or finished strategy sweep, with every ranked combination."""
+
+    id: str
+    tenant_id: str
+    strategy_id: str | None = None
+    symbol: str
+    interval: str
+    grid: dict[str, Any]
+    train_fraction: float
+    from_ms: int
+    to_ms: int
+    status: str
+    combinations: int
+    completed: int
+    best: dict[str, Any] | None = None
+    result: dict[str, Any] | None = None
+    error: str | None = None
+    created_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
 class BackfillJobOut(BaseModel):
     id: str
     tenant_id: str

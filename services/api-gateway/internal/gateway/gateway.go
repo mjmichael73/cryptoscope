@@ -289,6 +289,14 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
 		Post("/v1/optimizations/{run_id}/retry", g.proxyToAlert)
 
+	// Strategy sweeps share the optimizer queue but have their own reads.
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
+		Post("/v1/strategies/{strategy_id}/optimizations", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/strategy-optimizations", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/strategy-optimizations/{run_id}", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
+		Post("/v1/strategy-optimizations/{run_id}/cancel", g.proxyToAlert)
+
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/candles/stream-token", g.createStreamToken)
 
 	// Admin-only operations. DEV_MODE disables authentication, so the role

@@ -928,6 +928,41 @@ export interface OptimizationRun {
   finished_at: string | null;
 }
 
+/** One strategy optimization combination on both sides of the split. */
+export interface StrategyOptimizationRow {
+  entry_threshold: number;
+  exit_threshold: number;
+  in_sample_return_pct: number;
+  out_sample_return_pct: number;
+  in_sample_trades: number;
+  out_sample_trades: number;
+  in_sample_drawdown_pct: number;
+  out_sample_drawdown_pct: number;
+  overfit_delta: number;
+}
+
+/** A queued or finished walk-forward sweep of a saved strategy. */
+export interface StrategyOptimizationRun {
+  id: string;
+  tenant_id: string;
+  strategy_id: string | null;
+  symbol: string;
+  interval: string;
+  grid: { entry_thresholds?: number[]; exit_thresholds?: number[] };
+  train_fraction: number;
+  from_ms: number;
+  to_ms: number;
+  status: BacktestStatus;
+  combinations: number;
+  completed: number;
+  best: StrategyOptimizationRow | null;
+  result: { rows?: StrategyOptimizationRow[]; note?: string } | null;
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
 /** One symbol's row from the market screener. */
 export interface ScreenerRow {
   symbol: string;

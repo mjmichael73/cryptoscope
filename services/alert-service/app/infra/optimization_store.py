@@ -73,6 +73,56 @@ async def create_run(
     return run
 
 
+async def create_strategy_run(
+    session_factory: SessionFactory,
+    *,
+    tenant_id: str,
+    strategy_id: str,
+    symbol: str,
+    interval: str,
+    snapshot: dict[str, Any],
+    grid: dict[str, Any],
+    train_fraction: float,
+    from_ms: int,
+    to_ms: int,
+) -> OptimizationRunModel:
+    """Queue a walk-forward sweep of one saved strategy.
+
+    The strategy's trees and sizing are snapshotted at queue time, so a later
+    strategy edit cannot change what a stored ranking means. The rule-specific
+    columns stay at neutral values; strategy runs are read through their own
+    endpoints and the worker branches on ``kind``.
+    """
+    run = OptimizationRunModel(
+        id=str(uuid.uuid4()),
+        tenant_id=tenant_id,
+        rule_id=None,
+        kind="strategy",
+        strategy_id=strategy_id,
+        strategy_snapshot=snapshot,
+        symbol=symbol,
+        symbol_b=None,
+        interval=interval,
+        comparator="strategy",
+        threshold=0.0,
+        window_seconds=None,
+        cooldown_seconds=0,
+        expression=None,
+        grid=grid,
+        train_fraction=train_fraction,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        status=STATUS_PENDING,
+        combinations=0,
+        completed=0,
+    )
+    async with session_factory() as session:
+        session.add(run)
+        await session.commit()
+        await session.refresh(run)
+    return run
+
+
 async def get_run(
     session_factory: SessionFactory, *, tenant_id: str, run_id: str
 ) -> OptimizationRunModel | None:
@@ -93,7 +143,10 @@ async def list_runs(
     rule_id: str | None,
     limit: int,
 ) -> list[OptimizationRunModel]:
-    query = select(OptimizationRunModel).where(OptimizationRunModel.tenant_id == tenant_id)
+    query = select(OptimizationRunModel).where(
+        OptimizationRunModel.tenant_id == tenant_id,
+        OptimizationRunModel.kind == "rule",
+    )
     if rule_id:
         query = query.where(OptimizationRunModel.rule_id == rule_id)
     async with session_factory() as session:
@@ -101,6 +154,40 @@ async def list_runs(
             query.order_by(OptimizationRunModel.created_at.desc()).limit(limit)
         )
         return list(result.scalars().all())
+
+
+async def list_strategy_runs(
+    session_factory: SessionFactory,
+    *,
+    tenant_id: str,
+    strategy_id: str | None,
+    limit: int,
+) -> list[OptimizationRunModel]:
+    query = select(OptimizationRunModel).where(
+        OptimizationRunModel.tenant_id == tenant_id,
+        OptimizationRunModel.kind == "strategy",
+    )
+    if strategy_id:
+        query = query.where(OptimizationRunModel.strategy_id == strategy_id)
+    async with session_factory() as session:
+        result = await session.execute(
+            query.order_by(OptimizationRunModel.created_at.desc()).limit(limit)
+        )
+        return list(result.scalars().all())
+
+
+async def get_strategy_run(
+    session_factory: SessionFactory, *, tenant_id: str, run_id: str
+) -> OptimizationRunModel | None:
+    async with session_factory() as session:
+        result = await session.execute(
+            select(OptimizationRunModel).where(
+                OptimizationRunModel.id == run_id,
+                OptimizationRunModel.tenant_id == tenant_id,
+                OptimizationRunModel.kind == "strategy",
+            )
+        )
+        return result.scalar_one_or_none()
 
 
 async def claim_next_run(

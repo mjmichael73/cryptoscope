@@ -41,6 +41,8 @@ from app.api.schemas import (
     OptimizationResultOut,
     OptimizationRowOut,
     OptimizationRunOut,
+    StrategyOptimizationRequest,
+    StrategyOptimizationRunOut,
     PaperAnalyticsOut,
     PaperEquityPointOut,
     PaperFillOut,
@@ -58,7 +60,7 @@ from app.api.schemas import (
     StrategyTradeOut,
     SymbolInsightOut,
 )
-from app.domain import insights, optimizer
+from app.domain import insights, optimizer, strategy_optimizer
 from app.domain.backtest import MAX_BARS, bar_count
 from app.domain.strategy import simulate
 from app.domain.notifications import (
@@ -87,6 +89,7 @@ from app.infra.db import (
     BackfillJobModel,
     BacktestRunModel,
     NotificationChannelModel,
+    StrategyModel,
 )
 from app.infra.history import DEFAULT_MAXLEN
 from app.infra.secrets import SecretBox, SecretBoxError
@@ -871,6 +874,168 @@ async def retry_optimization_run(
         status_code=409,
         detail=f"only failed optimization runs can be retried (status: {existing.status})",
     )
+
+
+def _strategy_optimization_out(run: Any) -> StrategyOptimizationRunOut:
+    return StrategyOptimizationRunOut(
+        id=run.id,
+        tenant_id=run.tenant_id,
+        strategy_id=run.strategy_id,
+        symbol=run.symbol,
+        interval=run.interval,
+        grid=run.grid,
+        train_fraction=run.train_fraction,
+        from_ms=run.from_ms,
+        to_ms=run.to_ms,
+        status=run.status,
+        combinations=run.combinations,
+        completed=run.completed,
+        best=run.best,
+        result=run.result,
+        error=run.error,
+        created_at=run.created_at,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+    )
+
+
+@router.post(
+    "/v1/strategies/{strategy_id}/optimizations",
+    status_code=202,
+    response_model=StrategyOptimizationRunOut,
+)
+async def create_strategy_optimization_run(
+    strategy_id: str,
+    payload: StrategyOptimizationRequest,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> StrategyOptimizationRunOut:
+    """Queue a walk-forward sweep of one tenant-owned strategy.
+
+    The run snapshots the strategy's entry/exit trees and sizing, the grid, and
+    the train/test split at queue time, so a later strategy edit cannot change
+    what a stored ranking means. The shared optimizer worker simulates the
+    grid; this route only validates and returns. Scope comes from the
+    gateway-forwarded tenant, so another tenant's strategy is a 404.
+    """
+    try:
+        uuid.UUID(strategy_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="strategy not found") from None
+    async with session_factory() as session:
+        result = await session.execute(
+            select(StrategyModel).where(
+                StrategyModel.id == strategy_id,
+                StrategyModel.tenant_id == tenant.id,
+            )
+        )
+        strategy = result.scalar_one_or_none()
+    if strategy is None:
+        raise HTTPException(status_code=404, detail="strategy not found")
+
+    now_ms = int(time.time() * 1000)
+    to_ms = payload.to_ms or now_ms
+    if to_ms > now_ms + 60_000:
+        raise HTTPException(status_code=422, detail="to_ms must not be in the future")
+
+    bars = bar_count(payload.days, strategy.interval)
+    if bars > MAX_BARS:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"optimization range covers {bars} bars at {strategy.interval}, more "
+                f"than the {MAX_BARS}-bar limit; reduce days or use a larger interval"
+            ),
+        )
+
+    try:
+        strategy_optimizer.expand_grid(
+            base_entry=strategy_optimizer.first_threshold(strategy.entry_expression),
+            base_exit=strategy_optimizer.first_threshold(strategy.exit_expression),
+            entry_thresholds=payload.grid.entry_thresholds,
+            exit_thresholds=payload.grid.exit_thresholds,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    run = await optimization_store.create_strategy_run(
+        session_factory,
+        tenant_id=tenant.id,
+        strategy_id=strategy.id,
+        symbol=strategy.symbol,
+        interval=strategy.interval,
+        snapshot={
+            "entry_expression": strategy.entry_expression,
+            "exit_expression": strategy.exit_expression,
+            "position_size": strategy.position_size,
+        },
+        grid={
+            "entry_thresholds": payload.grid.entry_thresholds,
+            "exit_thresholds": payload.grid.exit_thresholds,
+        },
+        train_fraction=payload.train_fraction,
+        from_ms=to_ms - payload.days * 86_400_000,
+        to_ms=to_ms,
+    )
+    return _strategy_optimization_out(run)
+
+
+@router.get(
+    "/v1/strategy-optimizations",
+    response_model=list[StrategyOptimizationRunOut],
+)
+async def list_strategy_optimization_runs(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    strategy_id: str | None = None,
+    limit: int = Query(default=20, ge=1, le=100),
+) -> list[StrategyOptimizationRunOut]:
+    runs = await optimization_store.list_strategy_runs(
+        session_factory, tenant_id=tenant.id, strategy_id=strategy_id, limit=limit
+    )
+    return [_strategy_optimization_out(run) for run in runs]
+
+
+@router.get(
+    "/v1/strategy-optimizations/{run_id}",
+    response_model=StrategyOptimizationRunOut,
+)
+async def get_strategy_optimization_run(
+    run_id: str,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> StrategyOptimizationRunOut:
+    run = await optimization_store.get_strategy_run(
+        session_factory, tenant_id=tenant.id, run_id=run_id
+    )
+    if run is None:
+        raise HTTPException(status_code=404, detail="optimization run not found")
+    return _strategy_optimization_out(run)
+
+
+@router.post(
+    "/v1/strategy-optimizations/{run_id}/cancel",
+    response_model=StrategyOptimizationRunOut,
+)
+async def cancel_strategy_optimization_run(
+    run_id: str,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> StrategyOptimizationRunOut:
+    """Cancel a queued or running strategy sweep owned by the caller's tenant."""
+    existing = await optimization_store.get_strategy_run(
+        session_factory, tenant_id=tenant.id, run_id=run_id
+    )
+    if existing is None:
+        raise HTTPException(status_code=404, detail="optimization run not found")
+    run = await optimization_store.cancel_run(
+        session_factory, tenant_id=tenant.id, run_id=run_id
+    )
+    if run is None:
+        raise HTTPException(
+            status_code=409, detail=f"optimization run is already {existing.status}"
+        )
+    return _strategy_optimization_out(run)
 
 
 def _optimization_out(run: Any) -> OptimizationRunOut:

@@ -352,3 +352,141 @@ async def test_retry_rejects_a_run_that_never_failed(
     resp = await _request(_app(), "POST", f"/v1/optimizations/{RUN_ID}/retry")
     assert resp.status_code == 409
     assert "running" in resp.json()["detail"]
+
+
+# ---------------------------------------------------------------------------
+# Strategy sweeps (the same queue, their own routes)
+# ---------------------------------------------------------------------------
+
+STRATEGY_ID = "77777777-7777-7777-7777-777777777777"
+
+
+def _strategy(**overrides: Any) -> SimpleNamespace:
+    defaults: dict[str, Any] = {
+        "id": STRATEGY_ID,
+        "tenant_id": TENANT_A,
+        "name": "Momentum",
+        "symbol": "BTCUSDT",
+        "interval": "1m",
+        "entry_expression": {
+            "type": "condition",
+            "symbol": "BTCUSDT",
+            "comparator": "above",
+            "threshold": 100.0,
+        },
+        "exit_expression": {
+            "type": "condition",
+            "symbol": "BTCUSDT",
+            "comparator": "below",
+            "threshold": 90.0,
+        },
+        "position_size": 0.5,
+        "created_at": datetime.now(UTC),
+        "updated_at": datetime.now(UTC),
+    }
+    defaults.update(overrides)
+    return SimpleNamespace(**defaults)
+
+
+async def test_strategy_create_snapshots_the_grid_and_split(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: dict[str, Any] = {}
+
+    async def fake_create(session_factory: Any, **kwargs: Any) -> SimpleNamespace:
+        calls.update(kwargs)
+        return _optimization(**{"rule_id": None, "kind": "strategy", **kwargs})
+
+    monkeypatch.setattr(
+        "app.infra.optimization_store.create_strategy_run", fake_create
+    )
+
+    resp = await _request(
+        _app([_strategy()]),
+        "POST",
+        f"/v1/strategies/{STRATEGY_ID}/optimizations",
+        json={
+            "days": 2,
+            "train_fraction": 0.6,
+            "grid": {"entry_thresholds": [110.0], "exit_thresholds": [95.0]},
+        },
+    )
+
+    assert resp.status_code == 202
+    assert resp.json()["status"] == "pending"
+    assert calls["tenant_id"] == TENANT_A
+    assert calls["strategy_id"] == STRATEGY_ID
+    assert calls["grid"] == {
+        "entry_thresholds": [110.0],
+        "exit_thresholds": [95.0],
+    }
+    assert calls["train_fraction"] == pytest.approx(0.6)
+    assert calls["snapshot"]["entry_expression"]["threshold"] == 100.0
+    assert calls["snapshot"]["exit_expression"]["threshold"] == 90.0
+    assert calls["snapshot"]["position_size"] == 0.5
+    assert calls["to_ms"] - calls["from_ms"] == 2 * 86_400_000
+
+
+async def test_strategy_create_rejects_another_tenants_strategy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def unexpected(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("another tenant's strategy must not be queued")
+
+    monkeypatch.setattr(
+        "app.infra.optimization_store.create_strategy_run", unexpected
+    )
+
+    resp = await _request(
+        _app([_strategy(tenant_id=TENANT_B)]),
+        "POST",
+        f"/v1/strategies/{STRATEGY_ID}/optimizations",
+        json={},
+    )
+
+    assert resp.status_code == 404
+
+
+async def test_strategy_create_rejects_an_over_cap_grid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def unexpected(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("an oversized grid must not be queued")
+
+    monkeypatch.setattr(
+        "app.infra.optimization_store.create_strategy_run", unexpected
+    )
+
+    resp = await _request(
+        _app([_strategy()]),
+        "POST",
+        f"/v1/strategies/{STRATEGY_ID}/optimizations",
+        json={
+            "days": 1,
+            "grid": {
+                "entry_thresholds": list(range(10)),
+                "exit_thresholds": list(range(10)),
+            },
+        },
+    )
+
+    assert resp.status_code == 422
+    assert "combinations" in resp.json()["detail"]
+
+
+async def test_strategy_run_read_is_tenant_scoped() -> None:
+    run = _optimization(
+        id=RUN_ID, kind="strategy", strategy_id=STRATEGY_ID, rule_id=None
+    )
+
+    resp = await _request(_app([run]), "GET", f"/v1/strategy-optimizations/{RUN_ID}")
+    assert resp.status_code == 200
+    assert resp.json()["strategy_id"] == STRATEGY_ID
+
+    resp = await _request(
+        _app([run]),
+        "GET",
+        f"/v1/strategy-optimizations/{RUN_ID}",
+        headers={"X-Tenant-Id": TENANT_B},
+    )
+    assert resp.status_code == 404

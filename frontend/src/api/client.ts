@@ -86,6 +86,7 @@ import type {
   SmcReport,
   Strategy,
   StrategyBacktest,
+  StrategyOptimizationRun,
   SymbolSummary,
   VolatilityConeReport,
   VolumeProfile,
@@ -680,6 +681,30 @@ export const client = {
     return api('/v1/paper-portfolios');
   },
 
+  createStrategyOptimization(
+    strategyId: string,
+    body: {
+      days: number;
+      train_fraction: number;
+      grid: { entry_thresholds: number[]; exit_thresholds: number[] };
+    },
+  ): Promise<StrategyOptimizationRun> {
+    return alertApi(
+      `/v1/strategies/${encodeURIComponent(strategyId)}/optimizations`,
+      { method: 'POST', body: JSON.stringify(body) },
+    );
+  },
+
+  getStrategyOptimization(id: string): Promise<StrategyOptimizationRun> {
+    return alertApi(`/v1/strategy-optimizations/${encodeURIComponent(id)}`);
+  },
+
+  cancelStrategyOptimization(id: string): Promise<StrategyOptimizationRun> {
+    return alertApi(
+      `/v1/strategy-optimizations/${encodeURIComponent(id)}/cancel`,
+      { method: 'POST' },
+    );
+  },
   getPaperPortfolio(id: string): Promise<PaperPortfolio> {
     return api(`/v1/paper-portfolios/${encodeURIComponent(id)}`);
   },

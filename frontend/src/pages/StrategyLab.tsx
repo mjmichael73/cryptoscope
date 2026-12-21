@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { client } from "../api/client";
+import StrategyOptimizerPanel from "../components/StrategyOptimizerPanel";
 import type {
   Comparator,
   PaperAnalytics,
@@ -93,6 +94,8 @@ export default function StrategyLab() {
   const [stopLoss, setStopLoss] = useState("");
   const [takeProfit, setTakeProfit] = useState("");
   const [trailingStop, setTrailingStop] = useState("");
+  // Which strategy's inline optimizer panel is open.
+  const [optimizingId, setOptimizingId] = useState("");
 
   const refresh = useCallback(async () => {
     try {
@@ -410,6 +413,17 @@ export default function StrategyLab() {
                   </button>
                   <button
                     type="button"
+                    onClick={() =>
+                      setOptimizingId((current) =>
+                        current === strategy.id ? "" : strategy.id,
+                      )
+                    }
+                    className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-violet-300 hover:bg-gray-700"
+                  >
+                    Optimize
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void remove(strategy.id)}
                     className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-red-400 hover:bg-gray-700"
                   >
@@ -417,6 +431,10 @@ export default function StrategyLab() {
                   </button>
                 </div>
               </div>
+
+              {optimizingId === strategy.id && (
+                <StrategyOptimizerPanel strategy={strategy} />
+              )}
 
               {result && (
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
