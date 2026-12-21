@@ -297,6 +297,12 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
 		Post("/v1/strategy-optimizations/{run_id}/cancel", g.proxyToAlert)
 
+	// Saved screener screens are tenant-owned configuration, so they live
+	// with the other command-service resources.
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/screener-screens", g.proxyToCommand)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/screener-screens", g.proxyToCommand)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Delete("/v1/screener-screens/{screen_id}", g.proxyToCommand)
+
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/candles/stream-token", g.createStreamToken)
 
 	// Admin-only operations. DEV_MODE disables authentication, so the role

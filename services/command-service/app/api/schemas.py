@@ -150,6 +150,21 @@ class PaperPortfolioOut(BaseModel):
     updated_at: datetime
 
 
+class CreateScreenerScreenRequest(BaseModel):
+    """Save the screener filters under a name the tenant recognizes."""
+
+    name: str = Field(min_length=1, max_length=64)
+    filters: dict[str, Any] = Field(default_factory=dict)
+
+
+class ScreenerScreenOut(BaseModel):
+    id: str
+    tenant_id: str
+    name: str
+    filters: dict[str, Any]
+    created_at: datetime
+
+
 class CreateReplaySessionRequest(BaseModel):
     """Open a manual practice account for a replay window."""
 

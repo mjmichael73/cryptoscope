@@ -622,3 +622,23 @@ class ShareLink(Base):
     __table_args__ = (
         Index("ix_share_links_tenant", "tenant_id", "created_at"),
     )
+
+
+class ScreenerScreen(Base):
+    """A named, tenant-owned set of screener filters.
+
+    The filters are stored as a JSON document so the screener's query surface
+    can grow without a migration; the API validates only the shape it accepts.
+    """
+
+    __tablename__ = "screener_screens"
+
+    id: Mapped[str] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(
+        UUIDType(), ForeignKey("tenants.id"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    filters: Mapped[dict[str, Any]] = mapped_column(JsonDocument(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    __table_args__ = (Index("ix_screener_screens_tenant", "tenant_id", "created_at"),)

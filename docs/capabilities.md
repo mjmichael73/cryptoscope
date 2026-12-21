@@ -61,6 +61,7 @@ The Market Data page renders the candle chart with overlays and panes, depth lad
 | Saved chart workspaces | `/v1/chart-workspaces` (+ `/{id}`) | Market Data page |
 | Chart notes (journal) | `/v1/chart-notes` (+ `/{id}`), `GET /v1/journal-insights` | Market Data notes panel |
 | Share links | `POST/GET /v1/shares`, `DELETE /v1/shares/{id}`, public `GET /v1/public/shares/{token}` | Share dialog; `/share/:token` renders a signed snapshot without login |
+| Saved screener screens | `/v1/screener-screens` (+ `/{id}`) | Screener page; named filter sets saved per tenant |
 
 ## 4. Alerts, notifications, and automation
 
@@ -117,7 +118,7 @@ Tenant-owned conversations over the market-data tools, served by `command-servic
 | --- | --- | --- |
 | `/` | Dashboard | Watchlist grid with live prices, top movers |
 | `/market-data` | Market Data | Charts, indicators, studies, depth, liquidations, notes, workspaces |
-| `/screener` | Screener | Ranked rows, correlation/clusters, divergence radar, data quality, pattern stats |
+| `/screener` | Screener | Ranked rows, correlation/clusters, divergence radar, data quality, pattern stats, saved screens |
 | `/radar` | Radar | Live anomaly feed, turn a hit into an alert rule |
 | `/replay` | Replay | Paced historical playback with optional rule triggers |
 | `/strategy-lab` | Strategy Lab | Strategies, backtests, paper portfolios |

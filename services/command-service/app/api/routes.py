@@ -44,6 +44,7 @@ from app.api.schemas import (
     CreatePaperPortfolioRequest,
     CreatePortfolioRequest,
     CreateReplaySessionRequest,
+    CreateScreenerScreenRequest,
     CreateShareLinkRequest,
     CreateStrategyRequest,
     CreateWatchlistRequest,
@@ -59,6 +60,7 @@ from app.api.schemas import (
     ReplayPositionOut,
     ReplaySessionDetailOut,
     ReplaySessionOut,
+    ScreenerScreenOut,
     ShareLinkOut,
     StrategyOut,
     UpdatePortfolioPositionRequest,
@@ -77,6 +79,7 @@ from app.domain.commands import (
     CreatePaperPortfolio,
     CreatePortfolio,
     CreateReplaySession,
+    CreateScreenerScreen,
     CreateShareLink,
     CreateStrategy,
     CreateWatchlist,
@@ -455,6 +458,55 @@ async def stop_paper_portfolio(
     return _paper_portfolio_out(
         await service.stop_paper_portfolio(tenant.id, portfolio_id)
     )
+
+
+@router.post(
+    "/screener-screens",
+    response_model=CreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_screener_screen(
+    body: CreateScreenerScreenRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CreatedResponse:
+    """Save a named screener filter set for the caller's tenant."""
+    screen_id = await service.create_screener_screen(
+        CreateScreenerScreen(
+            tenant_id=tenant.id,
+            idempotency_key=idempotency_key,
+            name=body.name,
+            filters=body.filters,
+        )
+    )
+    return CreatedResponse(id=screen_id)
+
+
+@router.get("/screener-screens", response_model=list[ScreenerScreenOut])
+async def list_screener_screens(
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> list[ScreenerScreenOut]:
+    return [
+        ScreenerScreenOut(
+            id=screen.id,
+            tenant_id=screen.tenant_id,
+            name=screen.name,
+            filters=screen.filters,
+            created_at=screen.created_at,
+        )
+        for screen in await service.list_screener_screens(tenant.id)
+    ]
+
+
+@router.delete("/screener-screens/{screen_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_screener_screen(
+    screen_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> None:
+    await service.delete_screener_screen(tenant.id, screen_id)
 
 
 def _replay_session_out(session: ReplaySession) -> ReplaySessionOut:

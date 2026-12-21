@@ -125,6 +125,9 @@ Command-service routes are proxied by the gateway. The Admin page searches activ
 | `GET /v1/watchlists/{watchlist_id}` | Fetch a tenant watchlist |
 | `PUT /v1/watchlists/{watchlist_id}` | Replace name and symbols |
 | `DELETE /v1/watchlists/{watchlist_id}` | Delete a tenant watchlist; `204` on success |
+| `POST /v1/screener-screens` | Save a named screener filter set; requires `Idempotency-Key`; body `{ "name": string, "filters": object }`; returns `201 {"id": string}` |
+| `GET /v1/screener-screens` | List the caller's saved screens, newest first |
+| `DELETE /v1/screener-screens/{screen_id}` | Delete one of the caller's screens; `204` on success, another tenant's screen is `404` |
 | `POST /v1/chart-workspaces` | Save a Market Data view; requires `Idempotency-Key`; body `{ "name": string, "symbol": string, "interval": string, "indicators": string[] }`; returns `201 {"id": string}` |
 | `GET /v1/chart-workspaces` | List the caller's saved views, most recently updated first |
 | `GET /v1/chart-workspaces/{workspace_id}` | Fetch one; another tenant's view is `404` |

@@ -27,6 +27,7 @@ from app.domain.models import (
     ReplayFill,
     ReplayPosition,
     ReplaySession,
+    ScreenerScreen,
     ShareLink,
     Strategy,
     Watchlist,
@@ -294,6 +295,33 @@ class SqlAlchemyWriteRepository:
 
     async def add_paper_portfolio(self, portfolio: PaperPortfolio) -> None:
         self._session.add(portfolio)
+        await self._session.flush()
+
+    async def add_screener_screen(self, screen: ScreenerScreen) -> None:
+        self._session.add(screen)
+        await self._session.flush()
+
+    async def list_screener_screens(self, tenant_id: str) -> list[ScreenerScreen]:
+        result = await self._session.execute(
+            select(ScreenerScreen)
+            .where(ScreenerScreen.tenant_id == tenant_id)
+            .order_by(ScreenerScreen.created_at.desc())
+        )
+        return list(result.scalars().all())
+
+    async def get_screener_screen(
+        self, tenant_id: str, screen_id: str
+    ) -> ScreenerScreen | None:
+        result = await self._session.execute(
+            select(ScreenerScreen).where(
+                ScreenerScreen.id == screen_id,
+                ScreenerScreen.tenant_id == tenant_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def delete_screener_screen(self, screen: ScreenerScreen) -> None:
+        await self._session.delete(screen)
         await self._session.flush()
 
     async def list_paper_portfolios(self, tenant_id: str) -> list[PaperPortfolio]:

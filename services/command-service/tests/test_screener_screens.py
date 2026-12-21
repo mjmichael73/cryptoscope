@@ -1,0 +1,133 @@
+"""Saved screener screens: tenant-owned filter sets over the command API."""
+
+from __future__ import annotations
+
+import pytest
+from httpx import AsyncClient
+
+from app.domain.commands import CreateScreenerScreen
+from app.domain.errors import NotFoundError, ValidationError
+from app.domain.service import CommandService
+
+TENANT = "11111111-1111-1111-1111-111111111111"
+OTHER_TENANT = "22222222-2222-2222-2222-222222222222"
+HEADERS = {"X-Tenant-Id": TENANT, "X-Tenant-Slug": "test"}
+
+
+class TestScreenerScreenService:
+    async def test_create_stores_the_filters(self, repo, publisher) -> None:
+        screen_id = await CommandService(repo, publisher).create_screener_screen(
+            CreateScreenerScreen(
+                tenant_id=TENANT,
+                idempotency_key="screen-key",
+                name="  Oversold  ",
+                filters={"interval": "1h", "sigma": 2},
+            )
+        )
+
+        screen = repo.screener_screens[screen_id]
+        assert screen.name == "Oversold"
+        assert screen.filters == {"interval": "1h", "sigma": 2}
+        assert screen.tenant_id == TENANT
+
+    async def test_create_is_idempotent(self, repo, publisher) -> None:
+        command = CreateScreenerScreen(
+            tenant_id=TENANT,
+            idempotency_key="screen-key",
+            name="Oversold",
+            filters={},
+        )
+        service = CommandService(repo, publisher)
+
+        first = await service.create_screener_screen(command)
+        second = await service.create_screener_screen(command)
+
+        assert first == second
+        assert len(repo.screener_screens) == 1
+
+    async def test_blank_name_is_rejected(self, repo, publisher) -> None:
+        with pytest.raises(ValidationError, match="name"):
+            await CommandService(repo, publisher).create_screener_screen(
+                CreateScreenerScreen(
+                    tenant_id=TENANT,
+                    idempotency_key="screen-key",
+                    name="   ",
+                    filters={},
+                )
+            )
+
+    async def test_list_is_tenant_scoped(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        for index, tenant in enumerate((TENANT, OTHER_TENANT)):
+            await service.create_screener_screen(
+                CreateScreenerScreen(
+                    tenant_id=tenant,
+                    idempotency_key=f"screen-{index}",
+                    name=f"screen-{index}",
+                    filters={},
+                )
+            )
+
+        mine = await service.list_screener_screens(TENANT)
+
+        assert [screen.name for screen in mine] == ["screen-0"]
+
+    async def test_delete_is_tenant_scoped(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        screen_id = await service.create_screener_screen(
+            CreateScreenerScreen(
+                tenant_id=TENANT,
+                idempotency_key="screen-key",
+                name="Oversold",
+                filters={},
+            )
+        )
+
+        with pytest.raises(NotFoundError):
+            await service.delete_screener_screen(OTHER_TENANT, screen_id)
+
+        await service.delete_screener_screen(TENANT, screen_id)
+        assert repo.screener_screens == {}
+
+
+class TestScreenerScreenRoutes:
+    async def test_create_list_delete_roundtrip(self, client: AsyncClient) -> None:
+        created = await client.post(
+            "/v1/screener-screens",
+            headers={**HEADERS, "Idempotency-Key": "screen-route"},
+            json={"name": "Oversold", "filters": {"interval": "1h", "sigma": 2}},
+        )
+        assert created.status_code == 201
+        screen_id = created.json()["id"]
+
+        listed = await client.get("/v1/screener-screens", headers=HEADERS)
+        assert listed.status_code == 200
+        assert [row["name"] for row in listed.json()] == ["Oversold"]
+        assert listed.json()[0]["filters"] == {"interval": "1h", "sigma": 2}
+
+        deleted = await client.delete(
+            f"/v1/screener-screens/{screen_id}", headers=HEADERS
+        )
+        assert deleted.status_code == 204
+
+        listed = await client.get("/v1/screener-screens", headers=HEADERS)
+        assert listed.json() == []
+
+    async def test_another_tenants_screen_is_invisible(self, client: AsyncClient) -> None:
+        created = await client.post(
+            "/v1/screener-screens",
+            headers={**HEADERS, "Idempotency-Key": "screen-route"},
+            json={"name": "Oversold", "filters": {}},
+        )
+        screen_id = created.json()["id"]
+
+        listed = await client.get(
+            "/v1/screener-screens", headers={"X-Tenant-Id": OTHER_TENANT}
+        )
+        assert listed.json() == []
+
+        deleted = await client.delete(
+            f"/v1/screener-screens/{screen_id}",
+            headers={"X-Tenant-Id": OTHER_TENANT},
+        )
+        assert deleted.status_code == 404

@@ -963,6 +963,15 @@ export interface StrategyOptimizationRun {
   finished_at: string | null;
 }
 
+/** A named, tenant-owned screener filter set. */
+export interface ScreenerScreen {
+  id: string;
+  tenant_id: string;
+  name: string;
+  filters: Record<string, unknown>;
+  created_at: string;
+}
+
 /** One symbol's row from the market screener. */
 export interface ScreenerRow {
   symbol: string;

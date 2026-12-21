@@ -42,6 +42,7 @@ from app.domain.commands import (
     CreatePortfolio,
     CreateReplaySession,
     CreateShareLink,
+    CreateScreenerScreen,
     CreateStrategy,
     CreateWatchlist,
     PlaceReplayOrder,
@@ -66,6 +67,7 @@ from app.domain.models import (
     ReplayFill,
     ReplayPosition,
     ReplaySession,
+    ScreenerScreen,
     ShareLink,
     Strategy,
     Watchlist,
@@ -339,6 +341,35 @@ class CommandService:
         portfolio.status = "stopped"
         await self._repo.commit()
         return portfolio
+
+    async def create_screener_screen(self, cmd: CreateScreenerScreen) -> str:
+        """Save a named screener filter set, returning the original id on a retry."""
+        existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)
+        if existing is not None:
+            return existing
+        name = cmd.name.strip()
+        if not name:
+            raise ValidationError("screener screen name must not be empty")
+        screen = ScreenerScreen(
+            id=str(uuid.uuid4()),
+            tenant_id=cmd.tenant_id,
+            name=name,
+            filters=dict(cmd.filters),
+        )
+        await self._repo.add_screener_screen(screen)
+        await self._repo.record_command(cmd.tenant_id, cmd.idempotency_key, screen.id)
+        await self._repo.commit()
+        return screen.id
+
+    async def list_screener_screens(self, tenant_id: str) -> list[ScreenerScreen]:
+        return await self._repo.list_screener_screens(tenant_id)
+
+    async def delete_screener_screen(self, tenant_id: str, screen_id: str) -> None:
+        screen = await self._repo.get_screener_screen(tenant_id, screen_id)
+        if screen is None:
+            raise NotFoundError("screener screen not found")
+        await self._repo.delete_screener_screen(screen)
+        await self._repo.commit()
 
     async def create_replay_session(self, cmd: CreateReplaySession) -> str:
         """Open a practice account for a replay, returning the original id on retry."""

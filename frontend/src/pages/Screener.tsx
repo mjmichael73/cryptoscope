@@ -5,7 +5,7 @@ import CorrelationPanel from "../components/CorrelationPanel";
 import DivergenceRadarPanel from "../components/DivergenceRadarPanel";
 import DataQualityPanel from "../components/DataQualityPanel";
 import PatternStatsPanel from "../components/PatternStatsPanel";
-import type { ScreenerRow, ScreenerSnapshot } from "../types";
+import type { ScreenerRow, ScreenerScreen, ScreenerSnapshot } from "../types";
 
 // Only intervals that can fill every return column inside the fixed window:
 // a 7-day window of daily bars has no base candle for a 7-day return.
@@ -84,6 +84,63 @@ export default function Screener() {
   const [ascending, setAscending] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [screens, setScreens] = useState<ScreenerScreen[]>([]);
+  const [selectedScreen, setSelectedScreen] = useState("");
+  const [screenName, setScreenName] = useState("");
+  const [screenError, setScreenError] = useState<string | null>(null);
+
+  const loadScreens = useCallback(async () => {
+    try {
+      setScreens(await client.listScreenerScreens());
+    } catch (e) {
+      setScreenError(e instanceof Error ? e.message : "failed to load screens");
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadScreens();
+  }, [loadScreens]);
+
+  const saveScreen = async () => {
+    const name = screenName.trim();
+    if (!name) return;
+    setScreenError(null);
+    try {
+      await client.createScreenerScreen(name, {
+        interval: interval_,
+        days: WINDOW_DAYS,
+        sigma,
+        sort: sortKey,
+        ascending,
+      });
+      setScreenName("");
+      await loadScreens();
+    } catch (e) {
+      setScreenError(e instanceof Error ? e.message : "screen could not be saved");
+    }
+  };
+
+  const applyScreen = () => {
+    const screen = screens.find((row) => row.id === selectedScreen);
+    if (!screen) return;
+    const filters = screen.filters;
+    if (typeof filters.interval === "string") setInterval_(filters.interval);
+    if (typeof filters.sigma === "number") setSigma(filters.sigma);
+    if (typeof filters.sort === "string") setSortKey(filters.sort as SortKey);
+    if (typeof filters.ascending === "boolean") setAscending(filters.ascending);
+  };
+
+  const deleteScreen = async () => {
+    if (!selectedScreen) return;
+    setScreenError(null);
+    try {
+      await client.deleteScreenerScreen(selectedScreen);
+      setSelectedScreen("");
+      await loadScreens();
+    } catch (e) {
+      setScreenError(e instanceof Error ? e.message : "screen could not be deleted");
+    }
+  };
 
   // One request per refresh returns every tracked symbol, so the page never
   // fans out into a call per row.
@@ -125,6 +182,62 @@ export default function Screener() {
           Relative strength, volatility, and anomalies across every tracked
           symbol, from one request
         </p>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-3 rounded-lg border border-gray-800 bg-gray-900 p-3">
+        <div>
+          <label className="block text-xs text-gray-500 mb-1">Saved screens</label>
+          <select
+            aria-label="Saved screens"
+            className="rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm"
+            value={selectedScreen}
+            onChange={(e) => setSelectedScreen(e.target.value)}
+          >
+            <option value="">Select a screen…</option>
+            {screens.map((screen) => (
+              <option key={screen.id} value={screen.id}>
+                {screen.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <button
+          type="button"
+          onClick={applyScreen}
+          disabled={!selectedScreen}
+          className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-gray-300 hover:bg-gray-700 disabled:opacity-50"
+        >
+          Load
+        </button>
+        <button
+          type="button"
+          onClick={() => void deleteScreen()}
+          disabled={!selectedScreen}
+          className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-red-400 hover:bg-gray-700 disabled:opacity-50"
+        >
+          Delete
+        </button>
+        <div>
+          <label className="block text-xs text-gray-500 mb-1">
+            Save current filters as
+          </label>
+          <input
+            aria-label="Screen name"
+            className="rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm"
+            placeholder="e.g. 1h oversold"
+            value={screenName}
+            onChange={(e) => setScreenName(e.target.value)}
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => void saveScreen()}
+          disabled={!screenName.trim()}
+          className="rounded bg-violet-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-violet-500 disabled:opacity-50"
+        >
+          Save screen
+        </button>
+        {screenError && <span className="text-xs text-red-400">{screenError}</span>}
       </div>
 
       <div className="flex flex-wrap items-end gap-4">

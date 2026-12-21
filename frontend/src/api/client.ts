@@ -80,6 +80,7 @@ import type {
   ReplayTriggers,
   RuleExpression,
   SeasonalityReport,
+  ScreenerScreen,
   ScreenerSnapshot,
   SessionsReport,
   ShareLink,
@@ -679,6 +680,26 @@ export const client = {
 
   listPaperPortfolios(): Promise<PaperPortfolio[]> {
     return api('/v1/paper-portfolios');
+  },
+
+  createScreenerScreen(
+    name: string,
+    filters: Record<string, unknown>,
+  ): Promise<{ id: string }> {
+    return api('/v1/screener-screens', {
+      method: 'POST',
+      body: JSON.stringify({ name, filters }),
+    });
+  },
+
+  listScreenerScreens(): Promise<ScreenerScreen[]> {
+    return api('/v1/screener-screens');
+  },
+
+  deleteScreenerScreen(id: string): Promise<void> {
+    return api(`/v1/screener-screens/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
   },
 
   createStrategyOptimization(

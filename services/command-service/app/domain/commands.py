@@ -236,3 +236,13 @@ class CreateShareLink:
     snapshot: dict[str, object]
     target_id: str | None = None
     expires_in_days: int | None = None
+
+
+@dataclass
+class CreateScreenerScreen:
+    """Save one named screener filter set for a tenant."""
+
+    tenant_id: str
+    idempotency_key: str
+    name: str
+    filters: dict[str, Any]

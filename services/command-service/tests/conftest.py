@@ -29,6 +29,7 @@ from app.domain.models import (
     ReplayFill,
     ReplayPosition,
     ReplaySession,
+    ScreenerScreen,
     ShareLink,
     Strategy,
     Watchlist,
@@ -72,6 +73,7 @@ class FakeRepository:
         self.replay_positions: dict[str, ReplayPosition] = {}
         self.replay_fills: list[ReplayFill] = []
         self.share_links: dict[str, ShareLink] = {}
+        self.screener_screens: dict[str, ScreenerScreen] = {}
         self._ledger: dict[tuple[str, str], str] = {}
         self._pending: list[object] = []
         self._pending_ledger: list[tuple[str, str, str]] = []
@@ -120,6 +122,8 @@ class FakeRepository:
                 self.replay_fills.append(item)
             elif isinstance(item, ShareLink):
                 self.share_links[item.id] = item
+            elif isinstance(item, ScreenerScreen):
+                self.screener_screens[item.id] = item
         for tenant_id, key, resource_id in self._pending_ledger:
             self._ledger[(tenant_id, key)] = resource_id
         self._pending.clear()
@@ -182,6 +186,24 @@ class FakeRepository:
         if portfolio is not None and portfolio.tenant_id == tenant_id:
             return portfolio
         return None
+
+    async def add_screener_screen(self, screen: ScreenerScreen) -> None:
+        self._pending.append(screen)
+
+    async def list_screener_screens(self, tenant_id: str) -> list[ScreenerScreen]:
+        mine = [s for s in self.screener_screens.values() if s.tenant_id == tenant_id]
+        return sorted(mine, key=lambda s: s.id)
+
+    async def get_screener_screen(
+        self, tenant_id: str, screen_id: str
+    ) -> ScreenerScreen | None:
+        screen = self.screener_screens.get(screen_id)
+        if screen is not None and screen.tenant_id == tenant_id:
+            return screen
+        return None
+
+    async def delete_screener_screen(self, screen: ScreenerScreen) -> None:
+        self.screener_screens.pop(screen.id, None)
 
     async def add_portfolio(self, portfolio: Portfolio) -> None:
         self._pending.append(portfolio)
