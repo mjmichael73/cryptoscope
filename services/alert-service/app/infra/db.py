@@ -397,6 +397,10 @@ class PaperPortfolioModel(Base):
     position_size: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
     last_open_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    # Protective exits as percentages of the entry price; NULL disables one.
+    stop_loss_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    take_profit_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    trailing_stop_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
@@ -415,6 +419,8 @@ class PaperPositionModel(Base):
     exit_time_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     pnl: Mapped[float | None] = mapped_column(Float, nullable=True)
     status: Mapped[str] = mapped_column(String(8), nullable=False, default="open")
+    # Highest price seen since entry, for the trailing stop.
+    peak_price: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 

@@ -88,6 +88,11 @@ export default function StrategyLab() {
   const [paperDetails, setPaperDetails] = useState<Record<string, PaperPortfolio>>({});
   const [paperAnalytics, setPaperAnalytics] = useState<Record<string, PaperAnalytics>>({});
   const [paperBusy, setPaperBusy] = useState("");
+  // Optional protective exits applied when a paper portfolio starts, in
+  // percent of the entry price.
+  const [stopLoss, setStopLoss] = useState("");
+  const [takeProfit, setTakeProfit] = useState("");
+  const [trailingStop, setTrailingStop] = useState("");
 
   const refresh = useCallback(async () => {
     try {
@@ -163,7 +168,15 @@ export default function StrategyLab() {
     setPaperBusy(strategy.id);
     setError("");
     try {
-      await client.createPaperPortfolio(strategy.id);
+      const pct = (value: string) => {
+        const parsed = Number(value);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+      };
+      await client.createPaperPortfolio(strategy.id, 10_000, {
+        stopLossPct: pct(stopLoss),
+        takeProfitPct: pct(takeProfit),
+        trailingStopPct: pct(trailingStop),
+      });
       await refreshPaper();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start paper trading");
@@ -466,6 +479,45 @@ export default function StrategyLab() {
           <span className="text-xs text-gray-500">
             Virtual portfolios follow live candles; no real orders are placed.
           </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs text-gray-400">
+          <span className="text-gray-500">Protective exits (%, optional):</span>
+          <label className="flex items-center gap-1">
+            Stop
+            <input
+              aria-label="Stop loss percent"
+              className="w-16 rounded border border-gray-700 bg-gray-800 px-2 py-1 text-gray-100"
+              type="number"
+              min={0}
+              max={100}
+              value={stopLoss}
+              onChange={(event) => setStopLoss(event.target.value)}
+            />
+          </label>
+          <label className="flex items-center gap-1">
+            Target
+            <input
+              aria-label="Take profit percent"
+              className="w-16 rounded border border-gray-700 bg-gray-800 px-2 py-1 text-gray-100"
+              type="number"
+              min={0}
+              max={100}
+              value={takeProfit}
+              onChange={(event) => setTakeProfit(event.target.value)}
+            />
+          </label>
+          <label className="flex items-center gap-1">
+            Trail
+            <input
+              aria-label="Trailing stop percent"
+              className="w-16 rounded border border-gray-700 bg-gray-800 px-2 py-1 text-gray-100"
+              type="number"
+              min={0}
+              max={100}
+              value={trailingStop}
+              onChange={(event) => setTrailingStop(event.target.value)}
+            />
+          </label>
         </div>
         {portfolios.length === 0 && (
           <p className="text-sm text-gray-500">

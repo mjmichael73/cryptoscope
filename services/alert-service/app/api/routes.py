@@ -1165,6 +1165,9 @@ def _paper_out(view: Any) -> PaperPortfolioOut:
         equity=view.equity,
         unrealized_pnl=view.unrealized_pnl,
         realized_pnl=view.realized_pnl,
+        stop_loss_pct=view.stop_loss_pct,
+        take_profit_pct=view.take_profit_pct,
+        trailing_stop_pct=view.trailing_stop_pct,
         open_position=(
             PaperPositionOut(
                 id=view.open_position.id,

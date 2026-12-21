@@ -126,6 +126,10 @@ class CreatePaperPortfolioRequest(BaseModel):
 
     strategy_id: str = Field(min_length=1, max_length=64)
     initial_equity: float = Field(default=10_000.0, gt=0, le=1_000_000_000)
+    # Optional protective exits, percent of the entry price (2.0 is 2%).
+    stop_loss_pct: float | None = Field(default=None, gt=0, le=100)
+    take_profit_pct: float | None = Field(default=None, gt=0, le=100)
+    trailing_stop_pct: float | None = Field(default=None, gt=0, le=100)
 
 
 class PaperPortfolioOut(BaseModel):
@@ -139,6 +143,9 @@ class PaperPortfolioOut(BaseModel):
     position_size: float
     status: str
     last_open_time_ms: int
+    stop_loss_pct: float | None = None
+    take_profit_pct: float | None = None
+    trailing_stop_pct: float | None = None
     created_at: datetime
     updated_at: datetime
 

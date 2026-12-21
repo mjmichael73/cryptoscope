@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain.evaluation import evaluate_expression
-from app.domain.paper import decide
+from app.domain.paper import PaperDecision, bracket_exit, decide
 from app.domain.paper_analytics import ClosedTrade, PaperAnalytics, compute_analytics
 from app.infra.db import (
     PaperFillModel,
@@ -70,6 +70,9 @@ class PaperPortfolioView:
     realized_pnl: float
     open_position: PaperPositionView | None
     fills: list[PaperFillView]
+    stop_loss_pct: float | None = None
+    take_profit_pct: float | None = None
+    trailing_stop_pct: float | None = None
 
 
 @dataclass(frozen=True)
@@ -130,6 +133,9 @@ def _portfolio_view(
         realized_pnl=realized_pnl,
         open_position=_position_view(open_position) if open_position else None,
         fills=[_fill_view(fill) for fill in (fills or [])],
+        stop_loss_pct=portfolio.stop_loss_pct,
+        take_profit_pct=portfolio.take_profit_pct,
+        trailing_stop_pct=portfolio.trailing_stop_pct,
     )
 
 
@@ -154,6 +160,8 @@ class PaperTrader:
         interval: str,
         open_time_ms: int,
         close: float,
+        high: float | None = None,
+        low: float | None = None,
     ) -> None:
         closes = self._history.closes(tenant_id, symbol, interval)
         if len(closes) < 2 or close <= 0:
@@ -176,7 +184,15 @@ class PaperTrader:
                     # Redelivered candle: it was already applied.
                     continue
                 await self._step(
-                    session, portfolio, strategy, symbol, open_time_ms, close, closes
+                    session,
+                    portfolio,
+                    strategy,
+                    symbol,
+                    open_time_ms,
+                    close,
+                    closes,
+                    high=high if high is not None and high > 0 else close,
+                    low=low if low is not None and low > 0 else close,
                 )
             await session.commit()
 
@@ -189,6 +205,9 @@ class PaperTrader:
         open_time_ms: int,
         close: float,
         closes: list[tuple[int, float]],
+        *,
+        high: float,
+        low: float,
     ) -> None:
         series = {symbol: closes}
         position_result = await session.execute(
@@ -201,6 +220,41 @@ class PaperTrader:
             .limit(1)
         )
         position = position_result.scalar_one_or_none()
+
+        # Protective brackets run before the strategy: a stop that the candle
+        # touched closes the position even if the exit tree did not fire.
+        if position is not None:
+            bracket = bracket_exit(
+                entry_price=position.entry_price,
+                peak_price=position.peak_price,
+                low=low,
+                high=high,
+                stop_loss_pct=portfolio.stop_loss_pct,
+                take_profit_pct=portfolio.take_profit_pct,
+                trailing_stop_pct=portfolio.trailing_stop_pct,
+            )
+            if bracket is not None:
+                self._apply_decision(
+                    session,
+                    portfolio,
+                    position,
+                    PaperDecision(
+                        action="exit",
+                        price=bracket.price,
+                        size=position.size,
+                        reason=bracket.reason,
+                    ),
+                    open_time_ms,
+                )
+                portfolio.last_open_time_ms = open_time_ms
+                portfolio.updated_at = datetime.now(UTC)
+                return
+            if portfolio.trailing_stop_pct:
+                # The peak persists on the position so the trailing level
+                # survives a restart and a redelivered candle (max is stable).
+                position.peak_price = max(
+                    position.peak_price or position.entry_price, high
+                )
 
         entry_triggered = evaluate_expression(
             strategy.entry_expression, series
@@ -244,6 +298,7 @@ class PaperTrader:
                 entry_price=decision.price,
                 entry_time_ms=open_time_ms,
                 status="open",
+                peak_price=decision.price,
                 created_at=now,
                 updated_at=now,
             )

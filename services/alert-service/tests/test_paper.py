@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from app.domain.paper import decide
+from app.domain.paper import bracket_exit, decide
 from app.infra.db import (
     PaperFillModel,
     PaperPortfolioModel,
@@ -69,6 +69,91 @@ class TestDecide:
             close=0.0,
         )
         assert decision.action is None
+
+
+class TestBracketExit:
+    def test_no_brackets_configured_never_exits(self) -> None:
+        assert (
+            bracket_exit(
+                entry_price=100.0,
+                peak_price=None,
+                low=1.0,
+                high=1_000.0,
+                stop_loss_pct=None,
+                take_profit_pct=None,
+                trailing_stop_pct=None,
+            )
+            is None
+        )
+
+    def test_stop_loss_books_the_stop_level(self) -> None:
+        exit_ = bracket_exit(
+            entry_price=100.0,
+            peak_price=None,
+            low=97.0,
+            high=101.0,
+            stop_loss_pct=2.0,
+            take_profit_pct=None,
+            trailing_stop_pct=None,
+        )
+        assert exit_ is not None
+        assert exit_.reason == "stop_loss"
+        assert exit_.price == pytest.approx(98.0)
+
+    def test_take_profit_books_the_target(self) -> None:
+        exit_ = bracket_exit(
+            entry_price=100.0,
+            peak_price=None,
+            low=99.0,
+            high=106.0,
+            stop_loss_pct=None,
+            take_profit_pct=5.0,
+            trailing_stop_pct=None,
+        )
+        assert exit_ is not None
+        assert exit_.reason == "take_profit"
+        assert exit_.price == pytest.approx(105.0)
+
+    def test_trailing_stop_follows_the_peak(self) -> None:
+        exit_ = bracket_exit(
+            entry_price=100.0,
+            peak_price=110.0,
+            low=106.0,
+            high=111.0,
+            stop_loss_pct=None,
+            take_profit_pct=None,
+            trailing_stop_pct=3.0,
+        )
+        assert exit_ is not None
+        assert exit_.reason == "trailing_stop"
+        assert exit_.price == pytest.approx(111.0 * 0.97)
+
+    def test_a_bar_that_could_hit_both_books_the_stop(self) -> None:
+        exit_ = bracket_exit(
+            entry_price=100.0,
+            peak_price=None,
+            low=95.0,
+            high=110.0,
+            stop_loss_pct=2.0,
+            take_profit_pct=5.0,
+            trailing_stop_pct=None,
+        )
+        assert exit_ is not None
+        assert exit_.reason == "stop_loss"
+
+    def test_unusable_prices_never_exit(self) -> None:
+        assert (
+            bracket_exit(
+                entry_price=0.0,
+                peak_price=None,
+                low=1.0,
+                high=2.0,
+                stop_loss_pct=2.0,
+                take_profit_pct=5.0,
+                trailing_stop_pct=3.0,
+            )
+            is None
+        )
 
 
 class FakeScalars:
@@ -210,6 +295,9 @@ def _setup() -> tuple[PriceHistory, FakeSession, PaperTrader]:
         position_size=1.0,
         status="active",
         last_open_time_ms=0,
+        stop_loss_pct=None,
+        take_profit_pct=None,
+        trailing_stop_pct=None,
         updated_at=None,
     )
     strategy = SimpleNamespace(
@@ -392,3 +480,80 @@ class TestPaperAnalyticsStore:
             )
             is None
         )
+
+
+class TestPaperBrackets:
+    """Protective exits close a paper position before the strategy decides."""
+
+    def _quiet_strategy(self, session: FakeSession) -> None:
+        # An exit threshold the market can never reach, so only brackets close.
+        session.strategy.exit_expression = condition("above", 10_000.0)
+
+    async def _enter(self, history: PriceHistory, trader: PaperTrader) -> None:
+        await trader.on_candle(
+            TENANT, "BTCUSDT", "1m", T0 + MINUTE, 101.0, high=101.0, low=100.5
+        )
+
+    async def test_take_profit_closes_the_position(self) -> None:
+        history, session, trader = _setup()
+        self._quiet_strategy(session)
+        session.portfolio.take_profit_pct = 5.0
+        await self._enter(history, trader)
+
+        history.append(TENANT, "BTCUSDT", "1m", T0 + 2 * MINUTE, 106.0)
+        await trader.on_candle(
+            TENANT, "BTCUSDT", "1m", T0 + 2 * MINUTE, 106.0, high=107.0, low=105.8
+        )
+
+        position = session.positions[0]
+        assert position.status == "closed"
+        assert position.exit_price == pytest.approx(101.0 * 1.05)
+        assert session.fills[-1].reason == "take_profit"
+
+    async def test_stop_loss_closes_the_position(self) -> None:
+        history, session, trader = _setup()
+        self._quiet_strategy(session)
+        session.portfolio.stop_loss_pct = 2.0
+        await self._enter(history, trader)
+
+        history.append(TENANT, "BTCUSDT", "1m", T0 + 2 * MINUTE, 99.0)
+        await trader.on_candle(
+            TENANT, "BTCUSDT", "1m", T0 + 2 * MINUTE, 99.0, high=99.5, low=98.0
+        )
+
+        position = session.positions[0]
+        assert position.status == "closed"
+        assert position.exit_price == pytest.approx(101.0 * 0.98)
+        assert session.fills[-1].reason == "stop_loss"
+
+    async def test_trailing_stop_closes_from_the_peak(self) -> None:
+        history, session, trader = _setup()
+        self._quiet_strategy(session)
+        session.portfolio.trailing_stop_pct = 3.0
+        await self._enter(history, trader)
+
+        history.append(TENANT, "BTCUSDT", "1m", T0 + 2 * MINUTE, 107.0)
+        await trader.on_candle(
+            TENANT, "BTCUSDT", "1m", T0 + 2 * MINUTE, 107.0, high=110.0, low=105.0
+        )
+
+        position = session.positions[0]
+        assert position.status == "closed"
+        assert position.exit_price == pytest.approx(110.0 * 0.97)
+        assert session.fills[-1].reason == "trailing_stop"
+
+    async def test_a_redelivered_candle_does_not_exit_twice(self) -> None:
+        history, session, trader = _setup()
+        self._quiet_strategy(session)
+        session.portfolio.stop_loss_pct = 2.0
+        await self._enter(history, trader)
+
+        history.append(TENANT, "BTCUSDT", "1m", T0 + 2 * MINUTE, 99.0)
+        await trader.on_candle(
+            TENANT, "BTCUSDT", "1m", T0 + 2 * MINUTE, 99.0, high=99.5, low=98.0
+        )
+        await trader.on_candle(
+            TENANT, "BTCUSDT", "1m", T0 + 2 * MINUTE, 99.0, high=99.5, low=98.0
+        )
+
+        assert [fill.side for fill in session.fills] == ["buy", "sell"]

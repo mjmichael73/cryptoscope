@@ -652,10 +652,27 @@ export const client = {
   createPaperPortfolio(
     strategyId: string,
     initialEquity = 10_000,
+    brackets: {
+      stopLossPct?: number;
+      takeProfitPct?: number;
+      trailingStopPct?: number;
+    } = {},
   ): Promise<{ id: string }> {
     return api('/v1/paper-portfolios', {
       method: 'POST',
-      body: JSON.stringify({ strategy_id: strategyId, initial_equity: initialEquity }),
+      body: JSON.stringify({
+        strategy_id: strategyId,
+        initial_equity: initialEquity,
+        ...(brackets.stopLossPct
+          ? { stop_loss_pct: brackets.stopLossPct }
+          : {}),
+        ...(brackets.takeProfitPct
+          ? { take_profit_pct: brackets.takeProfitPct }
+          : {}),
+        ...(brackets.trailingStopPct
+          ? { trailing_stop_pct: brackets.trailingStopPct }
+          : {}),
+      }),
     });
   },
 

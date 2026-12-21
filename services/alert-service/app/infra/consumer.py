@@ -142,6 +142,8 @@ class AlertEngine:
         interval = event.data.get("interval", "1m")
         open_time_ms = int(event.data.get("open_time_ms") or event.data.get("timestamp") or 0)
         close = float(event.data.get("close", 0.0))
+        high = float(event.data.get("high", close) or close)
+        low = float(event.data.get("low", close) or close)
         buy_volume = float(event.data.get("buy_volume", 0.0) or 0.0)
         volume = float(event.data.get("volume", 0.0) or 0.0)
         tenant_id = event.tenant_id
@@ -175,7 +177,7 @@ class AlertEngine:
         if self._paper_trader is not None and tenant_id:
             try:
                 await self._paper_trader.on_candle(
-                    tenant_id, symbol, interval, open_time_ms, close
+                    tenant_id, symbol, interval, open_time_ms, close, high, low
                 )
             except Exception:
                 self._logger.exception(

@@ -120,6 +120,10 @@ class CreatePaperPortfolio:
     idempotency_key: str
     strategy_id: str
     initial_equity: float = 10_000.0
+    # Protective exits in percent of the entry price; None disables one.
+    stop_loss_pct: float | None = None
+    take_profit_pct: float | None = None
+    trailing_stop_pct: float | None = None
 
 
 @dataclass(frozen=True)

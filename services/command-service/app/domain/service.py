@@ -289,6 +289,13 @@ class CommandService:
             return existing
         if cmd.initial_equity <= 0:
             raise ValidationError("initial_equity must be positive")
+        for name, value in (
+            ("stop_loss_pct", cmd.stop_loss_pct),
+            ("take_profit_pct", cmd.take_profit_pct),
+            ("trailing_stop_pct", cmd.trailing_stop_pct),
+        ):
+            if value is not None and not 0 < value <= 100:
+                raise ValidationError(f"{name} must be between 0 and 100")
         strategy = await self._repo.get_strategy(cmd.tenant_id, cmd.strategy_id)
         if strategy is None:
             raise NotFoundError("strategy not found")
@@ -304,6 +311,9 @@ class CommandService:
             position_size=strategy.position_size,
             status="active",
             last_open_time_ms=0,
+            stop_loss_pct=cmd.stop_loss_pct,
+            take_profit_pct=cmd.take_profit_pct,
+            trailing_stop_pct=cmd.trailing_stop_pct,
         )
         await self._repo.add_paper_portfolio(portfolio)
         await self._repo.record_command(cmd.tenant_id, cmd.idempotency_key, portfolio.id)

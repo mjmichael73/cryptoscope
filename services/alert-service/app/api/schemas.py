@@ -422,6 +422,9 @@ class PaperPortfolioOut(BaseModel):
     realized_pnl: float
     open_position: PaperPositionOut | None
     fills: list[PaperFillOut]
+    stop_loss_pct: float | None = None
+    take_profit_pct: float | None = None
+    trailing_stop_pct: float | None = None
 
 
 class PaperEquityPointOut(BaseModel):

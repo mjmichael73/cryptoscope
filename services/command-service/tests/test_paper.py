@@ -62,6 +62,37 @@ class TestPaperPortfolioService:
         assert portfolio.initial_equity == 5_000.0
         assert portfolio.status == "active"
 
+    async def test_create_keeps_the_protective_brackets(self, repo, publisher) -> None:
+        strategy_id = await _seed_strategy(repo, publisher)
+
+        portfolio_id = await CommandService(repo, publisher).create_paper_portfolio(
+            CreatePaperPortfolio(
+                tenant_id=TENANT,
+                idempotency_key="paper-key",
+                strategy_id=strategy_id,
+                stop_loss_pct=2.0,
+                take_profit_pct=5.0,
+                trailing_stop_pct=3.0,
+            )
+        )
+
+        portfolio = repo.paper_portfolios[portfolio_id]
+        assert portfolio.stop_loss_pct == 2.0
+        assert portfolio.take_profit_pct == 5.0
+        assert portfolio.trailing_stop_pct == 3.0
+
+    async def test_rejects_an_out_of_range_bracket(self, repo, publisher) -> None:
+        strategy_id = await _seed_strategy(repo, publisher)
+        with pytest.raises(ValidationError, match="stop_loss_pct"):
+            await CommandService(repo, publisher).create_paper_portfolio(
+                CreatePaperPortfolio(
+                    tenant_id=TENANT,
+                    idempotency_key="paper-key",
+                    strategy_id=strategy_id,
+                    stop_loss_pct=150.0,
+                )
+            )
+
     async def test_create_is_idempotent(self, repo, publisher) -> None:
         strategy_id = await _seed_strategy(repo, publisher)
         service = CommandService(repo, publisher)

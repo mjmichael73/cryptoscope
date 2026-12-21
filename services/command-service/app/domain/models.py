@@ -377,6 +377,11 @@ class PaperPortfolio(Base):
     last_open_time_ms: Mapped[int] = mapped_column(
         BigInteger, nullable=False, default=0
     )
+    # Optional protective exits applied to every entry, as percentages of the
+    # entry price (2.0 is 2%). NULL disables that bracket.
+    stop_loss_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    take_profit_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    trailing_stop_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now

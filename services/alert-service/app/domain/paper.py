@@ -50,3 +50,51 @@ def decide(
         if size > 0:
             return PaperDecision(action="entry", price=close, size=size, reason="entry")
     return PaperDecision(action=None, price=close)
+
+
+@dataclass(frozen=True)
+class BracketExit:
+    """A protective order the candle hit."""
+
+    reason: str  # "stop_loss", "take_profit", or "trailing_stop"
+    price: float
+
+
+def bracket_exit(
+    *,
+    entry_price: float,
+    peak_price: float | None,
+    low: float,
+    high: float,
+    stop_loss_pct: float | None,
+    take_profit_pct: float | None,
+    trailing_stop_pct: float | None,
+) -> BracketExit | None:
+    """Which protective exit a long position's candle hit, if any.
+
+    The candle only tells us its low and high, not the path between them, so
+    when a bar could have hit a stop and a target the conservative answer wins:
+    the stop-loss is booked before the trailing stop and both before the take
+    profit. Levels are exact percentages of the entry price; the trailing
+    level follows the highest price seen since entry.
+    """
+    if entry_price <= 0 or low <= 0 or high <= 0:
+        return None
+
+    if stop_loss_pct:
+        stop = entry_price * (1 - stop_loss_pct / 100.0)
+        if low <= stop:
+            return BracketExit("stop_loss", stop)
+
+    if trailing_stop_pct:
+        peak = max(peak_price or entry_price, high)
+        trail = peak * (1 - trailing_stop_pct / 100.0)
+        if low <= trail:
+            return BracketExit("trailing_stop", trail)
+
+    if take_profit_pct:
+        target = entry_price * (1 + take_profit_pct / 100.0)
+        if high >= target:
+            return BracketExit("take_profit", target)
+
+    return None

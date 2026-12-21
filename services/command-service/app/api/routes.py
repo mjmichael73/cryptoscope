@@ -413,6 +413,9 @@ def _paper_portfolio_out(portfolio: PaperPortfolio) -> PaperPortfolioOut:
         position_size=portfolio.position_size,
         status=portfolio.status,
         last_open_time_ms=portfolio.last_open_time_ms,
+        stop_loss_pct=portfolio.stop_loss_pct,
+        take_profit_pct=portfolio.take_profit_pct,
+        trailing_stop_pct=portfolio.trailing_stop_pct,
         created_at=portfolio.created_at,
         updated_at=portfolio.updated_at,
     )
@@ -435,6 +438,9 @@ async def create_paper_portfolio(
             idempotency_key=idempotency_key,
             strategy_id=body.strategy_id,
             initial_equity=body.initial_equity,
+            stop_loss_pct=body.stop_loss_pct,
+            take_profit_pct=body.take_profit_pct,
+            trailing_stop_pct=body.trailing_stop_pct,
         )
     )
     return CreatedResponse(id=portfolio_id)

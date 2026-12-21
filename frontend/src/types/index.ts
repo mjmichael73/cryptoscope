@@ -523,6 +523,9 @@ export interface PaperPortfolio {
   realized_pnl: number;
   open_position: PaperPosition | null;
   fills: PaperFill[];
+  stop_loss_pct?: number | null;
+  take_profit_pct?: number | null;
+  trailing_stop_pct?: number | null;
 }
 
 /** One point of the realized paper equity curve. */
