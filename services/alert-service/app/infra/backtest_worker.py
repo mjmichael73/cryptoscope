@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 from cryptoscope_shared.comparators import (
+    BOOK_IMBALANCE_COMPARATORS,
     LIQUIDATION_COMPARATORS,
     orderflow_required,
 )
@@ -20,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain.backtest import run_backtest
 from app.domain.evaluation import expression_uses_orderflow
+from app.domain.imbalance import ImbalancePoint
 from app.domain.liquidations import LiquidationPoint
 from app.infra.backfill import fetch_bars, fetch_closes
 from app.infra.backtest_store import (
@@ -29,6 +31,7 @@ from app.infra.backtest_store import (
     mark_succeeded,
 )
 from app.infra.db import BacktestRunModel
+from app.infra.imbalance_store import load_range as load_imbalance_range
 from app.infra.liquidation_store import load_range
 from app.settings import Settings
 
@@ -95,6 +98,15 @@ class BacktestWorker:
                 to_ms=run.to_ms,
                 comparator=run.comparator,
             )
+            imbalances = await load_imbalance_series(
+                self._session_factory,
+                settings=self._settings,
+                tenant_id=run.tenant_id,
+                symbol=run.symbol,
+                from_ms=run.from_ms,
+                to_ms=run.to_ms,
+                comparator=run.comparator,
+            )
             result = await evaluate_rule(
                 client=client,
                 settings=self._settings,
@@ -110,6 +122,7 @@ class BacktestWorker:
                 expression=run.expression,
                 symbol_b=run.symbol_b,
                 liquidations=liquidations,
+                imbalances=imbalances,
             )
             await mark_succeeded(
                 self._session_factory,
@@ -151,6 +164,7 @@ async def evaluate_rule(
     expression: dict[str, Any] | None,
     symbol_b: str | None,
     liquidations: list[LiquidationPoint] | None = None,
+    imbalances: list[ImbalancePoint] | None = None,
 ) -> dict[str, Any]:
     """Fetch a rule's series and replay it over the window.
 
@@ -170,6 +184,7 @@ async def evaluate_rule(
         expression=expression,
         symbol_b=symbol_b,
         liquidations=liquidations,
+        imbalances=imbalances,
     )
     return replay_loaded(
         loaded,
@@ -196,6 +211,7 @@ async def load_rule_series(
     expression: dict[str, Any] | None,
     symbol_b: str | None,
     liquidations: list[LiquidationPoint] | None = None,
+    imbalances: list[ImbalancePoint] | None = None,
 ) -> dict[str, Any]:
     """Fetch every series a rule reads over the window, exactly once.
 
@@ -265,6 +281,7 @@ async def load_rule_series(
         "bar_series": bar_series,
         "expression": expression,
         "liquidations": liquidations,
+        "imbalances": imbalances,
     }
 
 
@@ -296,6 +313,34 @@ async def load_liquidation_series(
     )
 
 
+async def load_imbalance_series(
+    session_factory: SessionFactory,
+    *,
+    settings: Settings,
+    tenant_id: str,
+    symbol: str,
+    from_ms: int,
+    to_ms: int,
+    comparator: str,
+) -> list[ImbalancePoint] | None:
+    """Load the depth observations a replay reads, or None when it reads none.
+
+    Book-imbalance rules replay against the same stored feed the live engine
+    evaluates, bounded like the in-memory window. Other rules return None so
+    their replay payload is unchanged.
+    """
+    if comparator not in BOOK_IMBALANCE_COMPARATORS:
+        return None
+    return await load_imbalance_range(
+        session_factory,
+        tenant_id=tenant_id,
+        symbol=symbol,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        limit=settings.imbalance_history_maxlen,
+    )
+
+
 def _open_time(row: Any) -> int:
     if isinstance(row, tuple):
         return int(row[0])
@@ -315,7 +360,7 @@ def slice_loaded(
         return [row for row in rows if from_ms <= _open_time(row) <= to_ms]
 
     sliced = dict(loaded)
-    for key in ("closes", "bars", "closes_b", "liquidations"):
+    for key in ("closes", "bars", "closes_b", "liquidations", "imbalances"):
         if sliced.get(key) is not None:
             sliced[key] = keep(sliced[key])
     for key in ("series", "bar_series"):

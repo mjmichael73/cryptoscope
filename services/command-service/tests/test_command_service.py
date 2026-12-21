@@ -125,8 +125,15 @@ async def test_create_alert_rule_accepts_every_shared_comparator(repo, publisher
         else None
     )
     pair = {"symbol_b": "BTCUSD"} if comparator.startswith("spread_") else {}
+    threshold = 0.5 if comparator.startswith("book_imbalance") else 5.0
     rule_id = await service.create_alert_rule(
-        _rule_cmd(f"k-{comparator}", comparator, window_seconds=window, **pair)
+        _rule_cmd(
+            f"k-{comparator}",
+            comparator,
+            threshold=threshold,
+            window_seconds=window,
+            **pair,
+        )
     )
 
     assert rule_id in repo.alert_rules

@@ -21,6 +21,8 @@ from app.infra.db import build_engine, build_session_factory
 from app.infra.derivatives_store import DerivativePoller
 from app.infra.history import PriceHistory
 from app.infra.history_store import load_recent
+from app.infra.imbalance_history import ImbalanceHistory
+from app.infra.imbalance_store import load_recent as load_recent_imbalances
 from app.infra.liquidation_history import LiquidationHistory
 from app.infra.liquidation_store import load_recent as load_recent_liquidations
 from app.infra.market_digest_store import MarketDigestWorker
@@ -93,6 +95,19 @@ async def lifespan(app: FastAPI) -> Any:
         logger.exception("failed to restore liquidation history, starting warm")
     app.state.liquidation_history = liquidations
 
+    # Depth imbalance behind the book-imbalance comparators, restored the same
+    # way so the newest value survives a restart.
+    imbalances = ImbalanceHistory(maxlen=settings.imbalance_history_maxlen)
+    try:
+        imbalance_rows = await load_recent_imbalances(
+            app.state.session_factory, settings.imbalance_history_maxlen
+        )
+        imbalances.restore(imbalance_rows)
+        logger.info("imbalance history restored", snapshots=len(imbalance_rows))
+    except Exception:
+        logger.exception("failed to restore imbalance history, starting warm")
+    app.state.imbalance_history = imbalances
+
     # Paper portfolios follow saved strategies on the same candle stream; the
     # loop persists positions and fills so an open trade survives a restart.
     paper_trader = PaperTrader(
@@ -110,6 +125,7 @@ async def lifespan(app: FastAPI) -> Any:
         logger,
         history=history,
         liquidations=liquidations,
+        imbalances=imbalances,
         paper_trader=paper_trader,
     )
     engine_task = asyncio.create_task(alert_engine.run())

@@ -58,6 +58,8 @@ def test_comparator_enum_is_the_shared_vocabulary() -> None:
         "funding_below",
         "liquidation_above",
         "liquidation_below",
+        "book_imbalance_above",
+        "book_imbalance_below",
     }
 
 

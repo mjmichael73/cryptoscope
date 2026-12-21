@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain import optimizer
 from app.infra.backtest_worker import (
+    load_imbalance_series,
     load_liquidation_series,
     load_rule_series,
     replay_loaded,
@@ -153,6 +154,15 @@ async def optimize_rule(
         expression=run.expression,
         symbol_b=run.symbol_b,
         liquidations=await load_liquidation_series(
+            session_factory,
+            settings=settings,
+            tenant_id=run.tenant_id,
+            symbol=run.symbol,
+            from_ms=run.from_ms,
+            to_ms=run.to_ms,
+            comparator=run.comparator,
+        ),
+        imbalances=await load_imbalance_series(
             session_factory,
             settings=settings,
             tenant_id=run.tenant_id,

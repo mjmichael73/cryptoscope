@@ -717,7 +717,9 @@ export type Comparator =
   | "funding_above"
   | "funding_below"
   | "liquidation_above"
-  | "liquidation_below";
+  | "liquidation_below"
+  | "book_imbalance_above"
+  | "book_imbalance_below";
 
 export type RuleCondition = {
   type: "condition";

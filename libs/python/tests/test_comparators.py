@@ -35,6 +35,8 @@ def test_comparator_covers_every_kind() -> None:
         "funding_below",
         "liquidation_above",
         "liquidation_below",
+        "book_imbalance_above",
+        "book_imbalance_below",
     }
 
 
@@ -125,6 +127,18 @@ def test_validate_accepts_price_comparator_without_window() -> None:
 def test_validate_rejects_unknown_comparator() -> None:
     with pytest.raises(ValueError):
         validate_rule_params("sideways", None)
+
+
+def test_book_imbalance_threshold_must_be_a_fraction() -> None:
+    validate_rule_params("book_imbalance_above", None, 0.5)
+    validate_rule_params("book_imbalance_below", None, -1.0)
+    with pytest.raises(ValueError):
+        validate_rule_params("book_imbalance_above", None, 2.0)
+
+
+def test_book_imbalance_comparator_takes_no_window() -> None:
+    with pytest.raises(ValueError):
+        validate_rule_params("book_imbalance_above", 300)
 
 
 def test_allowed_intervals_match_stream_processor_output() -> None:

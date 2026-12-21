@@ -74,6 +74,12 @@ class Settings(BaseServiceSettings):
         default=10000, alias="LIQUIDATION_HISTORY_MAXLEN"
     )
 
+    # Depth observations retained per (tenant, symbol) for the book-imbalance
+    # comparators, in memory and in PostgreSQL.
+    imbalance_history_maxlen: int = Field(
+        default=5000, alias="IMBALANCE_HISTORY_MAXLEN"
+    )
+
     @model_validator(mode="after")
     def _retention_covers_evaluation_window(self) -> Settings:
         if self.price_history_retention_maxlen < self.price_history_maxlen:

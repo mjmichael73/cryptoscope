@@ -112,6 +112,23 @@ class LiquidationHistoryModel(Base):
     size: Mapped[float] = mapped_column(Float, primary_key=True)
 
 
+class ImbalanceHistoryModel(Base):
+    """Persisted depth imbalance the book-imbalance comparators replay.
+
+    The alert service only reads and writes this table; its schema is created
+    by the command service's migration chain, like ``price_history``. One row
+    per stored depth snapshot, keyed by symbol and time so a redelivery
+    converges.
+    """
+
+    __tablename__ = "imbalance_history"
+
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    ts_ms: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    imbalance: Mapped[float] = mapped_column(Float, nullable=False)
+
+
 class BackfillJobModel(Base):
     """A queued admin price-history backfill and its progress."""
 

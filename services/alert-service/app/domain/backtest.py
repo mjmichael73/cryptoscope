@@ -17,7 +17,10 @@ import bisect
 import itertools
 from typing import Any
 
-from cryptoscope_shared.comparators import LIQUIDATION_COMPARATORS
+from cryptoscope_shared.comparators import (
+    BOOK_IMBALANCE_COMPARATORS,
+    LIQUIDATION_COMPARATORS,
+)
 from cryptoscope_shared.expressions import expression_symbols
 
 from app.domain.evaluation import (
@@ -31,6 +34,7 @@ from app.domain.evaluation import (
     evaluate_expression,
     evaluate_spread,
 )
+from app.domain.imbalance import ImbalancePoint, evaluate_imbalance
 from app.domain.liquidations import LiquidationPoint, evaluate_liquidation
 
 INTERVAL_MS = {
@@ -69,6 +73,11 @@ LIQUIDATION_NOTE = (
     "each candle close; the candle supplies the clock and forward returns only."
 )
 
+IMBALANCE_NOTE = (
+    "Book-imbalance conditions are evaluated on the stored depth feed at each "
+    "candle close; the candle supplies the clock and forward returns only."
+)
+
 
 def bar_count(days: int, interval: str) -> int:
     """Candle count a ``days`` lookback covers at ``interval``."""
@@ -104,6 +113,10 @@ def _required_bars(
     if comparator in LIQUIDATION_COMPARATORS:
         # The window is time-based over forced orders, not candle closes, so
         # candle warm-up is just the previous bar for the trigger record.
+        return 2
+    if comparator in BOOK_IMBALANCE_COMPARATORS:
+        # Imbalance rules read the depth feed; one prior bar is enough for the
+        # trigger record and forward returns.
         return 2
     if comparator in ("pct_change_above", "pct_change_below"):
         window_ms = max(window_seconds or 0, 0) * 1000
@@ -148,6 +161,7 @@ def run_backtest(
     bars: list[Bar] | None = None,
     bar_series: dict[str, list[Bar]] | None = None,
     liquidations: list[LiquidationPoint] | None = None,
+    imbalances: list[ImbalancePoint] | None = None,
 ) -> dict[str, Any]:
     """Replay one rule over ``closes`` (oldest first) and return its metrics.
 
@@ -199,6 +213,8 @@ def run_backtest(
     # points inside the rule's window are handed to the pure evaluator per bar.
     liquidation_points = liquidations or []
     liquidation_times = [point[0] for point in liquidation_points]
+    imbalance_points = imbalances or []
+    imbalance_times = [point[0] for point in imbalance_points]
 
     for index, (open_time_ms, close) in enumerate(closes):
         if expression is not None:
@@ -235,7 +251,12 @@ def run_backtest(
                 )
             matched_symbol = None
         else:
-            if comparator in LIQUIDATION_COMPARATORS:
+            if comparator in BOOK_IMBALANCE_COMPARATORS:
+                position = bisect.bisect_right(imbalance_times, open_time_ms) - 1
+                latest = [imbalance_points[position]] if position >= 0 else []
+                triggered, value = evaluate_imbalance(comparator, threshold, latest)
+                matched_symbol = None
+            elif comparator in LIQUIDATION_COMPARATORS:
                 window_ms = max(window_seconds or 0, 0) * 1000
                 start_index = bisect.bisect_left(
                     liquidation_times, open_time_ms - window_ms
@@ -278,6 +299,15 @@ def run_backtest(
     effective_cap = baseline if closes_b is not None else history_maxlen
     carries_orderflow = bars is not None or bool(bar_series)
     liquidation_based = comparator in LIQUIDATION_COMPARATORS
+    imbalance_based = comparator in BOOK_IMBALANCE_COMPARATORS
+    if liquidation_based:
+        evaluation, note = "liquidation_based", LIQUIDATION_NOTE
+    elif imbalance_based:
+        evaluation, note = "imbalance_based", IMBALANCE_NOTE
+    elif carries_orderflow:
+        evaluation, note = "close_and_orderflow", ORDERFLOW_NOTE
+    else:
+        evaluation, note = EVALUATION, CLOSE_ONLY_NOTE
     metrics: dict[str, Any] = {
         "bars": len(closes),
         "trigger_count": len(trigger_indices),
@@ -293,16 +323,8 @@ def run_backtest(
             closes, trigger_indices, HORIZONS[-1][1] // interval_ms
         ),
         "longest_quiet_seconds": _longest_quiet_seconds(closes, trigger_indices),
-        "evaluation": (
-            "liquidation_based"
-            if liquidation_based
-            else ("close_and_orderflow" if carries_orderflow else EVALUATION)
-        ),
-        "note": (
-            LIQUIDATION_NOTE
-            if liquidation_based
-            else (ORDERFLOW_NOTE if carries_orderflow else CLOSE_ONLY_NOTE)
-        ),
+        "evaluation": evaluation,
+        "note": note,
     }
     if closes_b is not None:
         # Forward returns above are measured on the primary leg's closes; say

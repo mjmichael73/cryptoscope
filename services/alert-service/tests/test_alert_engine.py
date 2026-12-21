@@ -319,6 +319,26 @@ def liquidation_payload(
     ).to_message()
 
 
+def depth_payload(
+    symbol: str = "BTCUSDT",
+    imbalance: float = 0.6,
+    ts_ms: int = 1_710_000_000_000,
+    tenant_id: str = "tenant-1",
+) -> dict[str, Any]:
+    return DomainEvent(
+        event_type="depth_updated",
+        aggregate_id=f"{symbol}:{ts_ms}",
+        tenant_id=tenant_id,
+        data={
+            "symbol": symbol,
+            "ts_millis": ts_ms,
+            "imbalance": imbalance,
+            "bid_size": 3.0,
+            "ask_size": 1.0,
+        },
+    ).to_message()
+
+
 # ---------------------------------------------------------------------------
 # Engine flow
 # ---------------------------------------------------------------------------
@@ -1225,3 +1245,140 @@ class TestRulePaperActions:
 
         assert len(producer.published) == 1
         assert any(message["level"] == "exception" for message in logger.messages)
+
+
+class TestImbalanceRules:
+    async def test_above_rule_fires_when_bids_dominate(self) -> None:
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[
+                rule_dict(
+                    comparator="book_imbalance_above",
+                    threshold=0.5,
+                    window_seconds=None,
+                )
+            ],
+            producer=producer,
+        )
+
+        await engine._process(depth_payload(imbalance=0.6))
+
+        assert len(producer.published) == 1
+        _, key, trigger = producer.published[0]
+        assert key == "BTCUSDT"
+        assert trigger["comparator"] == "book_imbalance_above"
+        assert trigger["current_value"] == pytest.approx(0.6)
+
+    async def test_below_rule_fires_when_asks_dominate(self) -> None:
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[
+                rule_dict(
+                    comparator="book_imbalance_below",
+                    threshold=-0.5,
+                    window_seconds=None,
+                )
+            ],
+            producer=producer,
+        )
+
+        await engine._process(depth_payload(imbalance=-0.7))
+
+        assert len(producer.published) == 1
+        assert producer.published[0][2]["current_value"] == pytest.approx(-0.7)
+
+    async def test_out_of_range_imbalance_is_ignored(self) -> None:
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[
+                rule_dict(
+                    comparator="book_imbalance_above",
+                    threshold=0.5,
+                    window_seconds=None,
+                )
+            ],
+            producer=producer,
+        )
+
+        await engine._process(depth_payload(imbalance=1.5))
+
+        assert producer.published == []
+
+    async def test_only_the_event_tenants_rules_are_considered(self) -> None:
+        # The fake session applies the same tenant predicate the SQL carries:
+        # depth history is tenant-scoped, so another tenant's rule can never
+        # read this book.
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[
+                rule_dict(
+                    id="rule-a",
+                    tenant_id="tenant-1",
+                    comparator="book_imbalance_above",
+                    threshold=0.5,
+                    window_seconds=None,
+                ),
+                rule_dict(
+                    id="rule-b",
+                    tenant_id="tenant-2",
+                    comparator="book_imbalance_above",
+                    threshold=0.5,
+                    window_seconds=None,
+                ),
+            ],
+            producer=producer,
+            filter_fn=lambda rules: [
+                rule for rule in rules if rule["tenant_id"] == "tenant-1"
+            ],
+        )
+
+        await engine._process(depth_payload(tenant_id="tenant-1", imbalance=0.6))
+
+        assert len(producer.published) == 1
+        assert producer.published[0][2]["tenant_id"] == "tenant-1"
+        assert producer.published[0][2]["rule_id"] == "rule-a"
+
+    async def test_depth_event_persists_observation(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        recorded: list[dict[str, Any]] = []
+
+        async def fake_record(*args: Any, **kwargs: Any) -> None:
+            recorded.append(kwargs)
+
+        monkeypatch.setattr("app.infra.consumer.record_imbalance", fake_record)
+        engine = make_engine()
+
+        await engine._process(depth_payload(imbalance=0.25))
+
+        assert recorded == [
+            {
+                "tenant_id": "tenant-1",
+                "symbol": "BTCUSDT",
+                "ts_ms": 1_710_000_000_000,
+                "imbalance": 0.25,
+                "maxlen": engine._imbalances.maxlen,
+            }
+        ]
+
+    async def test_imbalance_trigger_does_not_trade(self) -> None:
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[
+                rule_dict(
+                    comparator="book_imbalance_above",
+                    threshold=0.5,
+                    window_seconds=None,
+                    paper_action="buy",
+                    paper_portfolio_id="paper-1",
+                )
+            ],
+            producer=producer,
+        )
+        trader = FakePaperTrader()
+        engine._paper_trader = trader  # type: ignore[assignment]
+
+        await engine._process(depth_payload(imbalance=0.6))
+
+        assert len(producer.published) == 1
+        assert trader.calls == [], "a depth trigger has no candle price to fill at"

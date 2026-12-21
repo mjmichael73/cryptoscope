@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from cryptoscope_shared.comparators import (
+    BOOK_IMBALANCE_COMPARATORS,
     FUNDING_COMPARATORS,
     LIQUIDATION_COMPARATORS,
     Comparator,
@@ -12,6 +13,7 @@ from cryptoscope_shared.comparators import (
 from cryptoscope_shared.events import (
     ALERT_RULE_DELETED,
     CANDLE_UPDATED,
+    DEPTH_UPDATED,
     LIQUIDATION_UPDATED,
     DomainEvent,
 )
@@ -26,11 +28,14 @@ from app.domain.evaluation import (
     evaluate_spread,
     spread_symbols,
 )
+from app.domain.imbalance import evaluate_imbalance
 from app.domain.liquidations import evaluate_liquidation
 from app.domain.models import AlertRule, AlertRuleStatus
 from app.infra.db import AlertRuleModel, AlertTriggerModel
 from app.infra.history import PriceHistory
 from app.infra.history_store import record_close
+from app.infra.imbalance_history import ImbalanceHistory
+from app.infra.imbalance_store import record_imbalance
 from app.infra.liquidation_history import LiquidationHistory
 from app.infra.liquidation_store import record_liquidation
 from app.infra.notification_store import enqueue_for_trigger
@@ -58,6 +63,7 @@ class AlertEngine:
         dispatcher: NotificationDispatcher | None = None,
         history: PriceHistory | None = None,
         liquidations: LiquidationHistory | None = None,
+        imbalances: ImbalanceHistory | None = None,
         paper_trader: PaperTrader | None = None,
     ):
         self._consumer = consumer
@@ -68,6 +74,7 @@ class AlertEngine:
         self._dispatcher = dispatcher or NotificationDispatcher()
         self._history = history or PriceHistory()
         self._liquidations = liquidations or LiquidationHistory()
+        self._imbalances = imbalances or ImbalanceHistory()
         self._paper_trader = paper_trader
 
     async def run(self) -> None:
@@ -91,6 +98,8 @@ class AlertEngine:
             await self._evaluate_candle_event(event)
         elif event.event_type == LIQUIDATION_UPDATED:
             await self._evaluate_liquidation_event(event)
+        elif event.event_type == DEPTH_UPDATED:
+            await self._evaluate_depth_event(event)
         elif event.event_type == ALERT_RULE_DELETED:
             await self._mark_rule_deleted(event)
         elif event.event_type in ("watchlist_created", "alert_rule_created"):
@@ -324,6 +333,65 @@ class AlertEngine:
                 select(AlertRuleModel).where(
                     AlertRuleModel.symbol == symbol,
                     AlertRuleModel.comparator.in_(sorted(LIQUIDATION_COMPARATORS)),
+                    AlertRuleModel.status == "active",
+                )
+            )
+            return [self._to_rule(m) for m in result.scalars().all()]
+
+    async def _evaluate_depth_event(self, event: DomainEvent) -> None:
+        """Fold one depth snapshot into history and evaluate imbalance rules.
+
+        Unlike the market-wide forced-order feed, depth series are stored per
+        tenant, so only the event tenant's rules are considered: a rule can
+        never read another tenant's book history. The event carries no candle,
+        so a rule's paper action does not run here.
+        """
+        symbol = str(event.data.get("symbol", ""))
+        ts_ms = int(event.data.get("ts_millis") or event.timestamp or 0)
+        imbalance = float(event.data.get("imbalance", 0.0) or 0.0)
+        tenant_id = event.tenant_id
+        if (
+            not symbol
+            or not tenant_id
+            or ts_ms <= 0
+            or imbalance != imbalance  # NaN
+            or not -1.0 <= imbalance <= 1.0
+        ):
+            return
+
+        self._imbalances.append(tenant_id, symbol, ts_ms, imbalance)
+        try:
+            await record_imbalance(
+                self._session_factory,
+                tenant_id=tenant_id,
+                symbol=symbol,
+                ts_ms=ts_ms,
+                imbalance=imbalance,
+                maxlen=self._imbalances.maxlen,
+            )
+        except Exception:
+            self._logger.exception("failed to persist imbalance", symbol=symbol)
+
+        points = self._imbalances.points(tenant_id, symbol)
+        for rule in await self._fetch_imbalance_rules(tenant_id, symbol):
+            if await self._cooldown_active(rule):
+                self._log_cooldown(rule)
+                continue
+            triggered, current_value = evaluate_imbalance(
+                rule.comparator.value, rule.threshold, points
+            )
+            if triggered:
+                await self._fire_trigger(rule, current_value, tenant_id)
+
+    async def _fetch_imbalance_rules(
+        self, tenant_id: str, symbol: str
+    ) -> list[AlertRule]:
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(AlertRuleModel).where(
+                    AlertRuleModel.tenant_id == tenant_id,
+                    AlertRuleModel.symbol == symbol,
+                    AlertRuleModel.comparator.in_(sorted(BOOK_IMBALANCE_COMPARATORS)),
                     AlertRuleModel.status == "active",
                 )
             )

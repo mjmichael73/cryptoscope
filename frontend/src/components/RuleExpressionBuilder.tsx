@@ -20,6 +20,8 @@ export const COMPARATORS: { value: Comparator; label: string }[] = [
   { value: "funding_below", label: "Funding below (rate)" },
   { value: "liquidation_above", label: "Liquidation net above (quote)" },
   { value: "liquidation_below", label: "Liquidation net below (quote)" },
+  { value: "book_imbalance_above", label: "Book imbalance above (−1…1)" },
+  { value: "book_imbalance_below", label: "Book imbalance below (−1…1)" },
 ];
 
 const MAX_DEPTH = 3;

@@ -120,3 +120,26 @@ type LiquidationUpdatedEvent struct {
 	Data        Liquidation `json:"data"`
 	Timestamp   int64       `json:"timestamp"`
 }
+
+// DepthImbalance is the scalar summary of one depth snapshot published to the
+// domain-events topic: the resting-size imbalance in [-1, 1], positive when
+// bids dominate, with each side's total size.
+type DepthImbalance struct {
+	Symbol    string  `json:"symbol"`
+	TsMillis  int64   `json:"ts_millis"`
+	Imbalance float64 `json:"imbalance"`
+	BidSize   float64 `json:"bid_size"`
+	AskSize   float64 `json:"ask_size"`
+}
+
+// DepthUpdatedEvent is the domain event published to Kafka when a depth
+// snapshot is persisted, so the alert service can evaluate book-imbalance
+// comparators. The wire format must match cryptoscope_shared.events.DomainEvent
+// so the Python alert-service can deserialize it.
+type DepthUpdatedEvent struct {
+	EventType   string         `json:"event_type"`
+	AggregateID string         `json:"aggregate_id"`
+	TenantID    string         `json:"tenant_id"`
+	Data        DepthImbalance `json:"data"`
+	Timestamp   int64          `json:"timestamp"`
+}

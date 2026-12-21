@@ -1170,3 +1170,34 @@ def test_liquidation_window_expires_old_orders() -> None:
     assert values[0] == -1000.0
     assert result["triggers"][-1]["open_time_ms"] == 5 * MINUTE
     assert all(value <= -500.0 for value in values)
+
+
+def test_imbalance_rule_reads_the_newest_stored_snapshot() -> None:
+    result = run_backtest(
+        comparator="book_imbalance_above",
+        threshold=0.5,
+        window_seconds=None,
+        cooldown_seconds=300,
+        closes=_series([100, 101, 102, 103]),
+        interval="1m",
+        imbalances=[(0, 0.1), (MINUTE + 1_000, 0.7), (3 * MINUTE, 0.2)],
+    )
+
+    # Bar 1 still sees 0.1 (0.7 arrives a second later); bar 2 sees 0.7.
+    assert result["trigger_count"] == 1
+    assert result["triggers"][0]["open_time_ms"] == 2 * MINUTE
+    assert result["triggers"][0]["value"] == 0.7
+    assert result["evaluation"] == "imbalance_based"
+
+
+def test_imbalance_rule_without_feed_data_never_triggers() -> None:
+    result = run_backtest(
+        comparator="book_imbalance_below",
+        threshold=0.0,
+        window_seconds=None,
+        cooldown_seconds=300,
+        closes=_series([100, 101, 102]),
+        interval="1m",
+    )
+
+    assert result["trigger_count"] == 0

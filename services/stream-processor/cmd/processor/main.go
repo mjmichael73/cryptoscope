@@ -108,7 +108,7 @@ func main() {
 
 	depthConsumer := kafka.NewConsumerWithTransport(cfg.KafkaBrokers, cfg.DepthTopic, cfg.ConsumerGroup+"-depth", kafkaTransport)
 	defer depthConsumer.Close()
-	depthProc := etl.NewDepth(candles, cfg.TenantID, logger)
+	depthProc := etl.NewDepth(candles, producer, cfg.EventsTopic, cfg.TenantID, logger)
 
 	liquidationConsumer := kafka.NewConsumerWithTransport(cfg.KafkaBrokers, cfg.LiquidationsTopic, cfg.ConsumerGroup+"-liquidations", kafkaTransport)
 	defer liquidationConsumer.Close()
