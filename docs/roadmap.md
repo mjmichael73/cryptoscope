@@ -21,7 +21,7 @@ This page lists only what is open. What is already delivered is inventoried in t
 
 ### Planned phases
 
-Two evaluable-rule gaps stay open; each is independently shippable and should get its own design note and plan before implementation.
+Open phases are tracked in the tables below; each is independently shippable and ships with its own tests, docs, and commit.
 
 #### New feature phases (approved 2026-12-21)
 
@@ -35,17 +35,17 @@ Five features were approved on 2026-12-21. Each is shipped independently, in ord
 | P4 Liquidation heatmap | Delivered | Aggregate stored forced orders into price × time buckets and render them beside the liquidation tape. | An aggregation read endpoint exists and the Market Data page shows the heatmap. |
 | P5 Funding & open-interest history | Delivered | Read endpoints and chart panels for the derivatives samples (funding, open interest, long/short ratio) already stored in PostgreSQL. | History reads are tenant-scoped and charted, with tests. |
 
-#### Liquidation alert comparators
+#### Next feature phases (P6–P10, approved 2026-12-21)
 
-`GET /v1/liquidations` and the liquidation tape are delivered, but no alert comparator reads stored forced orders yet. Add liquidation-notional comparators (with a long/short split) over a rolling series, with the usual cooldown semantics and backtest support.
+Five more features were approved on 2026-12-21, continuing the series above with the same conventions. The two comparator gaps that used to be listed here are now tracked as P6 and P7.
 
-**Done when:** a rule fires on a synthetic liquidation cascade and the engine, route, and cross-tenant tests cover it.
-
-#### Book-imbalance alert comparators
-
-`GET /v1/book-imbalance` and the depth heatmap are delivered, but the imbalance report is not an evaluable rule comparator. Persist the imbalance closes and add `book_imbalance_above` / `book_imbalance_below`.
-
-**Done when:** an alert fires on a synthetic imbalance series and cross-tenant depth can never feed it.
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P6 Liquidation alert comparators | Planned | Alert comparators over stored forced orders: rolling liquidation notional with a long/short split, the usual cooldown semantics, and backtest support. | A rule fires on a synthetic liquidation cascade and the engine, route, and cross-tenant tests cover it. |
+| P7 Book-imbalance alert comparators | Planned | Persist the depth-derived imbalance closes and add `book_imbalance_above` / `book_imbalance_below` comparators. | An alert fires on a synthetic imbalance series and cross-tenant depth can never feed it. |
+| P8 Paper trading bracket orders | Planned | Stop-loss, take-profit, and trailing-stop orders attached to paper entries, evaluated against candle highs/lows so exits are risk-managed. | Each bracket type exits a paper position with a recorded reason, idempotent per candle, with tests per order type. |
+| P9 Strategy walk-forward optimizer | Planned | Grid-sweep strategy parameters with an in-sample/out-of-sample split and an overfit delta, mirroring the alert-rule optimizer. | A queued optimization run returns ranked parameter sets with the overfit delta, and Strategy Lab shows them. |
+| P10 Saved screener screens | Planned | Named, tenant-owned screener filter sets: save, list, load, delete. | Screens persist per tenant through the gateway, with cross-tenant route tests and screener UI to save and load them. |
 
 ## Delivered milestones
 
