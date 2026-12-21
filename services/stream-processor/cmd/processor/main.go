@@ -112,7 +112,7 @@ func main() {
 
 	liquidationConsumer := kafka.NewConsumerWithTransport(cfg.KafkaBrokers, cfg.LiquidationsTopic, cfg.ConsumerGroup+"-liquidations", kafkaTransport)
 	defer liquidationConsumer.Close()
-	liquidationProc := etl.NewLiquidations(candles, cfg.TenantID, logger)
+	liquidationProc := etl.NewLiquidations(candles, producer, cfg.EventsTopic, cfg.TenantID, logger)
 
 	logger.Info("stream processor starting",
 		"topic", cfg.TicksTopic,

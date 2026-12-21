@@ -15,7 +15,12 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain import optimizer
-from app.infra.backtest_worker import load_rule_series, replay_loaded, slice_loaded
+from app.infra.backtest_worker import (
+    load_liquidation_series,
+    load_rule_series,
+    replay_loaded,
+    slice_loaded,
+)
 from app.infra.db import OptimizationRunModel
 from app.infra.optimization_store import (
     claim_next_run,
@@ -82,7 +87,10 @@ class OptimizationWorker:
     ) -> None:
         try:
             result = await optimize_rule(
-                client=client, settings=self._settings, run=run
+                client=client,
+                settings=self._settings,
+                run=run,
+                session_factory=self._session_factory,
             )
             await mark_succeeded(
                 self._session_factory,
@@ -113,6 +121,7 @@ async def optimize_rule(
     client: httpx.AsyncClient,
     settings: Settings,
     run: OptimizationRunModel,
+    session_factory: SessionFactory,
 ) -> dict[str, Any]:
     """Replay one run's grid over both splits and rank the outcomes.
 
@@ -143,6 +152,15 @@ async def optimize_rule(
         comparator=run.comparator,
         expression=run.expression,
         symbol_b=run.symbol_b,
+        liquidations=await load_liquidation_series(
+            session_factory,
+            settings=settings,
+            tenant_id=run.tenant_id,
+            symbol=run.symbol,
+            from_ms=run.from_ms,
+            to_ms=run.to_ms,
+            comparator=run.comparator,
+        ),
     )
 
     rows = []

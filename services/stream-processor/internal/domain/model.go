@@ -108,3 +108,15 @@ type Liquidation struct {
 	Size     float64 `json:"size"`
 	TsMillis int64   `json:"ts_millis"`
 }
+
+// LiquidationUpdatedEvent is the domain event published to Kafka when a
+// forced order is persisted, so the alert service can evaluate liquidation
+// comparators. The wire format must match cryptoscope_shared.events.DomainEvent
+// so the Python alert-service can deserialize it.
+type LiquidationUpdatedEvent struct {
+	EventType   string      `json:"event_type"`
+	AggregateID string      `json:"aggregate_id"`
+	TenantID    string      `json:"tenant_id"`
+	Data        Liquidation `json:"data"`
+	Timestamp   int64       `json:"timestamp"`
+}

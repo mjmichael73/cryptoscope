@@ -296,6 +296,29 @@ def candle_payload(
     ).to_message()
 
 
+def liquidation_payload(
+    symbol: str = "BTCUSDT",
+    side: str = "long",
+    price: float = 50_000.0,
+    size: float = 2.0,
+    ts_ms: int = 1_710_000_000_000,
+    tenant_id: str = "tenant-1",
+) -> dict[str, Any]:
+    return DomainEvent(
+        event_type="liquidation_updated",
+        aggregate_id=f"{symbol}:{ts_ms}",
+        tenant_id=tenant_id,
+        data={
+            "symbol": symbol,
+            "source": "binance",
+            "side": side,
+            "price": price,
+            "size": size,
+            "ts_millis": ts_ms,
+        },
+    ).to_message()
+
+
 # ---------------------------------------------------------------------------
 # Engine flow
 # ---------------------------------------------------------------------------
@@ -972,6 +995,150 @@ class TestFundingRules:
             DerivativeSample(symbol="BTCUSDT", ts_ms=2, funding_rate=-0.0002)
         )
         assert len(producer.published) == 1
+
+
+class TestLiquidationRules:
+    async def test_long_flush_fires_below_rule(self) -> None:
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[
+                rule_dict(
+                    comparator="liquidation_below",
+                    threshold=-80_000.0,
+                    window_seconds=300,
+                )
+            ],
+            producer=producer,
+        )
+
+        await engine._process(
+            liquidation_payload(side="long", price=50_000.0, size=2.0)
+        )
+
+        assert len(producer.published) == 1
+        _, key, trigger = producer.published[0]
+        assert key == "BTCUSDT"
+        assert trigger["comparator"] == "liquidation_below"
+        assert trigger["current_value"] == pytest.approx(-100_000.0)
+
+    async def test_short_squeeze_fires_above_rule(self) -> None:
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[
+                rule_dict(
+                    comparator="liquidation_above",
+                    threshold=80_000.0,
+                    window_seconds=300,
+                )
+            ],
+            producer=producer,
+        )
+
+        await engine._process(
+            liquidation_payload(side="short", price=50_000.0, size=2.0)
+        )
+
+        assert len(producer.published) == 1
+        assert producer.published[0][2]["current_value"] == pytest.approx(100_000.0)
+
+    async def test_small_order_stays_quiet(self) -> None:
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[
+                rule_dict(
+                    comparator="liquidation_below",
+                    threshold=-80_000.0,
+                    window_seconds=300,
+                )
+            ],
+            producer=producer,
+        )
+
+        await engine._process(
+            liquidation_payload(side="long", price=50_000.0, size=0.5)
+        )
+
+        assert producer.published == []
+
+    async def test_candle_rule_is_not_evaluated_on_the_liquidation_path(self) -> None:
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[rule_dict(comparator="above", threshold=0.0)], producer=producer
+        )
+
+        await engine._process(liquidation_payload())
+
+        assert producer.published == []
+
+    async def test_liquidation_event_persists_order(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        recorded: list[dict[str, Any]] = []
+
+        async def fake_record(*args: Any, **kwargs: Any) -> None:
+            recorded.append(kwargs)
+
+        monkeypatch.setattr("app.infra.consumer.record_liquidation", fake_record)
+        engine = make_engine()
+
+        await engine._process(liquidation_payload())
+
+        assert recorded == [
+            {
+                "tenant_id": "tenant-1",
+                "symbol": "BTCUSDT",
+                "ts_ms": 1_710_000_000_000,
+                "side": "long",
+                "price": 50_000.0,
+                "size": 2.0,
+                "maxlen": engine._liquidations.maxlen,
+            }
+        ]
+
+    async def test_persistence_failure_does_not_stop_evaluation(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def boom(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("database down")
+
+        monkeypatch.setattr("app.infra.consumer.record_liquidation", boom)
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[
+                rule_dict(
+                    comparator="liquidation_below",
+                    threshold=-80_000.0,
+                    window_seconds=300,
+                )
+            ],
+            producer=producer,
+        )
+
+        await engine._process(liquidation_payload())
+
+        assert len(producer.published) == 1
+
+    async def test_liquidation_trigger_does_not_trade(self) -> None:
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[
+                rule_dict(
+                    comparator="liquidation_below",
+                    threshold=-80_000.0,
+                    window_seconds=300,
+                    paper_action="sell",
+                    paper_portfolio_id="paper-1",
+                )
+            ],
+            producer=producer,
+        )
+        trader = FakePaperTrader()
+        engine._paper_trader = trader  # type: ignore[assignment]
+
+        await engine._process(liquidation_payload())
+
+        assert len(producer.published) == 1
+        assert trader.calls == [], "a liquidation trigger has no candle price to fill at"
 
 
 class TestRulePaperActions:

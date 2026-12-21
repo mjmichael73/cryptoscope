@@ -18,6 +18,8 @@ export const COMPARATORS: { value: Comparator; label: string }[] = [
   { value: "absorption", label: "Absorption (volume ×)" },
   { value: "funding_above", label: "Funding above (rate)" },
   { value: "funding_below", label: "Funding below (rate)" },
+  { value: "liquidation_above", label: "Liquidation net above (quote)" },
+  { value: "liquidation_below", label: "Liquidation net below (quote)" },
 ];
 
 const MAX_DEPTH = 3;
@@ -28,6 +30,11 @@ function isSpread(comparator: Comparator): boolean {
 
 function isPctChange(comparator: Comparator): boolean {
   return comparator.startsWith("pct_change");
+}
+
+// Percent-change and liquidation rules both read a rolling time window.
+function needsWindow(comparator: Comparator): boolean {
+  return isPctChange(comparator) || comparator.startsWith("liquidation_");
 }
 
 export function newCondition(symbols: string[]): RuleCondition {
@@ -91,7 +98,7 @@ function joinComparator(comparator: Comparator): string {
 export function summarizeExpression(node: RuleExpression): string {
   if (node.type === "condition") {
     const second = node.symbol_b ? ` / ${node.symbol_b}` : "";
-    const window = isPctChange(node.comparator) && node.window_seconds
+    const window = needsWindow(node.comparator) && node.window_seconds
       ? ` over ${node.window_seconds}s`
       : "";
     return `${node.symbol}${second} ${joinComparator(node.comparator)} ${node.threshold}${window}`;
@@ -362,7 +369,7 @@ function ConditionRow({
           type="number"
           min={60}
           max={86400}
-          disabled={!isPctChange(condition.comparator)}
+          disabled={!needsWindow(condition.comparator)}
           value={condition.window_seconds ?? 3600}
           onChange={(event) =>
             emit({ ...condition, window_seconds: Number(event.target.value) })

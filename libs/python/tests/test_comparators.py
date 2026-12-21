@@ -33,6 +33,8 @@ def test_comparator_covers_every_kind() -> None:
         "absorption",
         "funding_above",
         "funding_below",
+        "liquidation_above",
+        "liquidation_below",
     }
 
 
@@ -83,10 +85,22 @@ def test_spread_comparator_takes_no_window() -> None:
         ("pct_change_below", True),
         ("rsi_above", False),
         ("rsi_below", False),
+        ("liquidation_above", True),
+        ("liquidation_below", True),
     ],
 )
-def test_window_required_only_for_pct_change(comparator: str, expected: bool) -> None:
+def test_window_required_by_comparator(comparator: str, expected: bool) -> None:
     assert window_required(comparator) is expected
+
+
+def test_validate_accepts_liquidation_comparators_with_window() -> None:
+    validate_rule_params("liquidation_above", 300)
+    validate_rule_params("liquidation_below", 300)
+
+
+def test_validate_rejects_liquidation_comparator_without_window() -> None:
+    with pytest.raises(ValueError):
+        validate_rule_params("liquidation_above", None)
 
 
 def test_validate_accepts_pct_change_with_window() -> None:

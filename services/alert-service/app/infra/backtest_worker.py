@@ -11,12 +11,16 @@ import asyncio
 from typing import Any
 
 import httpx
-from cryptoscope_shared.comparators import orderflow_required
+from cryptoscope_shared.comparators import (
+    LIQUIDATION_COMPARATORS,
+    orderflow_required,
+)
 from cryptoscope_shared.expressions import expression_symbols
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain.backtest import run_backtest
 from app.domain.evaluation import expression_uses_orderflow
+from app.domain.liquidations import LiquidationPoint
 from app.infra.backfill import fetch_bars, fetch_closes
 from app.infra.backtest_store import (
     claim_next_run,
@@ -25,6 +29,7 @@ from app.infra.backtest_store import (
     mark_succeeded,
 )
 from app.infra.db import BacktestRunModel
+from app.infra.liquidation_store import load_range
 from app.settings import Settings
 
 # A run older than this lost its worker. It comfortably exceeds a bounded fetch
@@ -81,6 +86,15 @@ class BacktestWorker:
 
     async def _execute(self, run: BacktestRunModel, client: httpx.AsyncClient) -> None:
         try:
+            liquidations = await load_liquidation_series(
+                self._session_factory,
+                settings=self._settings,
+                tenant_id=run.tenant_id,
+                symbol=run.symbol,
+                from_ms=run.from_ms,
+                to_ms=run.to_ms,
+                comparator=run.comparator,
+            )
             result = await evaluate_rule(
                 client=client,
                 settings=self._settings,
@@ -95,6 +109,7 @@ class BacktestWorker:
                 cooldown_seconds=run.cooldown_seconds,
                 expression=run.expression,
                 symbol_b=run.symbol_b,
+                liquidations=liquidations,
             )
             await mark_succeeded(
                 self._session_factory,
@@ -135,6 +150,7 @@ async def evaluate_rule(
     cooldown_seconds: int,
     expression: dict[str, Any] | None,
     symbol_b: str | None,
+    liquidations: list[LiquidationPoint] | None = None,
 ) -> dict[str, Any]:
     """Fetch a rule's series and replay it over the window.
 
@@ -153,6 +169,7 @@ async def evaluate_rule(
         comparator=comparator,
         expression=expression,
         symbol_b=symbol_b,
+        liquidations=liquidations,
     )
     return replay_loaded(
         loaded,
@@ -178,6 +195,7 @@ async def load_rule_series(
     comparator: str,
     expression: dict[str, Any] | None,
     symbol_b: str | None,
+    liquidations: list[LiquidationPoint] | None = None,
 ) -> dict[str, Any]:
     """Fetch every series a rule reads over the window, exactly once.
 
@@ -246,7 +264,36 @@ async def load_rule_series(
         "bars": bars,
         "bar_series": bar_series,
         "expression": expression,
+        "liquidations": liquidations,
     }
+
+
+async def load_liquidation_series(
+    session_factory: SessionFactory,
+    *,
+    settings: Settings,
+    tenant_id: str,
+    symbol: str,
+    from_ms: int,
+    to_ms: int,
+    comparator: str,
+) -> list[LiquidationPoint] | None:
+    """Load the forced orders a replay reads, or None when it reads none.
+
+    Liquidation rules replay against the same stored feed the live engine
+    evaluates, bounded like the in-memory window. Other rules return None so
+    their replay payload is unchanged.
+    """
+    if comparator not in LIQUIDATION_COMPARATORS:
+        return None
+    return await load_range(
+        session_factory,
+        tenant_id=tenant_id,
+        symbol=symbol,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        limit=settings.liquidation_history_maxlen,
+    )
 
 
 def _open_time(row: Any) -> int:
@@ -268,7 +315,7 @@ def slice_loaded(
         return [row for row in rows if from_ms <= _open_time(row) <= to_ms]
 
     sliced = dict(loaded)
-    for key in ("closes", "bars", "closes_b"):
+    for key in ("closes", "bars", "closes_b", "liquidations"):
         if sliced.get(key) is not None:
             sliced[key] = keep(sliced[key])
     for key in ("series", "bar_series"):

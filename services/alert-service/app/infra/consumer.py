@@ -4,8 +4,17 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from cryptoscope_shared.comparators import FUNDING_COMPARATORS, Comparator
-from cryptoscope_shared.events import ALERT_RULE_DELETED, CANDLE_UPDATED, DomainEvent
+from cryptoscope_shared.comparators import (
+    FUNDING_COMPARATORS,
+    LIQUIDATION_COMPARATORS,
+    Comparator,
+)
+from cryptoscope_shared.events import (
+    ALERT_RULE_DELETED,
+    CANDLE_UPDATED,
+    LIQUIDATION_UPDATED,
+    DomainEvent,
+)
 from cryptoscope_shared.expressions import expression_symbols
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -17,10 +26,13 @@ from app.domain.evaluation import (
     evaluate_spread,
     spread_symbols,
 )
+from app.domain.liquidations import evaluate_liquidation
 from app.domain.models import AlertRule, AlertRuleStatus
 from app.infra.db import AlertRuleModel, AlertTriggerModel
 from app.infra.history import PriceHistory
 from app.infra.history_store import record_close
+from app.infra.liquidation_history import LiquidationHistory
+from app.infra.liquidation_store import record_liquidation
 from app.infra.notification_store import enqueue_for_trigger
 from app.infra.notify import NotificationDispatcher
 from app.infra.paper_store import PaperTrader
@@ -45,6 +57,7 @@ class AlertEngine:
         logger: Any,
         dispatcher: NotificationDispatcher | None = None,
         history: PriceHistory | None = None,
+        liquidations: LiquidationHistory | None = None,
         paper_trader: PaperTrader | None = None,
     ):
         self._consumer = consumer
@@ -54,6 +67,7 @@ class AlertEngine:
         self._logger = logger
         self._dispatcher = dispatcher or NotificationDispatcher()
         self._history = history or PriceHistory()
+        self._liquidations = liquidations or LiquidationHistory()
         self._paper_trader = paper_trader
 
     async def run(self) -> None:
@@ -75,6 +89,8 @@ class AlertEngine:
 
         if event.event_type == CANDLE_UPDATED:
             await self._evaluate_candle_event(event)
+        elif event.event_type == LIQUIDATION_UPDATED:
+            await self._evaluate_liquidation_event(event)
         elif event.event_type == ALERT_RULE_DELETED:
             await self._mark_rule_deleted(event)
         elif event.event_type in ("watchlist_created", "alert_rule_created"):
@@ -242,6 +258,76 @@ class AlertEngine:
                 await self._fire_trigger(
                     rule, current_value, tenant_id, candle=(open_time_ms, close)
                 )
+
+    async def _evaluate_liquidation_event(self, event: DomainEvent) -> None:
+        """Fold one forced order into history and evaluate liquidation rules.
+
+        Liquidation rules are not driven by candle events, so they are matched
+        by symbol and comparator across tenants like funding rules: the
+        forced-order feed is market-wide, and each tenant's rule evaluates the
+        same window while its trigger is written under its own tenant. The
+        event carries no candle, so a rule's paper action does not run here.
+        """
+        symbol = str(event.data.get("symbol", ""))
+        side = str(event.data.get("side", ""))
+        ts_ms = int(event.data.get("ts_millis") or event.timestamp or 0)
+        price = float(event.data.get("price", 0.0) or 0.0)
+        size = float(event.data.get("size", 0.0) or 0.0)
+        tenant_id = event.tenant_id
+        if (
+            not symbol
+            or side not in ("long", "short")
+            or ts_ms <= 0
+            or price <= 0
+            or size <= 0
+        ):
+            return
+
+        self._liquidations.append(tenant_id, symbol, ts_ms, side, price, size)
+        # Persist so a restart keeps the window; a database error must not
+        # stop evaluation for the event that just arrived.
+        if tenant_id:
+            try:
+                await record_liquidation(
+                    self._session_factory,
+                    tenant_id=tenant_id,
+                    symbol=symbol,
+                    ts_ms=ts_ms,
+                    side=side,
+                    price=price,
+                    size=size,
+                    maxlen=self._liquidations.maxlen,
+                )
+            except Exception:
+                self._logger.exception(
+                    "failed to persist liquidation", symbol=symbol
+                )
+
+        points = self._liquidations.points(tenant_id, symbol)
+        for rule in await self._fetch_liquidation_rules(symbol):
+            if await self._cooldown_active(rule):
+                self._log_cooldown(rule)
+                continue
+            triggered, current_value = evaluate_liquidation(
+                rule.comparator.value,
+                rule.threshold,
+                rule.window_seconds or 0,
+                points,
+                ts_ms,
+            )
+            if triggered:
+                await self._fire_trigger(rule, current_value, rule.tenant_id)
+
+    async def _fetch_liquidation_rules(self, symbol: str) -> list[AlertRule]:
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(AlertRuleModel).where(
+                    AlertRuleModel.symbol == symbol,
+                    AlertRuleModel.comparator.in_(sorted(LIQUIDATION_COMPARATORS)),
+                    AlertRuleModel.status == "active",
+                )
+            )
+            return [self._to_rule(m) for m in result.scalars().all()]
 
     def _log_cooldown(self, rule: AlertRule) -> None:
         self._logger.debug(

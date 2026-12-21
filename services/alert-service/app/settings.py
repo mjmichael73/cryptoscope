@@ -67,6 +67,13 @@ class Settings(BaseServiceSettings):
         default=10080, alias="PRICE_HISTORY_RETENTION_MAXLEN"
     )
 
+    # Forced orders retained per (tenant, symbol) for the liquidation
+    # comparators, in memory and in PostgreSQL. A cascade emits many orders,
+    # so this is deliberately larger than the close history.
+    liquidation_history_maxlen: int = Field(
+        default=10000, alias="LIQUIDATION_HISTORY_MAXLEN"
+    )
+
     @model_validator(mode="after")
     def _retention_covers_evaluation_window(self) -> Settings:
         if self.price_history_retention_maxlen < self.price_history_maxlen:

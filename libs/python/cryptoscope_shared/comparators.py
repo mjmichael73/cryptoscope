@@ -32,6 +32,11 @@ Semantics (evaluated by the alert service over a rolling series of closes):
 - ``funding_above`` / ``funding_below`` — the newest perpetual funding rate
   (a fraction, e.g. ``0.0001`` is 1 bp per 8h period) vs threshold. Evaluated
   on the derivatives sample cadence, not the candle stream.
+- ``liquidation_above`` / ``liquidation_below`` — net forced-order notional in
+  the last ``window_seconds`` (short liquidations minus long liquidations:
+  positive is forced buying from a short squeeze, negative is forced selling
+  from a long flush) vs threshold. Evaluated on liquidation events, not the
+  candle stream.
 
 Spread comparators need a second symbol (``symbol_b``) and never take a
 ``window_seconds`` baseline; the baseline is the aligned history both series
@@ -70,6 +75,8 @@ class Comparator(str, Enum):
     ABSORPTION = "absorption"
     FUNDING_ABOVE = "funding_above"
     FUNDING_BELOW = "funding_below"
+    LIQUIDATION_ABOVE = "liquidation_above"
+    LIQUIDATION_BELOW = "liquidation_below"
 
 
 SPREAD_COMPARATORS = {
@@ -101,6 +108,13 @@ FUNDING_COMPARATORS = {
     Comparator.FUNDING_BELOW.value,
 }
 
+# Liquidation comparators read the forced-order feed over a rolling window, so
+# they are evaluated when a liquidation event arrives, not on candle events.
+LIQUIDATION_COMPARATORS = {
+    Comparator.LIQUIDATION_ABOVE.value,
+    Comparator.LIQUIDATION_BELOW.value,
+}
+
 
 def orderflow_required(comparator: str) -> bool:
     """Whether the comparator needs volume and taker-split history."""
@@ -114,7 +128,12 @@ def spread_pair_required(comparator: str) -> bool:
 
 def window_required(comparator: str) -> bool:
     """Whether the comparator needs a ``window_seconds`` parameter."""
-    return comparator in (Comparator.PCT_CHANGE_ABOVE.value, Comparator.PCT_CHANGE_BELOW.value)
+    return comparator in (
+        Comparator.PCT_CHANGE_ABOVE.value,
+        Comparator.PCT_CHANGE_BELOW.value,
+        Comparator.LIQUIDATION_ABOVE.value,
+        Comparator.LIQUIDATION_BELOW.value,
+    )
 
 
 def validate_rule_params(

@@ -41,7 +41,7 @@ Five more features were approved on 2026-12-21, continuing the series above with
 
 | Phase | Status | Scope | Done when |
 | --- | --- | --- | --- |
-| P6 Liquidation alert comparators | Planned | Alert comparators over stored forced orders: rolling liquidation notional with a long/short split, the usual cooldown semantics, and backtest support. | A rule fires on a synthetic liquidation cascade and the engine, route, and cross-tenant tests cover it. |
+| P6 Liquidation alert comparators | Delivered | Alert comparators over stored forced orders: rolling liquidation notional with a long/short split, the usual cooldown semantics, and backtest support. | A rule fires on a synthetic liquidation cascade and the engine, route, and cross-tenant tests cover it. |
 | P7 Book-imbalance alert comparators | Planned | Persist the depth-derived imbalance closes and add `book_imbalance_above` / `book_imbalance_below` comparators. | An alert fires on a synthetic imbalance series and cross-tenant depth can never feed it. |
 | P8 Paper trading bracket orders | Planned | Stop-loss, take-profit, and trailing-stop orders attached to paper entries, evaluated against candle highs/lows so exits are risk-managed. | Each bracket type exits a paper position with a recorded reason, idempotent per candle, with tests per order type. |
 | P9 Strategy walk-forward optimizer | Planned | Grid-sweep strategy parameters with an in-sample/out-of-sample split and an overfit delta, mirroring the alert-rule optimizer. | A queued optimization run returns ranked parameter sets with the overfit delta, and Strategy Lab shows them. |
@@ -71,6 +71,7 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-21.** Paper portfolio analytics (phase P3): a pure metrics module (win rate, profit factor, expectancy, average R, per-trade Sharpe, max drawdown, realized equity curve) served at `GET /v1/paper-portfolios/{id}/analytics` and rendered with an equity sparkline in Strategy Lab.
 - **2026-12-21.** Liquidation heatmap (phase P4): a pure price × time notional bucketing of forced orders served at `GET /v1/liquidations/heatmap` (long/short split per cell, capped grid) and drawn beside the liquidation tape on the Market Data page.
 - **2026-12-21.** Funding & open-interest history (phase P5): the existing `GET /v1/derivatives` read was reconciled as already shipped; the Funding & derivatives panel now charts open-interest and long/short history beside funding, and the read has route and store tests (newest-page ordering, `since_ms`, tenant requirement, limit bounds).
+- **2026-12-21.** Liquidation alert comparators (phase P6): `stream-processor` now publishes `liquidation_updated` domain events, and `alert-service` keeps a bounded forced-order window (in memory, mirrored to the new `liquidation_history` table, migration `0027_liquidation_history`) that evaluates `liquidation_above`/`liquidation_below` rules on each forced order. Net notional is short minus long, so a short squeeze is positive and a long flush negative. Backtests, the replay-trigger route, and the optimizer replay the stored feed at candle closes; the comparators are rejected inside composite expressions because those are candle-driven.
 
 ## Conventions
 

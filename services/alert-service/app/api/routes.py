@@ -76,7 +76,7 @@ from app.infra.backfill_store import (
     retry_job,
 )
 from app.infra.backtest_store import cancel_run, create_run, get_run, list_runs, retry_run
-from app.infra.backtest_worker import evaluate_rule
+from app.infra.backtest_worker import evaluate_rule, load_liquidation_series
 from app.infra.db import (
     AlertRuleModel,
     AlertTriggerModel,
@@ -435,6 +435,15 @@ async def replay_rule_triggers(
         )
 
     async with httpx.AsyncClient(timeout=60.0) as client:
+        liquidations = await load_liquidation_series(
+            session_factory,
+            settings=request.app.state.settings,
+            tenant_id=tenant.id,
+            symbol=rule.symbol,
+            from_ms=payload.from_ms,
+            to_ms=payload.to_ms,
+            comparator=rule.comparator,
+        )
         evaluation = await evaluate_rule(
             client=client,
             settings=request.app.state.settings,
@@ -449,6 +458,7 @@ async def replay_rule_triggers(
             cooldown_seconds=rule.cooldown_seconds,
             expression=rule.expression,
             symbol_b=rule.symbol_b,
+            liquidations=liquidations,
         )
     return ReplayTriggersOut(
         rule_id=rule.id,

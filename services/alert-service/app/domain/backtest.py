@@ -17,6 +17,7 @@ import bisect
 import itertools
 from typing import Any
 
+from cryptoscope_shared.comparators import LIQUIDATION_COMPARATORS
 from cryptoscope_shared.expressions import expression_symbols
 
 from app.domain.evaluation import (
@@ -30,6 +31,7 @@ from app.domain.evaluation import (
     evaluate_expression,
     evaluate_spread,
 )
+from app.domain.liquidations import LiquidationPoint, evaluate_liquidation
 
 INTERVAL_MS = {
     "1m": 60_000,
@@ -60,6 +62,11 @@ ORDERFLOW_NOTE = (
     "Order-flow conditions are evaluated on the candle's volume and taker "
     "split as well as its close. Candles are built from polled price "
     "snapshots, so intrabar path, fills and stop losses are not simulated."
+)
+
+LIQUIDATION_NOTE = (
+    "Liquidation conditions are evaluated on the stored forced-order feed at "
+    "each candle close; the candle supplies the clock and forward returns only."
 )
 
 
@@ -94,6 +101,10 @@ def _required_bars(
         return DIVERGENCE_LOOKBACK + 2
     if comparator == "absorption":
         return ABSORPTION_BASELINE_BARS + 2
+    if comparator in LIQUIDATION_COMPARATORS:
+        # The window is time-based over forced orders, not candle closes, so
+        # candle warm-up is just the previous bar for the trigger record.
+        return 2
     if comparator in ("pct_change_above", "pct_change_below"):
         window_ms = max(window_seconds or 0, 0) * 1000
         return max(2, window_ms // INTERVAL_MS[interval] + 2)
@@ -136,6 +147,7 @@ def run_backtest(
     symbol_b: str | None = None,
     bars: list[Bar] | None = None,
     bar_series: dict[str, list[Bar]] | None = None,
+    liquidations: list[LiquidationPoint] | None = None,
 ) -> dict[str, Any]:
     """Replay one rule over ``closes`` (oldest first) and return its metrics.
 
@@ -183,6 +195,11 @@ def run_backtest(
     triggers: list[dict[str, Any]] = []
     last_trigger_ms: int | None = None
 
+    # Forced orders, oldest first, and their times for window bisects. Only the
+    # points inside the rule's window are handed to the pure evaluator per bar.
+    liquidation_points = liquidations or []
+    liquidation_times = [point[0] for point in liquidation_points]
+
     for index, (open_time_ms, close) in enumerate(closes):
         if expression is not None:
             truncated = {
@@ -218,16 +235,31 @@ def run_backtest(
                 )
             matched_symbol = None
         else:
-            start = max(0, index - history_maxlen + 1)
-            bar_slice = bars[start : index + 1] if bars else None
-            triggered, value = evaluate(
-                comparator,
-                threshold,
-                window_seconds,
-                closes[start : index + 1],
-                bar_slice,
-            )
-            matched_symbol = None
+            if comparator in LIQUIDATION_COMPARATORS:
+                window_ms = max(window_seconds or 0, 0) * 1000
+                start_index = bisect.bisect_left(
+                    liquidation_times, open_time_ms - window_ms
+                )
+                end_index = bisect.bisect_right(liquidation_times, open_time_ms)
+                triggered, value = evaluate_liquidation(
+                    comparator,
+                    threshold,
+                    window_seconds or 0,
+                    liquidation_points[start_index:end_index],
+                    open_time_ms,
+                )
+                matched_symbol = None
+            else:
+                start = max(0, index - history_maxlen + 1)
+                bar_slice = bars[start : index + 1] if bars else None
+                triggered, value = evaluate(
+                    comparator,
+                    threshold,
+                    window_seconds,
+                    closes[start : index + 1],
+                    bar_slice,
+                )
+                matched_symbol = None
         if not triggered:
             continue
         if last_trigger_ms is not None and open_time_ms - last_trigger_ms < cooldown_ms:
@@ -245,6 +277,7 @@ def run_backtest(
 
     effective_cap = baseline if closes_b is not None else history_maxlen
     carries_orderflow = bars is not None or bool(bar_series)
+    liquidation_based = comparator in LIQUIDATION_COMPARATORS
     metrics: dict[str, Any] = {
         "bars": len(closes),
         "trigger_count": len(trigger_indices),
@@ -260,8 +293,16 @@ def run_backtest(
             closes, trigger_indices, HORIZONS[-1][1] // interval_ms
         ),
         "longest_quiet_seconds": _longest_quiet_seconds(closes, trigger_indices),
-        "evaluation": "close_and_orderflow" if carries_orderflow else EVALUATION,
-        "note": ORDERFLOW_NOTE if carries_orderflow else CLOSE_ONLY_NOTE,
+        "evaluation": (
+            "liquidation_based"
+            if liquidation_based
+            else ("close_and_orderflow" if carries_orderflow else EVALUATION)
+        ),
+        "note": (
+            LIQUIDATION_NOTE
+            if liquidation_based
+            else (ORDERFLOW_NOTE if carries_orderflow else CLOSE_ONLY_NOTE)
+        ),
     }
     if closes_b is not None:
         # Forward returns above are measured on the primary leg's closes; say

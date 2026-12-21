@@ -28,6 +28,7 @@ Last reviewed: **December 21, 2026** against the checked-in source and the route
 | Raw tick archive | `stream-processor` → MongoDB `raw_ticks` | Audit and replay source |
 | Dead-letter handling | `stream-processor` → `market.ticks.dlq` | Unparseable payloads keep source coordinates and original bytes |
 | Candle events for downstream consumers | `stream-processor` → `domain.events` | `candle_updated` drives alert evaluation and paper trading |
+| Liquidation events for downstream consumers | `stream-processor` → `domain.events` | `liquidation_updated` drives liquidation alert comparators; the alert service mirrors the feed into `liquidation_history` |
 | Derivatives samples (funding, open interest, long/short ratio) | `alert-service` poller → PostgreSQL | Binance USD-M, opt-in (`DERIVATIVES_POLL_ENABLED`), one row per symbol per poll |
 
 ## 2. Market analytics and charting
@@ -66,7 +67,7 @@ The Market Data page renders the candle chart with overlays and panes, depth lad
 | --- | --- | --- |
 | Alert rule management | `POST/DELETE /v1/alert-rules`, `GET /v1/alert-rules` (+ `/{id}`) | Tenant-owned in PostgreSQL |
 | Rule templates | `GET /v1/alert-templates` | Offered in the Alert Rules builder |
-| Comparator families | in the rule payload | Price (`above`, `below`, crossings, percent change), momentum (`rsi_*`), order flow (`delta_divergence`, `absorption`), cross-venue spread (`spread_*`), funding (`funding_above/below`) |
+| Comparator families | in the rule payload | Price (`above`, `below`, crossings, percent change), momentum (`rsi_*`), order flow (`delta_divergence`, `absorption`), cross-venue spread (`spread_*`), funding (`funding_above/below`), liquidations (`liquidation_above/below`, net forced-order notional over a rolling window) |
 | Composite rules | rule `expression` | AND/OR/NOT tree, bounded (10 nodes, depth 3, 5 symbols) |
 | Trigger history | `GET /v1/triggers`, `POST /v1/triggers/{id}/ack`, `DELETE /v1/triggers`, `GET /v1/alert-insights` | Alert Triggers page |
 | Per-rule notification routing | `/v1/notification-channels`, `/v1/alert-rules/{id}/channels` | Email, Slack, Telegram, webhook; secrets encrypted |

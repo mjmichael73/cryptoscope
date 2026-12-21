@@ -715,7 +715,9 @@ export type Comparator =
   | "delta_divergence"
   | "absorption"
   | "funding_above"
-  | "funding_below";
+  | "funding_below"
+  | "liquidation_above"
+  | "liquidation_below";
 
 export type RuleCondition = {
   type: "condition";

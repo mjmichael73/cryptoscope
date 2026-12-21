@@ -119,7 +119,11 @@ def _rule_cmd(key: str, comparator: str = "above", **overrides):
 )
 async def test_create_alert_rule_accepts_every_shared_comparator(repo, publisher, comparator):
     service = CommandService(repo, publisher)
-    window = 3600 if comparator.startswith("pct_change") else None
+    window = (
+        3600
+        if comparator.startswith("pct_change") or comparator.startswith("liquidation")
+        else None
+    )
     pair = {"symbol_b": "BTCUSD"} if comparator.startswith("spread_") else {}
     rule_id = await service.create_alert_rule(
         _rule_cmd(f"k-{comparator}", comparator, window_seconds=window, **pair)

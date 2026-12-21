@@ -26,6 +26,7 @@ import math
 from typing import Any
 
 from cryptoscope_shared.comparators import (
+    LIQUIDATION_COMPARATORS,
     spread_pair_required,
     validate_rule_params,
     window_required,
@@ -162,6 +163,14 @@ def _validate_condition(node: dict[str, Any], state: _Budget, *, path: str) -> N
         isinstance(window_seconds, bool) or not isinstance(window_seconds, int)
     ):
         raise ExpressionError(f"{path}.window_seconds must be an integer or null")
+    if comparator in LIQUIDATION_COMPARATORS:
+        # A composite expression is evaluated on candle events, which carry no
+        # forced-order feed; accepting it here would create a rule that can
+        # never fire. Flat liquidation rules are the supported shape.
+        raise ExpressionError(
+            f"{path}: {comparator} is evaluated on the liquidation feed and "
+            "cannot be part of a composite expression"
+        )
     try:
         validate_rule_params(comparator, window_seconds, float(threshold))
     except ValueError as exc:

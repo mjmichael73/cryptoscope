@@ -1110,3 +1110,63 @@ async def test_composite_worker_marks_a_run_failed_when_a_series_fetch_fails(
     await _worker()._execute(_run(expression=expression), client=None)  # type: ignore[arg-type]
 
     assert "query-service unavailable" in recorded["error"]
+
+
+# ---------------------------------------------------------------------------
+# Liquidation replay
+# ---------------------------------------------------------------------------
+
+
+def test_liquidation_rule_replays_the_forced_order_window() -> None:
+    result = run_backtest(
+        comparator="liquidation_below",
+        threshold=-500.0,
+        window_seconds=300,
+        cooldown_seconds=300,
+        closes=_series([100, 101, 102, 103]),
+        interval="1m",
+        liquidations=[
+            (0, "long", 100.0, 2.0),  # -200 at bar 0
+            (MINUTE, "long", 100.0, 4.0),  # -600 total at bar 1
+        ],
+    )
+
+    assert result["trigger_count"] == 1
+    assert result["triggers"][0]["open_time_ms"] == MINUTE
+    assert result["triggers"][0]["value"] == -600.0
+    assert result["evaluation"] == "liquidation_based"
+
+
+def test_liquidation_rule_without_feed_data_never_triggers() -> None:
+    result = run_backtest(
+        comparator="liquidation_above",
+        threshold=0.0,
+        window_seconds=300,
+        cooldown_seconds=300,
+        closes=_series([100, 101, 102]),
+        interval="1m",
+    )
+
+    assert result["trigger_count"] == 0
+
+
+def test_liquidation_window_expires_old_orders() -> None:
+    # One big order at t=0; six minutes later it has left the 5 minute window,
+    # so the small fresh order alone no longer crosses the threshold.
+    result = run_backtest(
+        comparator="liquidation_below",
+        threshold=-500.0,
+        window_seconds=300,
+        cooldown_seconds=0,
+        closes=_series([100, 101, 102, 103, 104, 105, 106, 107]),
+        interval="1m",
+        liquidations=[
+            (0, "long", 100.0, 10.0),
+            (6 * MINUTE, "long", 100.0, 1.0),
+        ],
+    )
+
+    values = [trigger["value"] for trigger in result["triggers"]]
+    assert values[0] == -1000.0
+    assert result["triggers"][-1]["open_time_ms"] == 5 * MINUTE
+    assert all(value <= -500.0 for value in values)

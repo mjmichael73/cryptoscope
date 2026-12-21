@@ -21,6 +21,8 @@ from app.infra.db import build_engine, build_session_factory
 from app.infra.derivatives_store import DerivativePoller
 from app.infra.history import PriceHistory
 from app.infra.history_store import load_recent
+from app.infra.liquidation_history import LiquidationHistory
+from app.infra.liquidation_store import load_recent as load_recent_liquidations
 from app.infra.market_digest_store import MarketDigestWorker
 from app.infra.notification_worker import NotificationWorker
 from app.infra.notify import (
@@ -78,6 +80,19 @@ async def lifespan(app: FastAPI) -> Any:
         logger.exception("failed to restore price history, starting warm")
     app.state.price_history = history
 
+    # Forced orders behind the liquidation comparators, restored the same way
+    # so a restart keeps the rolling window instead of starting empty.
+    liquidations = LiquidationHistory(maxlen=settings.liquidation_history_maxlen)
+    try:
+        liquidation_rows = await load_recent_liquidations(
+            app.state.session_factory, settings.liquidation_history_maxlen
+        )
+        liquidations.restore(liquidation_rows)
+        logger.info("liquidation history restored", orders=len(liquidation_rows))
+    except Exception:
+        logger.exception("failed to restore liquidation history, starting warm")
+    app.state.liquidation_history = liquidations
+
     # Paper portfolios follow saved strategies on the same candle stream; the
     # loop persists positions and fills so an open trade survives a restart.
     paper_trader = PaperTrader(
@@ -94,6 +109,7 @@ async def lifespan(app: FastAPI) -> Any:
         app.state.session_factory,
         logger,
         history=history,
+        liquidations=liquidations,
         paper_trader=paper_trader,
     )
     engine_task = asyncio.create_task(alert_engine.run())

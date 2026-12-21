@@ -93,6 +93,25 @@ class PriceHistoryModel(Base):
     close: Mapped[float] = mapped_column(Float, nullable=False)
 
 
+class LiquidationHistoryModel(Base):
+    """Persisted forced orders the liquidation comparators replay.
+
+    The alert service only reads and writes this table; its schema is created
+    by the command service's migration chain, like ``price_history``. The key
+    is the forced order's identity, so a redelivered Kafka record converges
+    instead of counting twice.
+    """
+
+    __tablename__ = "liquidation_history"
+
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    ts_ms: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    side: Mapped[str] = mapped_column(String(8), primary_key=True)
+    price: Mapped[float] = mapped_column(Float, primary_key=True)
+    size: Mapped[float] = mapped_column(Float, primary_key=True)
+
+
 class BackfillJobModel(Base):
     """A queued admin price-history backfill and its progress."""
 

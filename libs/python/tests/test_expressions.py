@@ -77,6 +77,17 @@ def test_window_rules_follow_the_shared_comparator_contract() -> None:
         validate_expression(condition(comparator="pct_change_above", window_seconds=None))
     with pytest.raises(ExpressionError, match="does not take window_seconds"):
         validate_expression(condition(window_seconds=3600))
+
+
+def test_liquidation_condition_is_rejected_in_expressions() -> None:
+    # A composite expression is evaluated on candle events, which carry no
+    # forced-order feed, so accepting one would create a rule that never fires.
+    with pytest.raises(ExpressionError, match="cannot be part of a composite expression"):
+        validate_expression(
+            condition(
+                comparator="liquidation_above", threshold=1000, window_seconds=300
+            )
+        )
     with pytest.raises(ExpressionError, match="between 60 and 86400"):
         validate_expression(condition(comparator="pct_change_above", window_seconds=10))
 

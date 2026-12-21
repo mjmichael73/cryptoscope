@@ -39,6 +39,11 @@ function isPctChange(value: string): boolean {
   return value.startsWith("pct_change");
 }
 
+// Percent-change and liquidation rules both read a rolling time window.
+function needsWindow(value: string): boolean {
+  return isPctChange(value) || value.startsWith("liquidation_");
+}
+
 function isSpread(value: string): boolean {
   return value.startsWith("spread_");
 }
@@ -363,7 +368,7 @@ export default function AlertRules() {
         comparator,
         threshold: value,
         interval: interval_,
-        window_seconds: isPctChange(comparator) ? parseInt(windowSeconds, 10) : null,
+        window_seconds: needsWindow(comparator) ? parseInt(windowSeconds, 10) : null,
         cooldown_seconds: template?.cooldown_seconds ?? 300,
         paper_action: paperAction ? (paperAction as "buy" | "sell") : null,
         paper_portfolio_id: paperAction ? paperPortfolioId : null,
@@ -588,7 +593,7 @@ export default function AlertRules() {
               required
             />
           </div>
-          <div className={isPctChange(comparator) ? "" : "opacity-40"}>
+          <div className={needsWindow(comparator) ? "" : "opacity-40"}>
             <label className="block text-xs text-gray-500 mb-1">
               Window (s)
             </label>
@@ -597,7 +602,7 @@ export default function AlertRules() {
               type="number"
               value={windowSeconds}
               onChange={(e) => setWindowSeconds(e.target.value)}
-              disabled={!isPctChange(comparator)}
+              disabled={!needsWindow(comparator)}
               min={60}
               max={86400}
             />
