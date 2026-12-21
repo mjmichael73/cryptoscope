@@ -168,9 +168,17 @@ describe('StrategyLab page', () => {
     expect(await screen.findByText('10250.00')).toBeInTheDocument();
     expect(screen.getByText('2.50%')).toBeInTheDocument();
 
+    await user.type(screen.getByLabelText('Stop loss percent'), '2');
+    await user.type(screen.getByLabelText('Take profit percent'), '5');
+    await user.type(screen.getByLabelText('Trailing stop percent'), '3');
+
     await user.click(screen.getByRole('button', { name: 'Paper trade' }));
 
-    expect(createPaperPortfolio).toHaveBeenCalledWith('strategy-1');
+    expect(createPaperPortfolio).toHaveBeenCalledWith('strategy-1', 10_000, {
+      stopLossPct: 2,
+      takeProfitPct: 5,
+      trailingStopPct: 3,
+    });
     expect(listPaperPortfolios).toHaveBeenCalledTimes(2);
   });
 
