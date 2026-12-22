@@ -484,6 +484,28 @@ export interface Strategy {
   created_at: string;
 }
 
+/** One ranked strategy in a side-by-side comparison. */
+export interface StrategyComparisonRow {
+  strategy_id: string;
+  name: string;
+  symbol: string;
+  interval: string;
+  total_return_pct: number;
+  max_drawdown_pct: number;
+  sharpe: number | null;
+  trades: number;
+  win_rate_pct: number | null;
+  final_equity: number;
+}
+
+/** Several saved strategies simulated over one window and ranked. */
+export interface StrategyComparison {
+  days: number;
+  from_ms: number;
+  to_ms: number;
+  rows: StrategyComparisonRow[];
+}
+
 /** One open or closed virtual position of a paper portfolio. */
 export interface PaperPosition {
   id: string;

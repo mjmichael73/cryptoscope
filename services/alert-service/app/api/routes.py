@@ -55,6 +55,9 @@ from app.api.schemas import (
     ReplayTriggersRequest,
     StrategyBacktestOut,
     StrategyBacktestRequest,
+    StrategyComparisonOut,
+    StrategyComparisonRequest,
+    StrategyComparisonRowOut,
     StrategyEquityPointOut,
     StrategyFillOut,
     StrategyTradeOut,
@@ -64,6 +67,7 @@ from app.domain import insights, optimizer, strategy_optimizer
 from app.domain.backtest import MAX_BARS, bar_count
 from app.domain.paper_analytics import compute_benchmark
 from app.domain.strategy import simulate
+from app.domain.strategy_compare import rank_comparisons
 from app.domain.notifications import (
     DigestSchedule,
     NotificationConfigError,
@@ -583,6 +587,112 @@ async def run_strategy_backtest(
         equity_curve=[
             StrategyEquityPointOut(open_time_ms=open_time_ms, equity=equity)
             for open_time_ms, equity in result.equity_curve
+        ],
+    )
+
+
+@router.post("/v1/strategy-comparisons", response_model=StrategyComparisonOut)
+async def compare_strategies(
+    payload: StrategyComparisonRequest,
+    request: Request,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> StrategyComparisonOut:
+    """Rank several saved strategies over the same rolling window.
+
+    Each strategy is simulated on its own symbol and interval, with one
+    candle read per distinct series, so the ranking compares every strategy
+    in the market it was written for. Strategies are tenant-scoped: an id that
+    is unknown or belongs to another tenant is a `404`.
+    """
+    ids = list(dict.fromkeys(payload.strategy_ids))
+    if len(ids) < 2:
+        raise HTTPException(
+            status_code=422, detail="at least two distinct strategies are needed"
+        )
+
+    async with session_factory() as session:
+        result = await session.execute(
+            select(StrategyModel).where(
+                StrategyModel.tenant_id == tenant.id,
+                StrategyModel.id.in_(ids),
+            )
+        )
+        strategies = {strategy.id: strategy for strategy in result.scalars().all()}
+    if len(strategies) != len(ids):
+        raise HTTPException(status_code=404, detail="strategy not found")
+
+    now_ms = int(time.time() * 1000)
+    from_ms = now_ms - payload.days * 86_400_000
+    series: dict[tuple[str, str], list[tuple[int, float]]] = {}
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        for symbol, interval in {
+            (strategy.symbol, strategy.interval) for strategy in strategies.values()
+        }:
+            if interval not in INTERVAL_MS:
+                raise HTTPException(status_code=422, detail="unsupported interval")
+            if bar_count(payload.days, interval) > MAX_BARS:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"{symbol} {interval} comparison covers more than the "
+                        f"{MAX_BARS}-bar limit; reduce days"
+                    ),
+                )
+            series[(symbol, interval)] = await fetch_closes(
+                client,
+                request.app.state.settings,
+                tenant_id=tenant.id,
+                symbol=symbol,
+                interval=interval,
+                from_ms=from_ms,
+                to_ms=now_ms,
+            )
+
+    entries = []
+    for strategy_id in ids:
+        strategy = strategies[strategy_id]
+        closes = series[(strategy.symbol, strategy.interval)]
+        if len(closes) < 2:
+            raise HTTPException(
+                status_code=422,
+                detail=f"no candles for {strategy.symbol} {strategy.interval}",
+            )
+        entries.append(
+            (
+                strategy.id,
+                strategy.name,
+                strategy.symbol,
+                strategy.interval,
+                simulate(
+                    closes,
+                    strategy.entry_expression,
+                    strategy.exit_expression,
+                    symbol=strategy.symbol,
+                    position_size=strategy.position_size,
+                ),
+            )
+        )
+
+    rows = rank_comparisons(entries)
+    return StrategyComparisonOut(
+        days=payload.days,
+        from_ms=from_ms,
+        to_ms=now_ms,
+        rows=[
+            StrategyComparisonRowOut(
+                strategy_id=row.strategy_id,
+                name=row.name,
+                symbol=row.symbol,
+                interval=row.interval,
+                total_return_pct=row.total_return_pct,
+                max_drawdown_pct=row.max_drawdown_pct,
+                sharpe=row.sharpe,
+                trades=row.trades,
+                win_rate_pct=row.win_rate_pct,
+                final_equity=row.final_equity,
+            )
+            for row in rows
         ],
     )
 

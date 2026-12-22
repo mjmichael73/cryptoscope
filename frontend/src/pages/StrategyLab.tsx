@@ -9,6 +9,7 @@ import type {
   RuleCondition,
   Strategy,
   StrategyBacktest,
+  StrategyComparison,
 } from "../types";
 
 const INTERVALS = ["1m", "5m", "1h"];
@@ -106,6 +107,10 @@ export default function StrategyLab() {
   const [portfolios, setPortfolios] = useState<PaperPortfolio[]>([]);
   const [paperDetails, setPaperDetails] = useState<Record<string, PaperPortfolio>>({});
   const [paperAnalytics, setPaperAnalytics] = useState<Record<string, PaperAnalytics>>({});
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [compareDays, setCompareDays] = useState(7);
+  const [comparison, setComparison] = useState<StrategyComparison | null>(null);
+  const [comparing, setComparing] = useState(false);
   const [paperBusy, setPaperBusy] = useState("");
   // Optional protective exits applied when a paper portfolio starts, in
   // percent of the entry price.
@@ -250,6 +255,25 @@ export default function StrategyLab() {
       setError(err instanceof Error ? err.message : "Could not load paper analytics");
     } finally {
       setPaperBusy("");
+    }
+  };
+
+  const toggleCompare = (id: string) => {
+    setCompareIds((current) =>
+      current.includes(id) ? current.filter((x) => x !== id) : [...current, id],
+    );
+  };
+
+  const runComparison = async () => {
+    if (compareIds.length < 2) return;
+    setComparing(true);
+    setError("");
+    try {
+      setComparison(await client.compareStrategies(compareIds, compareDays));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not compare strategies");
+    } finally {
+      setComparing(false);
     }
   };
 
@@ -400,6 +424,86 @@ export default function StrategyLab() {
         </div>
       </div>
 
+      <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-medium text-gray-200">Compare strategies</h3>
+            <p className="text-xs text-gray-500">
+              Mark strategies with Compare, then rank them over the same window
+              (each runs in its own market).
+            </p>
+          </div>
+          <div className="flex items-end gap-2">
+            <label className="text-xs text-gray-400">
+              Days
+              <input
+                aria-label="Comparison days"
+                type="number"
+                min={1}
+                max={90}
+                className="mt-1 w-20 rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs"
+                value={compareDays}
+                onChange={(e) => setCompareDays(Number(e.target.value))}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => void runComparison()}
+              disabled={compareIds.length < 2 || comparing}
+              className="rounded bg-violet-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-violet-500 disabled:opacity-50"
+            >
+              {comparing ? "Comparing…" : `Compare selected (${compareIds.length})`}
+            </button>
+          </div>
+        </div>
+        {comparison && (
+          <table className="mt-3 w-full text-xs">
+            <thead>
+              <tr className="text-left text-gray-500">
+                <th className="py-1">#</th>
+                <th className="py-1">Strategy</th>
+                <th className="py-1">Return</th>
+                <th className="py-1">Max DD</th>
+                <th className="py-1">Sharpe</th>
+                <th className="py-1">Trades</th>
+                <th className="py-1">Win rate</th>
+              </tr>
+            </thead>
+            <tbody>
+              {comparison.rows.map((row, index) => (
+                <tr key={row.strategy_id} className="border-t border-gray-800">
+                  <td className="py-1 text-gray-500">{index + 1}</td>
+                  <td className="py-1 text-gray-200">
+                    {row.name}{" "}
+                    <span className="text-gray-500">
+                      {row.symbol} · {row.interval}
+                    </span>
+                  </td>
+                  <td
+                    className={`py-1 font-mono ${
+                      row.total_return_pct >= 0 ? "text-emerald-400" : "text-red-400"
+                    }`}
+                  >
+                    {row.total_return_pct >= 0 ? "+" : ""}
+                    {row.total_return_pct.toFixed(2)}%
+                  </td>
+                  <td className="py-1 font-mono text-gray-400">
+                    {row.max_drawdown_pct.toFixed(2)}%
+                  </td>
+                  <td className="py-1 font-mono text-gray-400">
+                    {row.sharpe === null ? "—" : row.sharpe.toFixed(2)}
+                  </td>
+                  <td className="py-1 text-gray-400">{row.trades}</td>
+                  <td className="py-1 text-gray-400">
+                    {row.win_rate_pct === null ? "—" : `${row.win_rate_pct.toFixed(1)}%`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
       <div className="space-y-3">
         {strategies.length === 0 && (
           <p className="text-sm text-gray-500">No strategies saved yet.</p>
@@ -447,6 +551,17 @@ export default function StrategyLab() {
                     className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-violet-300 hover:bg-gray-700"
                   >
                     Optimize
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleCompare(strategy.id)}
+                    className={`rounded px-3 py-1.5 text-xs font-medium ${
+                      compareIds.includes(strategy.id)
+                        ? "bg-violet-900/60 text-violet-200"
+                        : "bg-gray-800 text-violet-300 hover:bg-gray-700"
+                    }`}
+                  >
+                    {compareIds.includes(strategy.id) ? "Selected" : "Compare"}
                   </button>
                   <button
                     type="button"

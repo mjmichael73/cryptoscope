@@ -87,6 +87,7 @@ import type {
   SmcReport,
   Strategy,
   StrategyBacktest,
+  StrategyComparison,
   StrategyOptimizationRun,
   SymbolSummary,
   VolatilityConeReport,
@@ -798,6 +799,16 @@ export const client = {
     return api('/v1/strategy-backtests', {
       method: 'POST',
       body: JSON.stringify(input),
+    });
+  },
+
+  compareStrategies(
+    strategyIds: string[],
+    days = 7,
+  ): Promise<StrategyComparison> {
+    return api('/v1/strategy-comparisons', {
+      method: 'POST',
+      body: JSON.stringify({ strategy_ids: strategyIds, days }),
     });
   },
 

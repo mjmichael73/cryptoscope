@@ -15,6 +15,7 @@ const {
   getPaperPortfolio,
   getPaperAnalytics,
   stopPaperPortfolio,
+  compareStrategies,
 } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
   listStrategies: vi.fn(),
@@ -26,6 +27,7 @@ const {
   getPaperPortfolio: vi.fn(),
   getPaperAnalytics: vi.fn(),
   stopPaperPortfolio: vi.fn(),
+  compareStrategies: vi.fn(),
 }));
 
 vi.mock('../api/client', () => ({
@@ -40,6 +42,7 @@ vi.mock('../api/client', () => ({
     getPaperPortfolio,
     getPaperAnalytics,
     stopPaperPortfolio,
+    compareStrategies,
   },
 }));
 
@@ -115,6 +118,21 @@ beforeEach(() => {
     ],
   });
   stopPaperPortfolio.mockReset().mockResolvedValue({ ...portfolio, status: 'stopped' });
+  compareStrategies.mockReset().mockResolvedValue({
+    days: 7, from_ms: 1, to_ms: 2,
+    rows: [
+      {
+        strategy_id: 'strategy-2', name: 'Mean reversion', symbol: 'BTCUSDT',
+        interval: '1m', total_return_pct: 8, max_drawdown_pct: 2, sharpe: 1.1,
+        trades: 5, win_rate_pct: 60, final_equity: 10800,
+      },
+      {
+        strategy_id: 'strategy-1', name: 'Breakout', symbol: 'BTCUSDT',
+        interval: '1m', total_return_pct: 3, max_drawdown_pct: 4, sharpe: null,
+        trades: 3, win_rate_pct: 33.3, final_equity: 10300,
+      },
+    ],
+  });
   getPaperAnalytics.mockReset().mockResolvedValue({
     portfolio_id: 'paper-1', initial_equity: 10000, equity: 10250,
     realized_pnl: 250, unrealized_pnl: 0, total_return_pct: 2.5,
@@ -218,6 +236,27 @@ describe('StrategyLab page', () => {
     expect(screen.getByText('1.50%')).toBeInTheDocument();
     expect(screen.getByText('1.00%')).toBeInTheDocument();
     expect(screen.getByLabelText('Equity curve')).toBeInTheDocument();
+  });
+
+  it('compares selected strategies and shows the ranking', async () => {
+    const user = userEvent.setup();
+    listStrategies.mockResolvedValue([
+      saved,
+      { ...saved, id: 'strategy-2', name: 'Mean reversion' },
+    ]);
+    render(<StrategyLab />);
+    await screen.findByText('Mean reversion');
+
+    await user.click(screen.getAllByRole('button', { name: 'Compare' })[0]);
+    await user.click(screen.getAllByRole('button', { name: 'Compare' })[0]);
+    await user.click(screen.getByRole('button', { name: 'Compare selected (2)' }));
+
+    expect(compareStrategies).toHaveBeenCalledWith(
+      ['strategy-1', 'strategy-2'],
+      7,
+    );
+    expect(await screen.findByText('+8.00%')).toBeInTheDocument();
+    expect(screen.getByText('1.10')).toBeInTheDocument();
   });
 
   it('runs a backtest and shows its metrics', async () => {

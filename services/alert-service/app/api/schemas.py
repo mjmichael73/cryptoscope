@@ -426,6 +426,33 @@ class StrategyBacktestOut(BaseModel):
     equity_curve: list[StrategyEquityPointOut]
 
 
+class StrategyComparisonRequest(BaseModel):
+    """Rank several saved strategies over the same rolling window."""
+
+    strategy_ids: list[str] = Field(min_length=2, max_length=10)
+    days: int = Field(default=7, ge=1, le=90)
+
+
+class StrategyComparisonRowOut(BaseModel):
+    strategy_id: str
+    name: str
+    symbol: str
+    interval: str
+    total_return_pct: float
+    max_drawdown_pct: float
+    sharpe: float | None
+    trades: int
+    win_rate_pct: float | None
+    final_equity: float
+
+
+class StrategyComparisonOut(BaseModel):
+    days: int
+    from_ms: int
+    to_ms: int
+    rows: list[StrategyComparisonRowOut]
+
+
 class PaperPositionOut(BaseModel):
     id: str
     size: float

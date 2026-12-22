@@ -86,6 +86,7 @@ The Market Data page renders the candle chart with overlays and panes, depth lad
 | Capability | Endpoint(s) | UI |
 | --- | --- | --- |
 | Saved strategies | `/v1/strategies` (+ `/{id}`) | Strategy Lab |
+| Strategy comparison | `POST /v1/strategy-comparisons` | Strategy Lab; ranks 2–10 saved strategies over one window by return, max drawdown, and per-bar Sharpe |
 | Strategy walk-forward optimizer | `/v1/strategies/{id}/optimizations`, `/v1/strategy-optimizations...` | Strategy Lab; grid sweep of entry/exit thresholds with in/out-of-sample split and overfit delta |
 | Synchronous strategy backtest | `POST /v1/strategy-backtests` | Strategy Lab, long-only and close-based |
 | Paper trading | `POST/GET /v1/paper-portfolios`, `GET /v1/paper-portfolios/{id}`, `POST .../stop` | Strategy Lab; fills and positions persist across restarts; optional stop-loss, take-profit, and trailing-stop brackets exit a position from candle highs/lows; optional fee and slippage (bps) are booked on every fill |
