@@ -59,6 +59,18 @@ Five features that make paper trading an honest research loop: realistic costs, 
 | P14 Portfolio risk analytics | Delivered | Risk reads for a manual portfolio: concentration (top-holding weight, HHI), historical VaR, and beta against a benchmark symbol. | The risk endpoint is tenant-scoped, computed from stored closes, rendered on the Portfolio page, and covered by tests. |
 | P15 Discord notification channel | Delivered | Deliver alert and digest notifications to Discord webhooks beside email, Slack, Telegram, and generic webhooks. | A Discord channel can be created, tested, and used for delivery, with the notifier unit-tested and the frontend offering the channel kind. |
 
+#### Trading workspace polish (P16–P20, approved 2026-12-22)
+
+Five features that connect the existing alert, screener, and paper-trading surfaces. Same conventions as above: shipped independently, in order, each with tests, docs, and its own commit. The design is in `docs/superpowers/specs/2026-12-22-trading-workspace-polish-design.md`.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P16 Large-print alert comparators | Planned | Make large prints an alert source: publish them as domain events and add `large_print_above` / `large_print_below` comparators over a rolling window of net print notional, with the usual cooldown semantics and backtest support. | A rule fires on a synthetic large-print feed and the engine, route, and cross-tenant tests cover it. |
+| P17 Funding arbitrage screener | Planned | Rank the stored derivatives samples: annualized funding, open interest, long/short ratio, and mark price per symbol, surfaced as a Screener panel for crowded-positioning review. | A tenant-scoped ranked funding read exists and the Screener page shows it, with tests. |
+| P18 Multi-portfolio comparison | Planned | One read that returns several paper portfolios' analytics summaries and equity curves side by side, ranked by return, rendered in Strategy Lab. | The comparison read is tenant-scoped, ranks per portfolio, and Strategy Lab selects portfolios and shows the ranking. |
+| P19 Alert dry-run preview | Planned | Evaluate an unsaved rule payload over recent stored candles and return the triggers it would have produced, shown in the rule builder before saving. | The preview route is tenant-scoped, reuses the backtest evaluator, and the builder renders the would-be triggers. |
+| P20 Paper fills on the chart | Planned | Expose recent paper fills for a symbol across the tenant's portfolios and draw them as buy/sell markers on the Market Data chart behind a toggle. | The fills read is tenant-scoped with cross-tenant tests and the chart draws the markers when the toggle is on. |
+
 ## Delivered milestones
 
 A condensed timeline. The [capability inventory](capabilities.md) is the current feature map; this section is history.
