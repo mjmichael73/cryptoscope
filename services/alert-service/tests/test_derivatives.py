@@ -13,6 +13,7 @@ from app.domain.derivatives import (
     parse_long_short_ratio,
     parse_open_interest,
     parse_premium_index,
+    rank_funding,
 )
 from app.infra.derivatives_store import fetch_derivatives
 
@@ -41,6 +42,25 @@ class TestFundingMath:
         assert gauge_pct(0.0001) == pytest.approx(10.95)
         assert gauge_pct(1.0) == 100.0
         assert gauge_pct(-1.0) == -100.0
+
+    def test_rank_keeps_newest_per_symbol_and_orders_by_absolute_funding(self) -> None:
+        samples = [
+            DerivativeSample("BTCUSDT", 100, 0.0001),
+            DerivativeSample("BTCUSDT", 200, -0.0002),
+            DerivativeSample("ETHUSDT", 200, 0.0003),
+            DerivativeSample("SOLUSDT", 200, -0.0001),
+        ]
+        ranked = rank_funding(samples)
+        assert [sample.symbol for sample in ranked] == [
+            "ETHUSDT",
+            "BTCUSDT",
+            "SOLUSDT",
+        ]
+        # The newest BTC row wins, not the first one seen.
+        assert ranked[1].funding_rate == pytest.approx(-0.0002)
+
+    def test_rank_of_nothing_is_empty(self) -> None:
+        assert rank_funding([]) == []
 
     def test_parses_premium_index(self) -> None:
         rate, mark = parse_premium_index(PREMIUM)

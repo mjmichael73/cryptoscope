@@ -298,6 +298,7 @@ Large-print comparators `large_print_above`/`large_print_below` require `window_
 | Method and path | Purpose |
 | --- | --- |
 | `GET /v1/derivatives?symbol=BTCUSDT&limit=100&since_ms=` | Newest-first origin, oldest-first response: `[{"symbol","ts_ms","funding_rate","annualized_funding_pct","mark_price","open_interest","long_short_ratio","source"}]`; `limit` is 1–500. Samples are exchange-level market data shared by every tenant, so the same series is returned to everyone; the tenant header is still required. |
+| `GET /v1/funding-arbitrage?limit=50` | The newest sample of every perpetual ranked by absolute annualized funding (most lopsided positioning first, ties by symbol), same row shape as `/v1/derivatives`; `limit` is 1–200. Positive annualized funding is what longs pay shorts. Exchange-level data, tenant header required. |
 
 `funding_rate` is the raw per-8h rate (a fraction: `0.0001` is 1 bp), which is what a rule threshold compares; `annualized_funding_pct` is `rate × 3 × 365 × 100` for display and the gauge. The Market Data page's Funding & derivatives panel shows the newest sample, a clamped gauge, and the funding, open-interest, and long/short histories; positive funding means longs pay shorts.
 

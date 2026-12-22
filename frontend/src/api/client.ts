@@ -1327,6 +1327,10 @@ export const client = {
     return api(`/v1/derivatives?${p}`);
   },
 
+  getFundingArbitrage(limit = 50): Promise<DerivativeSample[]> {
+    return api(`/v1/funding-arbitrage?limit=${limit}`);
+  },
+
   createShareLink(input: {
     target_type: string;
     target_id?: string | null;

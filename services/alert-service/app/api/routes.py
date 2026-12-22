@@ -1755,6 +1755,40 @@ async def list_derivative_samples(
     return [_derivative_out(row) for row in rows]
 
 
+@router.get("/v1/funding-arbitrage", response_model=list[DerivativeSampleOut])
+async def list_funding_arbitrage(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[DerivativeSampleOut]:
+    """Perpetuals ranked by the absolute annualized funding of their newest sample.
+
+    Positive annualized funding is what longs pay shorts (crowded longs: a
+    short perpetual or cash-and-carry earns it); negative is the reverse.
+    Samples are exchange-level market data written by the derivatives poller,
+    so every tenant sees the same ranking, but the tenant header is still
+    required.
+    """
+    from app.domain.derivatives import annualized_funding_pct, rank_funding
+    from app.infra.derivatives_store import latest_samples
+
+    async with session_factory() as session:
+        samples = await latest_samples(session)
+    return [
+        DerivativeSampleOut(
+            symbol=sample.symbol,
+            ts_ms=sample.ts_ms,
+            funding_rate=sample.funding_rate,
+            annualized_funding_pct=annualized_funding_pct(sample.funding_rate),
+            mark_price=sample.mark_price,
+            open_interest=sample.open_interest,
+            long_short_ratio=sample.long_short_ratio,
+            source=sample.source,
+        )
+        for sample in rank_funding(samples)[:limit]
+    ]
+
+
 def _market_digest_out(row: Any) -> MarketDigestOut:
     return MarketDigestOut(
         id=row.id,

@@ -4,6 +4,7 @@ import Sparkline from "../components/Sparkline";
 import CorrelationPanel from "../components/CorrelationPanel";
 import DivergenceRadarPanel from "../components/DivergenceRadarPanel";
 import DataQualityPanel from "../components/DataQualityPanel";
+import FundingArbitragePanel from "../components/FundingArbitragePanel";
 import PatternStatsPanel from "../components/PatternStatsPanel";
 import type { ScreenerRow, ScreenerScreen, ScreenerSnapshot } from "../types";
 
@@ -433,6 +434,7 @@ export default function Screener() {
       </div>
 
       <DataQualityPanel interval={interval_} />
+      <FundingArbitragePanel />
       <PatternStatsPanel interval={interval_} />
       <DivergenceRadarPanel interval={interval_} />
       <CorrelationPanel interval={interval_} days={WINDOW_DAYS} />

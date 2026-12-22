@@ -11,8 +11,9 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api.routes import router
+from app.domain.derivatives import DerivativeSample
 from app.infra.db import DerivativeSampleModel
-from app.infra.derivatives_store import list_samples
+from app.infra.derivatives_store import latest_samples, list_samples
 
 TENANT = "11111111-1111-1111-1111-111111111111"
 
@@ -105,6 +106,93 @@ class TestDerivativesRoute:
                 "/v1/derivatives",
                 params={"symbol": "BTCUSDT", "limit": 501},
                 headers=headers,
+            )
+
+        assert resp.status_code == 422
+
+
+class TestLatestSamples:
+    async def test_keeps_only_the_newest_row_per_symbol(self) -> None:
+        engine = create_async_engine("sqlite+aiosqlite://")
+        async with engine.begin() as connection:
+            await connection.run_sync(DerivativeSampleModel.__table__.create)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as session:
+            for symbol, ts in (
+                ("BTCUSDT", 100),
+                ("BTCUSDT", 300),
+                ("ETHUSDT", 400),
+            ):
+                session.add(
+                    DerivativeSampleModel(
+                        symbol=symbol,
+                        ts_millis=ts,
+                        funding_rate=0.1,
+                        source="binance",
+                    )
+                )
+            await session.commit()
+
+            rows = await latest_samples(session)
+            assert [(row.symbol, row.ts_ms) for row in rows] == [
+                ("BTCUSDT", 300),
+                ("ETHUSDT", 400),
+            ]
+        await engine.dispose()
+
+
+class TestFundingArbitrageRoute:
+    def _app(self, monkeypatch: pytest.MonkeyPatch, rows: list[Any]) -> FastAPI:
+        application = FastAPI()
+        application.include_router(router)
+        application.state.session_factory = lambda: StubSession()
+
+        async def fake_latest(session: Any, limit: int = 200) -> list[Any]:
+            return rows
+
+        monkeypatch.setattr(
+            "app.infra.derivatives_store.latest_samples", fake_latest
+        )
+        return application
+
+    async def test_ranks_by_absolute_funding(self, monkeypatch, headers) -> None:
+        rows = [
+            DerivativeSample("BTCUSDT", 2, 0.0001, mark_price=42_000.0),
+            DerivativeSample("ETHUSDT", 3, -0.0004, mark_price=2_200.0),
+            DerivativeSample("SOLUSDT", 4, 0.0002),
+        ]
+        application = self._app(monkeypatch, rows)
+        async with AsyncClient(
+            transport=ASGITransport(app=application), base_url="http://test"
+        ) as client:
+            resp = await client.get("/v1/funding-arbitrage", headers=headers)
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert [row["symbol"] for row in body] == [
+            "ETHUSDT",
+            "SOLUSDT",
+            "BTCUSDT",
+        ]
+        assert body[0]["annualized_funding_pct"] == pytest.approx(-43.8)
+        assert body[0]["mark_price"] == 2_200.0
+
+    async def test_requires_a_tenant(self, monkeypatch) -> None:
+        application = self._app(monkeypatch, [])
+        async with AsyncClient(
+            transport=ASGITransport(app=application), base_url="http://test"
+        ) as client:
+            resp = await client.get("/v1/funding-arbitrage")
+
+        assert resp.status_code == 401
+
+    async def test_rejects_an_oversized_limit(self, monkeypatch, headers) -> None:
+        application = self._app(monkeypatch, [])
+        async with AsyncClient(
+            transport=ASGITransport(app=application), base_url="http://test"
+        ) as client:
+            resp = await client.get(
+                "/v1/funding-arbitrage", params={"limit": 201}, headers=headers
             )
 
         assert resp.status_code == 422

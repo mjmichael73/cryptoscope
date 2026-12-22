@@ -19,7 +19,7 @@ from typing import Any, Protocol
 
 import httpx
 from cryptoscope_shared.comparators import FUNDING_COMPARATORS
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain.derivatives import (
@@ -126,6 +126,53 @@ async def list_samples(
         query.order_by(DerivativeSampleModel.ts_millis.desc()).limit(limit)
     )
     return list(reversed(result.scalars().all()))
+
+
+async def latest_samples(
+    session: AsyncSession, limit: int = 500
+) -> list[DerivativeSample]:
+    """The newest sample of every symbol, as domain objects.
+
+    The ranking read only needs one row per symbol; keeping it in SQL avoids
+    loading the whole history just to discard all but the newest row.
+    """
+    row_number = (
+        func.row_number()
+        .over(
+            partition_by=DerivativeSampleModel.symbol,
+            order_by=DerivativeSampleModel.ts_millis.desc(),
+        )
+        .label("rn")
+    )
+    ranked = select(
+        DerivativeSampleModel.symbol,
+        DerivativeSampleModel.ts_millis,
+        DerivativeSampleModel.funding_rate,
+        DerivativeSampleModel.mark_price,
+        DerivativeSampleModel.open_interest,
+        DerivativeSampleModel.long_short_ratio,
+        DerivativeSampleModel.source,
+        row_number,
+    ).subquery()
+    statement = (
+        select(ranked)
+        .where(ranked.c.rn == 1)
+        .order_by(ranked.c.symbol)
+        .limit(limit)
+    )
+    result = await session.execute(statement)
+    return [
+        DerivativeSample(
+            symbol=str(row.symbol),
+            ts_ms=int(row.ts_millis),
+            funding_rate=float(row.funding_rate),
+            mark_price=row.mark_price,
+            open_interest=row.open_interest,
+            long_short_ratio=row.long_short_ratio,
+            source=str(row.source),
+        )
+        for row in result.all()
+    ]
 
 
 class FundingEngine(Protocol):

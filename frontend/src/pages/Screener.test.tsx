@@ -4,17 +4,25 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenerRow } from "../types";
 import Screener from "./Screener";
 
-const { getScreener, getCorrelation, getDivergences, getDataQuality, getPatternStats } =
+const { getScreener, getCorrelation, getDivergences, getDataQuality, getPatternStats, getFundingArbitrage } =
   vi.hoisted(() => ({
     getScreener: vi.fn(),
     getCorrelation: vi.fn(),
     getDivergences: vi.fn(),
     getDataQuality: vi.fn(),
     getPatternStats: vi.fn(),
+    getFundingArbitrage: vi.fn(),
   }));
 
 vi.mock("../api/client", () => ({
-  client: { getScreener, getCorrelation, getDivergences, getDataQuality, getPatternStats },
+  client: {
+    getScreener,
+    getCorrelation,
+    getDivergences,
+    getDataQuality,
+    getPatternStats,
+    getFundingArbitrage,
+  },
 }));
 
 function row(overrides: Partial<ScreenerRow>): ScreenerRow {
@@ -97,6 +105,7 @@ beforeEach(() => {
     horizons: [1, 3, 5],
     rows: [],
   });
+  getFundingArbitrage.mockReset().mockResolvedValue([]);
 });
 
 describe("Screener page", () => {

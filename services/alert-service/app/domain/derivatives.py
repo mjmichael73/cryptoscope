@@ -32,6 +32,25 @@ def annualized_funding_pct(rate: float) -> float:
     return rate * FUNDING_PERIODS_PER_DAY * DAYS_PER_YEAR * 100.0
 
 
+def rank_funding(samples: list[DerivativeSample]) -> list[DerivativeSample]:
+    """Keep the newest sample per symbol, ranked by absolute funding.
+
+    A symbol can appear more than once when the page spans several polls; the
+    newest row wins. Ordering by the absolute rate puts the most crowded (or
+    most discounted) perpetual first, and ties sort by symbol so the ranking is
+    deterministic.
+    """
+    newest: dict[str, DerivativeSample] = {}
+    for sample in samples:
+        current = newest.get(sample.symbol)
+        if current is None or sample.ts_ms > current.ts_ms:
+            newest[sample.symbol] = sample
+    return sorted(
+        newest.values(),
+        key=lambda sample: (-abs(sample.funding_rate), sample.symbol),
+    )
+
+
 def gauge_pct(rate: float, cap_pct: float = 100.0) -> float:
     """Annualized funding clamped for the gauge bar."""
     return max(-cap_pct, min(cap_pct, annualized_funding_pct(rate)))
