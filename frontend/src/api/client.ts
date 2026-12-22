@@ -740,6 +740,11 @@ export const client = {
     return api(`/v1/paper-portfolios/${encodeURIComponent(id)}/analytics`);
   },
 
+  comparePaperPortfolios(ids: string[]): Promise<PaperAnalytics[]> {
+    const p = new URLSearchParams({ ids: ids.join(',') });
+    return api(`/v1/paper-portfolios/comparison?${p}`);
+  },
+
   stopPaperPortfolio(id: string): Promise<PaperPortfolio> {
     return api(`/v1/paper-portfolios/${encodeURIComponent(id)}/stop`, {
       method: 'POST',

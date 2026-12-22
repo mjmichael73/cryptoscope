@@ -723,3 +723,77 @@ class TestPaperAnalyticsRoute:
         assert resp.status_code == 200
         assert resp.json()["benchmark_return_pct"] is None
         assert resp.json()["benchmark_curve"] == []
+
+
+class _ComparingPaperTrader:
+    def __init__(self, views: dict[str, PaperAnalyticsView | None]) -> None:
+        self._views = views
+        self.calls: list[tuple[str, str]] = []
+
+    async def analytics(
+        self, tenant_id: str, portfolio_id: str
+    ) -> PaperAnalyticsView | None:
+        self.calls.append((tenant_id, portfolio_id))
+        return self._views.get(portfolio_id)
+
+
+def _view(portfolio_id: str, equity: float) -> PaperAnalyticsView:
+    return PaperAnalyticsView(
+        portfolio_id=portfolio_id,
+        symbol="BTCUSDT",
+        interval="1m",
+        created_at_ms=0,
+        analytics=compute_analytics(
+            initial_equity=10_000.0,
+            equity=equity,
+            realized_pnl=equity - 10_000.0,
+            unrealized_pnl=0.0,
+            trades=[],
+        ),
+    )
+
+
+class TestPaperComparisonRoute:
+    """One read ranks several tenant-owned paper portfolios by return."""
+
+    async def _get(self, trader: Any, ids: str = "paper-1,paper-2") -> Any:
+        application = FastAPI()
+        application.include_router(router)
+        application.state.paper_trader = trader
+        async with AsyncClient(
+            transport=ASGITransport(app=application),
+            base_url="http://test",
+            headers={"X-Tenant-Id": TENANT},
+        ) as client:
+            return await client.get(
+                "/v1/paper-portfolios/comparison", params={"ids": ids}
+            )
+
+    async def test_ranks_by_return_and_scopes_every_read_to_the_tenant(self) -> None:
+        trader = _ComparingPaperTrader(
+            {"paper-1": _view("paper-1", 10_100.0), "paper-2": _view("paper-2", 10_500.0)}
+        )
+
+        resp = await self._get(trader)
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert [row["portfolio_id"] for row in body] == ["paper-2", "paper-1"]
+        assert body[0]["total_return_pct"] == pytest.approx(5.0)
+        assert trader.calls == [(TENANT, "paper-1"), (TENANT, "paper-2")]
+
+    async def test_unknown_or_foreign_id_is_404(self) -> None:
+        trader = _ComparingPaperTrader(
+            {"paper-1": _view("paper-1", 10_100.0), "paper-2": None}
+        )
+
+        resp = await self._get(trader)
+
+        assert resp.status_code == 404
+
+    async def test_needs_between_two_and_ten_ids(self) -> None:
+        trader = _ComparingPaperTrader({"paper-1": _view("paper-1", 10_100.0)})
+
+        assert (await self._get(trader, ids="paper-1")).status_code == 422
+        too_many = ",".join(f"paper-{index}" for index in range(11))
+        assert (await self._get(trader, ids=too_many)).status_code == 422

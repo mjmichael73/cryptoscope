@@ -1487,6 +1487,44 @@ def _paper_out(view: Any) -> PaperPortfolioOut:
     )
 
 
+def _analytics_out(
+    a: Any, portfolio_id: str, benchmark: Any | None = None
+) -> PaperAnalyticsOut:
+    """Map computed analytics to the wire shape, with an optional benchmark."""
+    return PaperAnalyticsOut(
+        portfolio_id=portfolio_id,
+        initial_equity=a.initial_equity,
+        equity=a.equity,
+        realized_pnl=a.realized_pnl,
+        unrealized_pnl=a.unrealized_pnl,
+        total_return_pct=a.total_return_pct,
+        closed_trades=a.closed_trades,
+        wins=a.wins,
+        losses=a.losses,
+        win_rate_pct=a.win_rate_pct,
+        avg_win=a.avg_win,
+        avg_loss=a.avg_loss,
+        profit_factor=a.profit_factor,
+        expectancy=a.expectancy,
+        average_r=a.average_r,
+        max_drawdown_pct=a.max_drawdown_pct,
+        sharpe=a.sharpe,
+        fees_paid=a.fees_paid,
+        slippage_paid=a.slippage_paid,
+        benchmark_return_pct=benchmark.return_pct if benchmark else None,
+        alpha_pct=benchmark.alpha_pct if benchmark else None,
+        benchmark_excess_return=benchmark.excess_return if benchmark else None,
+        benchmark_curve=[
+            PaperEquityPointOut(time_ms=point.time_ms, equity=point.equity)
+            for point in (benchmark.curve if benchmark else [])
+        ],
+        equity_curve=[
+            PaperEquityPointOut(time_ms=point.time_ms, equity=point.equity)
+            for point in a.equity_curve
+        ],
+    )
+
+
 @router.get("/v1/paper-portfolios", response_model=list[PaperPortfolioOut])
 async def list_paper_portfolios(
     request: Request, tenant: Tenant
@@ -1494,6 +1532,38 @@ async def list_paper_portfolios(
     """Virtual portfolios for the tenant, marked to the newest known close."""
     views = await request.app.state.paper_trader.list_portfolios(tenant.id)
     return [_paper_out(view) for view in views]
+
+
+@router.get(
+    "/v1/paper-portfolios/comparison", response_model=list[PaperAnalyticsOut]
+)
+async def compare_paper_portfolios(
+    request: Request,
+    tenant: Tenant,
+    ids: str = Query(min_length=1, description="Comma-separated paper portfolio ids"),
+) -> list[PaperAnalyticsOut]:
+    """Analytics for several paper portfolios, ranked by total return.
+
+    Declared before the ``/{portfolio_id}`` detail route so "comparison" is
+    never read as an id. Every id must belong to the caller: one unknown or
+    foreign id answers 404 instead of being skipped, so the ranking cannot be
+    used to probe another tenant's portfolios.
+    """
+    portfolio_ids = [part.strip() for part in ids.split(",") if part.strip()]
+    if not 2 <= len(portfolio_ids) <= 10:
+        raise HTTPException(status_code=422, detail="compare 2 to 10 portfolios")
+    views = []
+    for portfolio_id in portfolio_ids:
+        view = await request.app.state.paper_trader.analytics(
+            tenant.id, portfolio_id
+        )
+        if view is None:
+            raise HTTPException(status_code=404, detail="paper portfolio not found")
+        views.append(view)
+    views.sort(
+        key=lambda view: (-view.analytics.total_return_pct, view.portfolio_id)
+    )
+    return [_analytics_out(view.analytics, view.portfolio_id) for view in views]
 
 
 @router.get("/v1/paper-portfolios/{portfolio_id}", response_model=PaperPortfolioOut)
@@ -1547,38 +1617,7 @@ async def paper_portfolio_analytics(
     except (httpx.HTTPError, ValueError):
         benchmark = None
 
-    return PaperAnalyticsOut(
-        portfolio_id=view.portfolio_id,
-        initial_equity=a.initial_equity,
-        equity=a.equity,
-        realized_pnl=a.realized_pnl,
-        unrealized_pnl=a.unrealized_pnl,
-        total_return_pct=a.total_return_pct,
-        closed_trades=a.closed_trades,
-        wins=a.wins,
-        losses=a.losses,
-        win_rate_pct=a.win_rate_pct,
-        avg_win=a.avg_win,
-        avg_loss=a.avg_loss,
-        profit_factor=a.profit_factor,
-        expectancy=a.expectancy,
-        average_r=a.average_r,
-        max_drawdown_pct=a.max_drawdown_pct,
-        sharpe=a.sharpe,
-        fees_paid=a.fees_paid,
-        slippage_paid=a.slippage_paid,
-        benchmark_return_pct=benchmark.return_pct if benchmark else None,
-        alpha_pct=benchmark.alpha_pct if benchmark else None,
-        benchmark_excess_return=benchmark.excess_return if benchmark else None,
-        benchmark_curve=[
-            PaperEquityPointOut(time_ms=point.time_ms, equity=point.equity)
-            for point in (benchmark.curve if benchmark else [])
-        ],
-        equity_curve=[
-            PaperEquityPointOut(time_ms=point.time_ms, equity=point.equity)
-            for point in a.equity_curve
-        ],
-    )
+    return _analytics_out(a, view.portfolio_id, benchmark)
 
 
 @router.get("/v1/notification-settings", response_model=NotificationSettingsOut)

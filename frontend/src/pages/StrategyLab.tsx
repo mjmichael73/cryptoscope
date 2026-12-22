@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { client } from "../api/client";
+import PortfolioComparisonPanel from "../components/PortfolioComparisonPanel";
 import StrategyOptimizerPanel from "../components/StrategyOptimizerPanel";
 import type {
   Comparator,
@@ -909,6 +910,11 @@ export default function StrategyLab() {
             );
           })}
         </div>
+        {portfolios.length > 0 && (
+          <div className="mt-4">
+            <PortfolioComparisonPanel portfolios={portfolios} />
+          </div>
+        )}
       </div>
     </div>
   );

@@ -16,6 +16,7 @@ const {
   getPaperAnalytics,
   stopPaperPortfolio,
   compareStrategies,
+  comparePaperPortfolios,
 } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
   listStrategies: vi.fn(),
@@ -28,6 +29,7 @@ const {
   getPaperAnalytics: vi.fn(),
   stopPaperPortfolio: vi.fn(),
   compareStrategies: vi.fn(),
+  comparePaperPortfolios: vi.fn(),
 }));
 
 vi.mock('../api/client', () => ({
@@ -43,6 +45,7 @@ vi.mock('../api/client', () => ({
     getPaperAnalytics,
     stopPaperPortfolio,
     compareStrategies,
+    comparePaperPortfolios,
   },
 }));
 
