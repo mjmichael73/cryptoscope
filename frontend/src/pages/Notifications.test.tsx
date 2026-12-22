@@ -118,6 +118,27 @@ describe('Notifications', () => {
     }));
   });
 
+  it('shows the secret for discord', async () => {
+    const create = vi.spyOn(client, 'createNotificationChannel').mockResolvedValue(channel);
+    render(<Notifications />);
+    await screen.findByLabelText('Timezone');
+
+    fireEvent.change(screen.getByLabelText('Channel kind'), { target: { value: 'discord' } });
+    fireEvent.change(screen.getByLabelText('Channel name'), { target: { value: 'disc' } });
+    fireEvent.change(screen.getByLabelText('Secret'), {
+      target: { value: 'https://discord.example/hook' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create channel' }));
+
+    await waitFor(() => expect(create).toHaveBeenCalledWith({
+      name: 'disc',
+      kind: 'discord',
+      config: {},
+      secret: 'https://discord.example/hook',
+      enabled: true,
+    }));
+  });
+
   it('deletes a channel and reloads', async () => {
     vi.mocked(client.listNotificationChannels).mockResolvedValue([channel]);
     const remove = vi.spyOn(client, 'deleteNotificationChannel').mockResolvedValue();

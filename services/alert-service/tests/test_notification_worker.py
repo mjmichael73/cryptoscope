@@ -16,6 +16,7 @@ import pytest
 from app.infra.notification_worker import NotificationWorker
 from app.infra.notify import (
     DigestPayload,
+    DiscordChannel,
     NotificationChannel,
     NotificationDispatcher,
     SlackWebhookChannel,
@@ -571,6 +572,9 @@ def test_build_channel_builds_each_kind() -> None:
     assert email.to_addrs == ["a@example.com"]
     assert isinstance(
         worker.build_channel(channel_model(kind="slack")), SlackWebhookChannel
+    )
+    assert isinstance(
+        worker.build_channel(channel_model(kind="discord")), DiscordChannel
     )
     assert isinstance(
         worker.build_channel(channel_model(kind="telegram", config={"chat_id": "1"})),

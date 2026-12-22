@@ -72,7 +72,7 @@ The Market Data page renders the candle chart with overlays and panes, depth lad
 | Comparator families | in the rule payload | Price (`above`, `below`, crossings, percent change), momentum (`rsi_*`), order flow (`delta_divergence`, `absorption`), cross-venue spread (`spread_*`), funding (`funding_above/below`), liquidations (`liquidation_above/below`, net forced-order notional over a rolling window), book imbalance (`book_imbalance_above/below`, `[-1, 1]` depth pressure) |
 | Composite rules | rule `expression` | AND/OR/NOT tree, bounded (10 nodes, depth 3, 5 symbols) |
 | Trigger history | `GET /v1/triggers`, `POST /v1/triggers/{id}/ack`, `DELETE /v1/triggers`, `GET /v1/alert-insights` | Alert Triggers page |
-| Per-rule notification routing | `/v1/notification-channels`, `/v1/alert-rules/{id}/channels` | Email, Slack, Telegram, webhook; secrets encrypted |
+| Per-rule notification routing | `/v1/notification-channels`, `/v1/alert-rules/{id}/channels` | Email, Slack, Telegram, Discord, webhook; secrets encrypted |
 | Quiet hours and trigger digests | `/v1/notification-settings`, `/v1/notification-digests` | Delivery attempts recorded |
 | Rule backtests | `/v1/alert-rules/{id}/backtests`, `/v1/backtests...` | Queued worker, close-based metrics, trigger-marked chart |
 | Synchronous rule replay | `POST /v1/alert-rules/{id}/replay-triggers` | Feeds replay markers |

@@ -36,6 +36,7 @@ from app.infra.notification_store import (
 )
 from app.infra.notify import (
     DigestPayload,
+    DiscordChannel,
     EmailChannel,
     NotificationChannel,
     NotificationDispatcher,
@@ -257,6 +258,8 @@ class NotificationWorker:
             )
         if model.kind == "slack":
             return SlackWebhookChannel(secret)
+        if model.kind == "discord":
+            return DiscordChannel(secret)
         if model.kind == "telegram":
             return TelegramChannel(bot_token=secret, chat_id=str(config.get("chat_id", "")))
         if model.kind == "webhook":

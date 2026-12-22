@@ -12,6 +12,7 @@ import pytest
 
 from app.infra.notify import (
     DigestPayload,
+    DiscordChannel,
     EmailChannel,
     NotificationChannel,
     NotificationDispatcher,
@@ -225,6 +226,40 @@ class TestSlackWebhookChannel:
             assert "ETHUSDT" in fields_text
             assert "2000" in fields_text
             assert "2100" in fields_text
+        finally:
+            server.shutdown()
+
+
+# ---------------------------------------------------------------------------
+# DiscordChannel
+# ---------------------------------------------------------------------------
+
+class TestDiscordChannel:
+    def test_send_posts_content(self) -> None:
+        server, _ = _start_server()
+        try:
+            host, port = server.server_address
+            ch = DiscordChannel(f"http://{host}:{port}/hook")
+            result = ch.send(_make_trigger(symbol="ETHUSDT", comparator="gt"))
+            assert result is True
+            body = json.loads(_RecordingHandler.requests[0]["body"])
+            assert "ETHUSDT" in body["content"]
+            assert "Comparator: gt" in body["content"]
+        finally:
+            server.shutdown()
+
+    def test_send_failure_returns_false(self) -> None:
+        ch = DiscordChannel("http://127.0.0.1:1/unreachable")
+        assert ch.send(_make_trigger()) is False
+
+    def test_digest_posts_text(self) -> None:
+        server, _ = _start_server()
+        try:
+            host, port = server.server_address
+            ch = DiscordChannel(f"http://{host}:{port}/hook")
+            assert ch.send_digest(_make_digest()) is True
+            body = json.loads(_RecordingHandler.requests[0]["body"])
+            assert "cryptoscope digest" in body["content"]
         finally:
             server.shutdown()
 

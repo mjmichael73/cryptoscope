@@ -10,7 +10,7 @@ import type {
   NotificationSettings,
 } from "../types";
 
-const KINDS: NotificationChannelKind[] = ["email", "slack", "telegram", "webhook"];
+const KINDS: NotificationChannelKind[] = ["email", "slack", "telegram", "webhook", "discord"];
 
 export default function Notifications() {
   const [channels, setChannels] = useState<NotificationChannel[]>([]);
@@ -65,7 +65,7 @@ export default function Notifications() {
         name,
         kind,
         config,
-        secret: kind === "slack" || kind === "telegram" || kind === "webhook" ? secret || null : null,
+        secret: kind === "slack" || kind === "telegram" || kind === "webhook" || kind === "discord" ? secret || null : null,
         enabled,
       });
       setName("");
@@ -149,7 +149,7 @@ export default function Notifications() {
               required
             />
           )}
-          {(kind === "slack" || kind === "webhook" || kind === "telegram") && (
+          {(kind === "slack" || kind === "webhook" || kind === "telegram" || kind === "discord") && (
             <input
               aria-label="Secret"
               className="rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-sm"

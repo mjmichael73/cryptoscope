@@ -202,6 +202,46 @@ class SlackWebhookChannel(NotificationChannel):
             return False
 
 
+class DiscordChannel(NotificationChannel):
+    """Sends alerts to a Discord incoming webhook.
+
+    Discord accepts a plain ``content`` message, so the alert and digest
+    bodies reuse the line-oriented text the other chat channels render.
+    """
+
+    def __init__(self, webhook_url: str) -> None:
+        self.webhook_url = webhook_url
+
+    def send(self, trigger: TriggerPayload) -> bool:
+        lines = [
+            f"⚠️ **Alert: {trigger.symbol}**",
+            f"Comparator: {trigger.comparator}",
+            f"Threshold: {trigger.threshold}",
+            f"Current Value: {trigger.current_value}",
+        ]
+        if trigger.interval:
+            lines.append(f"Interval: {trigger.interval}")
+        if trigger.window_seconds:
+            lines.append(f"Window: {trigger.window_seconds}s")
+        lines.append(f"Triggered: {trigger.triggered_at}")
+        return self._post({"content": "\n".join(lines)})
+
+    def send_digest(self, digest: DigestPayload) -> bool:
+        return self._post({"content": "\n".join(_digest_lines(digest))})
+
+    def _post(self, payload: dict[str, Any]) -> bool:
+        data = json.dumps(payload).encode()
+        req = Request(
+            self.webhook_url, data=data, headers={"Content-Type": "application/json"}
+        )
+        try:
+            with urlopen(req, timeout=10) as resp:
+                return 200 <= resp.status < 300
+        except (URLError, OSError):
+            logger.exception("discord webhook send failed")
+            return False
+
+
 class WebhookChannel(NotificationChannel):
     """POSTs trigger data to a generic webhook URL."""
 

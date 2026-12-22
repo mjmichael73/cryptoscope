@@ -132,3 +132,10 @@ def test_secret_box_rejects_a_wrong_key() -> None:
 def test_secret_box_rejects_a_malformed_key() -> None:
     with pytest.raises(SecretBoxError, match="32 urlsafe-base64"):
         SecretBox("too-short")
+
+
+def test_discord_channel_has_no_public_config() -> None:
+    from app.domain.notifications import channel_needs_secret
+
+    assert validate_channel_config("discord", {"webhook": "https://discord.example/x"}) == {}
+    assert channel_needs_secret("discord") is True

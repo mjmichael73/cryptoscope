@@ -306,7 +306,7 @@ Channels, routing, quiet hours, digests, and delivery history are tenant-owned a
 | Method and path | Purpose |
 | --- | --- |
 | `GET /v1/notification-channels` | List the tenant's channels |
-| `POST /v1/notification-channels` | Create a channel (`201`): `name` 1–64 characters, `kind` (`email`, `slack`, `telegram`, or `webhook`), `config`, optional write-only `secret`, `enabled` default `true` |
+| `POST /v1/notification-channels` | Create a channel (`201`): `name` 1–64 characters, `kind` (`email`, `slack`, `telegram`, `webhook`, or `discord`), `config`, optional write-only `secret`, `enabled` default `true`; `slack`, `telegram`, `webhook`, and `discord` need a secret (webhook URL, bot token, or Discord webhook URL) |
 | `PATCH /v1/notification-channels/{channel_id}` | Update `name`, `config`, `enabled`, replace `secret`, or clear it with `clear_secret: true` |
 | `DELETE /v1/notification-channels/{channel_id}` | Delete a channel; its routing rows cascade |
 | `GET /v1/notification-settings` | Read the tenant's quiet-hours and digest settings |
@@ -323,7 +323,7 @@ A trigger and its queued deliveries are written in the same transaction, so a sl
 
 ## Market digest
 
-The alert-service digest worker runs every `MARKET_DIGEST_POLL_SECONDS` (default 60). A tenant is due when its schedule row is enabled, the configured local hour (in `MARKET_DIGEST_TIMEZONE`, default `UTC`) matches, and no report exists for that local date yet - the stored report date, not an in-memory timer, is the once-a-day guard. A due digest gathers the tenant's watchlist symbols, marks open portfolio positions to the screener's newest closes, counts alert triggers from the last 24 hours, and ranks the strongest movers by absolute 24h change. The rendered summary is stored and sent through every enabled notification channel as a digest (the same text the trigger digest uses, so email, Slack, Telegram, and webhook all render it); a failed delivery keeps the stored report, which stays downloadable. The digest is opt-in: no schedule row means no digest, and `enabled: false` is the opt-out.
+The alert-service digest worker runs every `MARKET_DIGEST_POLL_SECONDS` (default 60). A tenant is due when its schedule row is enabled, the configured local hour (in `MARKET_DIGEST_TIMEZONE`, default `UTC`) matches, and no report exists for that local date yet - the stored report date, not an in-memory timer, is the once-a-day guard. A due digest gathers the tenant's watchlist symbols, marks open portfolio positions to the screener's newest closes, counts alert triggers from the last 24 hours, and ranks the strongest movers by absolute 24h change. The rendered summary is stored and sent through every enabled notification channel as a digest (the same text the trigger digest uses, so email, Slack, Telegram, Discord, and webhook all render it); a failed delivery keeps the stored report, which stays downloadable. The digest is opt-in: no schedule row means no digest, and `enabled: false` is the opt-out.
 
 | Method and path | Purpose |
 | --- | --- |

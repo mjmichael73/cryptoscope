@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-CHANNEL_KINDS = frozenset({"email", "slack", "telegram", "webhook"})
+CHANNEL_KINDS = frozenset({"email", "slack", "telegram", "webhook", "discord"})
 
 # Config keys that are safe to return to a client. Everything that grants
 # access to a provider lives in the encrypted secret instead.
@@ -21,6 +21,7 @@ PUBLIC_CONFIG_KEYS: dict[str, frozenset[str]] = {
     "slack": frozenset(),
     "telegram": frozenset({"chat_id"}),
     "webhook": frozenset(),
+    "discord": frozenset(),
 }
 
 
@@ -62,7 +63,7 @@ def validate_channel_config(kind: str, config: dict[str, object] | None) -> dict
 
 
 def channel_needs_secret(kind: str) -> bool:
-    return kind in {"slack", "telegram", "webhook"}
+    return kind in {"slack", "telegram", "webhook", "discord"}
 
 
 @dataclass(frozen=True)

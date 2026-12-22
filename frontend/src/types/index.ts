@@ -1100,7 +1100,7 @@ export interface MarketPairCoin {
   pairs: MarketPairOption[];
 }
 
-export type NotificationChannelKind = "email" | "slack" | "telegram" | "webhook";
+export type NotificationChannelKind = "email" | "slack" | "telegram" | "webhook" | "discord";
 
 export interface NotificationChannel {
   id: string;
