@@ -298,6 +298,8 @@ class CommandService:
         ):
             if value is not None and not 0 < value <= 100:
                 raise ValidationError(f"{name} must be between 0 and 100")
+        fee_bps = _validated_cost_bps("fee_bps", cmd.fee_bps)
+        slippage_bps = _validated_cost_bps("slippage_bps", cmd.slippage_bps)
         strategy = await self._repo.get_strategy(cmd.tenant_id, cmd.strategy_id)
         if strategy is None:
             raise NotFoundError("strategy not found")
@@ -316,6 +318,8 @@ class CommandService:
             stop_loss_pct=cmd.stop_loss_pct,
             take_profit_pct=cmd.take_profit_pct,
             trailing_stop_pct=cmd.trailing_stop_pct,
+            fee_bps=fee_bps,
+            slippage_bps=slippage_bps,
         )
         await self._repo.add_paper_portfolio(portfolio)
         await self._repo.record_command(cmd.tenant_id, cmd.idempotency_key, portfolio.id)
@@ -379,6 +383,8 @@ class CommandService:
         symbol, interval, initial_equity = _validated_replay_session(
             cmd.symbol, cmd.interval, cmd.initial_equity
         )
+        fee_bps = _validated_cost_bps("fee_bps", cmd.fee_bps)
+        slippage_bps = _validated_cost_bps("slippage_bps", cmd.slippage_bps)
         session = ReplaySession(
             id=str(uuid.uuid4()),
             tenant_id=cmd.tenant_id,
@@ -390,6 +396,8 @@ class CommandService:
             status="active",
             last_price=0.0,
             last_time_ms=0,
+            fee_bps=fee_bps,
+            slippage_bps=slippage_bps,
         )
         await self._repo.add_replay_session(session)
         await self._repo.record_command(cmd.tenant_id, cmd.idempotency_key, session.id)
@@ -429,16 +437,25 @@ class CommandService:
         session = await self.get_replay_session(cmd.tenant_id, cmd.session_id)
         if session.status != "active":
             raise ValidationError("replay session is closed")
-        side, price, time_ms = _validated_replay_order(cmd.side, cmd.price, cmd.time_ms)
+        side, raw_price, time_ms = _validated_replay_order(cmd.side, cmd.price, cmd.time_ms)
         if time_ms < session.last_time_ms:
             raise ValidationError("order time precedes the replay clock")
+
+        fee_rate = (session.fee_bps or 0.0) / 10_000.0
+        slip = (session.slippage_bps or 0.0) / 10_000.0
+        # Costs are booked on every fill: slippage moves the fill price against
+        # the trader and the fee is charged on its notional. Position prices are
+        # cost bases (entry includes the fee, exit is net of it), so PnL is net.
+        price = raw_price * (1 + slip) if side == "buy" else raw_price * (1 - slip)
 
         position = await self._repo.get_open_replay_position(session.id)
         if side == "buy":
             size = _validated_replay_size(cmd.size)
-            cost = size * price
-            if cost > session.cash + 1e-9:
+            notional = size * price
+            fee = notional * fee_rate
+            if notional + fee > session.cash + 1e-9:
                 raise ValidationError("insufficient cash for this order")
+            basis = (notional + fee) / size
             if position is None:
                 position = ReplayPosition(
                     id=str(uuid.uuid4()),
@@ -446,7 +463,7 @@ class CommandService:
                     tenant_id=session.tenant_id,
                     symbol=session.symbol,
                     size=size,
-                    entry_price=price,
+                    entry_price=basis,
                     entry_time_ms=time_ms,
                     status="open",
                 )
@@ -454,24 +471,26 @@ class CommandService:
             else:
                 total = position.size + size
                 position.entry_price = (
-                    position.entry_price * position.size + price * size
+                    position.entry_price * position.size + basis * size
                 ) / total
                 position.size = total
                 await self._repo.update_replay_position(position)
-            session.cash -= cost
+            session.cash -= notional + fee
         else:
             if position is None:
                 raise ValidationError("no open position to sell")
             size = position.size if cmd.size is None else _validated_replay_size(cmd.size)
             if size > position.size + 1e-9:
                 raise ValidationError("sell size exceeds the open position")
-            proceeds = size * price
-            session.cash += proceeds
-            session.realized_pnl += (price - position.entry_price) * size
+            notional = size * price
+            fee = notional * fee_rate
+            net = notional - fee
+            session.cash += net
+            session.realized_pnl += net - size * position.entry_price
             if size >= position.size - 1e-9:
-                position.exit_price = price
+                position.exit_price = price * (1 - fee_rate)
                 position.exit_time_ms = time_ms
-                position.pnl = (price - position.entry_price) * position.size
+                position.pnl = (position.exit_price - position.entry_price) * position.size
                 position.status = "closed"
             else:
                 position.size -= size
@@ -485,13 +504,15 @@ class CommandService:
                 tenant_id=session.tenant_id,
                 side=side,
                 price=price,
+                raw_price=raw_price,
                 size=size,
                 notional=size * price,
+                fee=fee,
                 reason="entry" if side == "buy" else "exit",
                 fill_time_ms=time_ms,
             )
         )
-        session.last_price = price
+        session.last_price = raw_price
         session.last_time_ms = time_ms
         await self._repo.update_replay_session(session)
         await self._repo.commit()
@@ -500,7 +521,7 @@ class CommandService:
     async def close_replay_session(self, cmd: CloseReplaySession) -> ReplaySession:
         """Exit any open position at ``price`` and stop accepting orders."""
         session = await self.get_replay_session(cmd.tenant_id, cmd.session_id)
-        price, time_ms = _validated_replay_mark(cmd.price, cmd.time_ms)
+        raw_price, time_ms = _validated_replay_mark(cmd.price, cmd.time_ms)
         if session.status != "active":
             raise ValidationError("replay session is closed")
         if time_ms < session.last_time_ms:
@@ -508,10 +529,16 @@ class CommandService:
 
         position = await self._repo.get_open_replay_position(session.id)
         if position is not None:
-            session.cash += position.size * price
-            pnl = (price - position.entry_price) * position.size
+            fee_rate = (session.fee_bps or 0.0) / 10_000.0
+            slip = (session.slippage_bps or 0.0) / 10_000.0
+            price = raw_price * (1 - slip)
+            notional = position.size * price
+            fee = notional * fee_rate
+            net = notional - fee
+            session.cash += net
+            pnl = net - position.size * position.entry_price
             session.realized_pnl += pnl
-            position.exit_price = price
+            position.exit_price = price * (1 - fee_rate)
             position.exit_time_ms = time_ms
             position.pnl = pnl
             position.status = "closed"
@@ -524,14 +551,16 @@ class CommandService:
                     tenant_id=session.tenant_id,
                     side="sell",
                     price=price,
+                    raw_price=raw_price,
                     size=position.size,
-                    notional=position.size * price,
+                    notional=notional,
+                    fee=fee,
                     reason="exit",
                     fill_time_ms=time_ms,
                 )
             )
         session.status = "closed"
-        session.last_price = price
+        session.last_price = raw_price
         session.last_time_ms = time_ms
         await self._repo.update_replay_session(session)
         await self._repo.commit()
@@ -1389,3 +1418,13 @@ def _validated_replay_size(size: float | None) -> float:
     if size is None or size <= 0:
         raise ValidationError("size must be positive")
     return size
+
+
+MAX_COST_BPS = 1_000.0
+
+
+def _validated_cost_bps(name: str, value: float) -> float:
+    """Bound a fee or slippage rate; 1,000 bps (10%) is the sanity ceiling."""
+    if value < 0 or value > MAX_COST_BPS:
+        raise ValidationError(f"{name} must be between 0 and {MAX_COST_BPS:g}")
+    return value

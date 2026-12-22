@@ -407,6 +407,10 @@ class PaperPortfolioModel(Base):
     stop_loss_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
     take_profit_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
     trailing_stop_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Trading costs in basis points applied to every fill: a fee on the
+    # traded notional and an adverse move on the fill price.
+    fee_bps: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    slippage_bps: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
@@ -439,9 +443,13 @@ class PaperFillModel(Base):
     position_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
     tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False)
     side: Mapped[str] = mapped_column(String(4), nullable=False)
+    # Executed price (after slippage); raw_price keeps the market price the
+    # order was decided at, and fee is what the fill paid on its notional.
     price: Mapped[float] = mapped_column(Float, nullable=False)
+    raw_price: Mapped[float | None] = mapped_column(Float, nullable=True)
     size: Mapped[float] = mapped_column(Float, nullable=False)
     notional: Mapped[float] = mapped_column(Float, nullable=False)
+    fee: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     reason: Mapped[str] = mapped_column(String(16), nullable=False)
     fill_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
     # Set only for fills driven by an alert-rule action; the unique index on it

@@ -13,6 +13,9 @@ Definitions used here:
   the R series, unannualized), not an annualized time-series ratio.
 - The equity curve is realized: it starts at the initial equity, steps by each
   closed trade's PnL at its exit time, and ends at the current marked equity.
+- ``fees_paid`` and ``slippage_paid`` are the costs booked on the portfolio's
+  fills, reported beside the trade metrics rather than folded into them: the
+  trade PnLs already net them, and the split shows where a result went.
 """
 
 from __future__ import annotations
@@ -55,6 +58,8 @@ class PaperAnalytics:
     max_drawdown_pct: float
     sharpe: float | None
     equity_curve: list[EquityPoint]
+    fees_paid: float = 0.0
+    slippage_paid: float = 0.0
 
 
 def compute_analytics(
@@ -64,6 +69,8 @@ def compute_analytics(
     realized_pnl: float,
     unrealized_pnl: float,
     trades: list[ClosedTrade],
+    fees_paid: float = 0.0,
+    slippage_paid: float = 0.0,
 ) -> PaperAnalytics:
     ordered = sorted(trades, key=lambda trade: trade.exit_time_ms)
     returns = [
@@ -135,4 +142,6 @@ def compute_analytics(
         max_drawdown_pct=max_drawdown_pct,
         sharpe=sharpe,
         equity_curve=curve,
+        fees_paid=fees_paid,
+        slippage_paid=slippage_paid,
     )

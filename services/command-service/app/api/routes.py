@@ -419,6 +419,8 @@ def _paper_portfolio_out(portfolio: PaperPortfolio) -> PaperPortfolioOut:
         stop_loss_pct=portfolio.stop_loss_pct,
         take_profit_pct=portfolio.take_profit_pct,
         trailing_stop_pct=portfolio.trailing_stop_pct,
+        fee_bps=portfolio.fee_bps,
+        slippage_bps=portfolio.slippage_bps,
         created_at=portfolio.created_at,
         updated_at=portfolio.updated_at,
     )
@@ -444,6 +446,8 @@ async def create_paper_portfolio(
             stop_loss_pct=body.stop_loss_pct,
             take_profit_pct=body.take_profit_pct,
             trailing_stop_pct=body.trailing_stop_pct,
+            fee_bps=body.fee_bps,
+            slippage_bps=body.slippage_bps,
         )
     )
     return CreatedResponse(id=portfolio_id)
@@ -521,6 +525,8 @@ def _replay_session_out(session: ReplaySession) -> ReplaySessionOut:
         status=session.status,
         last_price=session.last_price,
         last_time_ms=session.last_time_ms,
+        fee_bps=session.fee_bps,
+        slippage_bps=session.slippage_bps,
         created_at=session.created_at,
         updated_at=session.updated_at,
     )
@@ -545,8 +551,10 @@ def _replay_fill_out(fill: ReplayFill) -> ReplayFillOut:
     return ReplayFillOut(
         side=fill.side,
         price=fill.price,
+        raw_price=fill.raw_price,
         size=fill.size,
         notional=fill.notional,
+        fee=fill.fee,
         reason=fill.reason,
         fill_time_ms=fill.fill_time_ms,
     )
@@ -591,6 +599,8 @@ async def create_replay_session(
             symbol=body.symbol,
             interval=body.interval,
             initial_equity=body.initial_equity,
+            fee_bps=body.fee_bps,
+            slippage_bps=body.slippage_bps,
         )
     )
     return CreatedResponse(id=session_id)

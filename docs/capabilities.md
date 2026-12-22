@@ -79,7 +79,7 @@ The Market Data page renders the candle chart with overlays and panes, depth lad
 | Walk-forward optimizer | `POST /v1/alert-rules/{id}/optimizations`, `/v1/optimizations...` | Grid sweep with in-sample/out-of-sample split and overfit delta (migration `0024_optimization_runs`) |
 | Admin price-history backfill | `/v1/admin/price-history/backfill...` | Rebuilds a series for the alert engine |
 | Daily market digest | `/v1/market-digest-settings`, `/v1/market-digests...` | Scheduled per tenant, stored, delivered through notification channels |
-| Rule paper actions | rule payload `paper_action` + `paper_portfolio_id` | A triggered rule fills one paper buy/sell in the target portfolio, idempotent per trigger |
+| Rule paper actions | rule payload `paper_action` + `paper_portfolio_id` | A triggered rule fills one paper buy/sell in the target portfolio, idempotent per trigger; fills pay the portfolio's fee and slippage |
 
 ## 5. Strategies, paper trading, and portfolios
 
@@ -88,9 +88,9 @@ The Market Data page renders the candle chart with overlays and panes, depth lad
 | Saved strategies | `/v1/strategies` (+ `/{id}`) | Strategy Lab |
 | Strategy walk-forward optimizer | `/v1/strategies/{id}/optimizations`, `/v1/strategy-optimizations...` | Strategy Lab; grid sweep of entry/exit thresholds with in/out-of-sample split and overfit delta |
 | Synchronous strategy backtest | `POST /v1/strategy-backtests` | Strategy Lab, long-only and close-based |
-| Paper trading | `POST/GET /v1/paper-portfolios`, `GET /v1/paper-portfolios/{id}`, `POST .../stop` | Strategy Lab; fills and positions persist across restarts; optional stop-loss, take-profit, and trailing-stop brackets exit a position from candle highs/lows |
-| Paper portfolio analytics | `GET /v1/paper-portfolios/{id}/analytics` | Equity curve, max drawdown, win rate, profit factor, expectancy, average R, per-trade Sharpe |
-| Replay practice trading | `/v1/replay-sessions` (+ `/orders`, `/close`) | Replay page; discretionary paper account filled at the replayed price, one long position per session |
+| Paper trading | `POST/GET /v1/paper-portfolios`, `GET /v1/paper-portfolios/{id}`, `POST .../stop` | Strategy Lab; fills and positions persist across restarts; optional stop-loss, take-profit, and trailing-stop brackets exit a position from candle highs/lows; optional fee and slippage (bps) are booked on every fill |
+| Paper portfolio analytics | `GET /v1/paper-portfolios/{id}/analytics` | Equity curve, max drawdown, win rate, profit factor, expectancy, average R, per-trade Sharpe, and fees/slippage paid |
+| Replay practice trading | `/v1/replay-sessions` (+ `/orders`, `/close`) | Replay page; discretionary paper account filled at the replayed price with optional fee and slippage, one long position per session |
 | Manual portfolios | `/v1/portfolios` (+ positions/close), `POST /v1/portfolio-valuation` | Portfolio page; holdings marked against the newest close |
 
 ## 6. Market copilot

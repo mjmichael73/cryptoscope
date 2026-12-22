@@ -504,6 +504,10 @@ export interface PaperFill {
   notional: number;
   reason: string;
   fill_time_ms: number;
+  /** Fee paid on the fill's notional; the executed price is already slipped. */
+  fee?: number;
+  /** Market price the decision used, kept beside the executed one. */
+  raw_price?: number | null;
 }
 
 /** A virtual portfolio marked to the newest known close. */
@@ -526,6 +530,8 @@ export interface PaperPortfolio {
   stop_loss_pct?: number | null;
   take_profit_pct?: number | null;
   trailing_stop_pct?: number | null;
+  fee_bps?: number;
+  slippage_bps?: number;
 }
 
 /** One point of the realized paper equity curve. */
@@ -554,6 +560,9 @@ export interface PaperAnalytics {
   max_drawdown_pct: number;
   sharpe: number | null;
   equity_curve: PaperEquityPoint[];
+  /** Costs booked on the portfolio's fills, beside the net trade metrics. */
+  fees_paid?: number;
+  slippage_paid?: number;
 }
 
 /** One open or closed long position inside a replay practice session. */
@@ -578,6 +587,8 @@ export interface ReplayFill {
   notional: number;
   reason: string;
   fill_time_ms: number;
+  fee?: number;
+  raw_price?: number | null;
 }
 
 /** A discretionary practice-trading account driven by the replay clock. */
@@ -598,6 +609,8 @@ export interface ReplaySession {
   unrealized_pnl: number;
   open_position: ReplayPosition | null;
   fills: ReplayFill[];
+  fee_bps?: number;
+  slippage_bps?: number;
 }
 
 /** Result of replaying a strategy over stored candles. */

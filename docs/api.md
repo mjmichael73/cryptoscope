@@ -224,10 +224,10 @@ A strategy is a tenant-owned entry/exit pair saved through command-service and r
 | `GET /v1/strategies/{strategy_id}` | Fetch one; another tenant's strategy is `404` |
 | `DELETE /v1/strategies/{strategy_id}` | Delete one; `204` on success |
 | `POST /v1/strategy-backtests` | Replay a strategy synchronously; body `{ "symbol", "interval", "days", "entry_expression", "exit_expression", "position_size", "to_ms"? }` |
-| `POST /v1/paper-portfolios` | Start paper trading for a saved strategy; body `{ "strategy_id", "initial_equity"?, "stop_loss_pct"?, "take_profit_pct"?, "trailing_stop_pct"? }` (`initial_equity` default 10,000, >0; brackets are percentages of the entry price, 0–100, and each is optional); `201 {"id"}`; the portfolio copies the strategy's symbol, interval, and position size; another tenant's strategy is `404` |
-| `GET /v1/paper-portfolios` | `[{"id","tenant_id","strategy_id","symbol","interval","initial_equity","cash","position_size","status","mark_price","equity","unrealized_pnl","realized_pnl","open_position","fills"}]`; equity marks cash plus the open position at the newest known close |
-| `GET /v1/paper-portfolios/{portfolio_id}` | One portfolio with its open position and up to 100 recent fills; another tenant's portfolio is `404` |
-| `GET /v1/paper-portfolios/{portfolio_id}/analytics` | Trade quality for one portfolio: marked equity, total return, closed trades, win rate, average win/loss, profit factor, expectancy, average R, max drawdown, per-trade Sharpe, and the realized equity curve; another tenant's portfolio is `404` |
+| `POST /v1/paper-portfolios` | Start paper trading for a saved strategy; body `{ "strategy_id", "initial_equity"?, "stop_loss_pct"?, "take_profit_pct"?, "trailing_stop_pct"?, "fee_bps"?, "slippage_bps"? }` (`initial_equity` default 10,000, >0; brackets are percentages of the entry price, 0–100, and each is optional; costs are basis points, 0–1,000, default 0); `201 {"id"}`; the portfolio copies the strategy's symbol, interval, and position size; another tenant's strategy is `404` |
+| `GET /v1/paper-portfolios` | `[{"id","tenant_id","strategy_id","symbol","interval","initial_equity","cash","position_size","status","mark_price","equity","unrealized_pnl","realized_pnl","open_position","fills","fee_bps","slippage_bps"}]`; equity marks cash plus the open position at the newest known close |
+| `GET /v1/paper-portfolios/{portfolio_id}` | One portfolio with its open position and up to 100 recent fills; each fill carries the executed `price`, the market `raw_price`, and the `fee` it paid; another tenant's portfolio is `404` |
+| `GET /v1/paper-portfolios/{portfolio_id}/analytics` | Trade quality for one portfolio: marked equity, total return, closed trades, win rate, average win/loss, profit factor, expectancy, average R, max drawdown, per-trade Sharpe, the realized equity curve, and the `fees_paid`/`slippage_paid` booked on its fills; another tenant's portfolio is `404` |
 | `POST /v1/paper-portfolios/{portfolio_id}/stop` | Stops applying candles and returns the portfolio with `status: "stopped"`; positions and fills stay for the record |
 
 `interval` is one of `1m`, `5m`, `1h`; `position_size` is the fraction of equity committed per trade in `(0, 1]`. The backtest is long-only and close-based: the entry tree opens a position at the triggering bar's close, the exit tree closes it at its bar's close, an entry while long or an exit while flat is ignored, and a position still open at the end is closed on the last bar (`reason: "end"`). The response carries `final_equity`, `total_return_pct`, `win_rate_pct` (null without trades), `max_drawdown_pct`, `exposure_pct`, every fill and round-trip trade, and the mark-to-market equity curve. The range is capped at the same `MAX_BARS` limit as rule backtests, and the candle read is tenant-scoped through query-service.
@@ -238,10 +238,10 @@ A replay session is a tenant-owned, discretionary paper account for a replay win
 
 | Method and path | Purpose |
 | --- | --- |
-| `POST /v1/replay-sessions` | Open a session; requires `Idempotency-Key`; body `{ "symbol", "interval"?, "initial_equity"? }` (`initial_equity` default 10,000, >0); returns `201 {"id"}` |
+| `POST /v1/replay-sessions` | Open a session; requires `Idempotency-Key`; body `{ "symbol", "interval"?, "initial_equity"?, "fee_bps"?, "slippage_bps"? }` (`initial_equity` default 10,000, >0; costs are basis points, 0–1,000, default 0); returns `201 {"id"}` |
 | `GET /v1/replay-sessions` | List the caller's sessions |
-| `GET /v1/replay-sessions/{session_id}` | One session with its open position, fills, `equity`, and `unrealized_pnl`; another tenant's session is `404` |
-| `POST /v1/replay-sessions/{session_id}/orders` | Fill a manual order; body `{ "side": "buy"\|"sell", "price", "time_ms", "size"? }`; `size` is required to buy and defaults to the whole position on a sell; an order cannot precede the session's replay clock |
+| `GET /v1/replay-sessions/{session_id}` | One session with its open position, fills, `equity`, and `unrealized_pnl`; fills carry the executed `price`, the market `raw_price`, and the `fee`; another tenant's session is `404` |
+| `POST /v1/replay-sessions/{session_id}/orders` | Fill a manual order; body `{ "side": "buy"\|"sell", "price", "time_ms", "size"? }`; `size` is required to buy and defaults to the whole position on a sell; the fill pays the session's slippage and fee, and an order cannot precede the session's replay clock |
 | `POST /v1/replay-sessions/{session_id}/close` | Exit any open position at the given `price`/`time_ms` and mark the session `closed` |
 
 ## Portfolios

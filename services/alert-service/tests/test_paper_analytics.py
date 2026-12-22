@@ -106,3 +106,28 @@ class TestComputeAnalytics:
         result = compute([], equity=9_500.0)
 
         assert result.total_return_pct == pytest.approx(-5.0)
+
+
+class TestCosts:
+    def test_costs_are_reported_beside_the_metrics(self) -> None:
+        result = compute_analytics(
+            initial_equity=10_000.0,
+            equity=10_050.0,
+            realized_pnl=50.0,
+            unrealized_pnl=0.0,
+            trades=[trade(50.0)],
+            fees_paid=1.25,
+            slippage_paid=3.5,
+        )
+
+        assert result.fees_paid == 1.25
+        assert result.slippage_paid == 3.5
+        # Cost fields are informational: they do not rewrite the trade metrics.
+        assert result.realized_pnl == 50.0
+        assert result.win_rate_pct == 100.0
+
+    def test_costs_default_to_zero(self) -> None:
+        result = compute([trade(10.0)])
+
+        assert result.fees_paid == 0.0
+        assert result.slippage_paid == 0.0

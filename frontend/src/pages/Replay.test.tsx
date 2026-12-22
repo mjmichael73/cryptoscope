@@ -285,12 +285,15 @@ describe('Replay page', () => {
       });
     });
 
+    await user.type(screen.getByLabelText('Replay fee bps'), '5');
     await user.click(screen.getByRole('button', { name: 'Start practice account' }));
     await flush();
     expect(createReplaySession).toHaveBeenCalledWith({
       symbol: 'BTCUSDT',
       interval: '1m',
       initial_equity: 10000,
+      feeBps: 5,
+      slippageBps: undefined,
     });
     expect(getReplaySession).toHaveBeenCalledWith('session-1');
 

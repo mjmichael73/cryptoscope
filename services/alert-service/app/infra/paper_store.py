@@ -51,6 +51,8 @@ class PaperFillView:
     notional: float
     reason: str
     fill_time_ms: int
+    fee: float = 0.0
+    raw_price: float | None = None
 
 
 @dataclass(frozen=True)
@@ -73,6 +75,8 @@ class PaperPortfolioView:
     stop_loss_pct: float | None = None
     take_profit_pct: float | None = None
     trailing_stop_pct: float | None = None
+    fee_bps: float = 0.0
+    slippage_bps: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -102,6 +106,8 @@ def _fill_view(fill: PaperFillModel) -> PaperFillView:
         notional=fill.notional,
         reason=fill.reason,
         fill_time_ms=fill.fill_time_ms,
+        fee=fill.fee or 0.0,
+        raw_price=fill.raw_price,
     )
 
 
@@ -136,6 +142,8 @@ def _portfolio_view(
         stop_loss_pct=portfolio.stop_loss_pct,
         take_profit_pct=portfolio.take_profit_pct,
         trailing_stop_pct=portfolio.trailing_stop_pct,
+        fee_bps=portfolio.fee_bps or 0.0,
+        slippage_bps=portfolio.slippage_bps or 0.0,
     )
 
 
@@ -268,6 +276,8 @@ class PaperTrader:
             position_size=portfolio.position_size,
             close=close,
             position_units=position.size if position else 0.0,
+            fee_bps=portfolio.fee_bps or 0.0,
+            slippage_bps=portfolio.slippage_bps or 0.0,
         )
         if decision.action is None:
             return
@@ -286,24 +296,38 @@ class PaperTrader:
         *,
         trigger_id: str | None = None,
     ) -> None:
-        """Persist one entry or exit, optionally attributed to an alert trigger."""
+        """Persist one entry or exit, optionally attributed to an alert trigger.
+
+        Costs are booked here, on every fill: slippage moves the fill price
+        against the trader (up on a buy, down on a sell) and the fee is charged
+        on the executed notional. The fill keeps the raw price beside the
+        executed one, and position prices are cost bases (entry includes the
+        fee, exit is net of it) so the recorded PnL is net of costs.
+        """
+        fee_rate = (portfolio.fee_bps or 0.0) / 10_000.0
+        slip = (portfolio.slippage_bps or 0.0) / 10_000.0
         now = datetime.now(UTC)
+        raw_price = decision.price
         if decision.action == "entry":
+            price = raw_price * (1 + slip)
+            notional = decision.size * price
+            fee = notional * fee_rate
+            basis = (notional + fee) / decision.size if decision.size > 0 else price
             position = PaperPositionModel(
                 id=str(uuid.uuid4()),
                 portfolio_id=portfolio.id,
                 tenant_id=portfolio.tenant_id,
                 symbol=portfolio.symbol,
                 size=decision.size,
-                entry_price=decision.price,
+                entry_price=basis,
                 entry_time_ms=open_time_ms,
                 status="open",
-                peak_price=decision.price,
+                peak_price=basis,
                 created_at=now,
                 updated_at=now,
             )
             session.add(position)
-            portfolio.cash -= decision.size * decision.price
+            portfolio.cash -= notional + fee
             session.add(
                 PaperFillModel(
                     id=str(uuid.uuid4()),
@@ -311,9 +335,11 @@ class PaperTrader:
                     position_id=position.id,
                     tenant_id=portfolio.tenant_id,
                     side="buy",
-                    price=decision.price,
+                    price=price,
+                    raw_price=raw_price,
                     size=decision.size,
-                    notional=decision.size * decision.price,
+                    notional=notional,
+                    fee=fee,
                     reason=decision.reason,
                     fill_time_ms=open_time_ms,
                     source_trigger_id=trigger_id,
@@ -322,12 +348,16 @@ class PaperTrader:
             )
         else:
             assert position is not None
+            price = raw_price * (1 - slip)
+            notional = position.size * price
+            fee = notional * fee_rate
+            net = notional - fee
             position.status = "closed"
-            position.exit_price = decision.price
+            position.exit_price = net / position.size if position.size > 0 else price
             position.exit_time_ms = open_time_ms
-            position.pnl = position.size * (decision.price - position.entry_price)
+            position.pnl = (position.exit_price - position.entry_price) * position.size
             position.updated_at = now
-            portfolio.cash += position.size * decision.price
+            portfolio.cash += net
             session.add(
                 PaperFillModel(
                     id=str(uuid.uuid4()),
@@ -335,9 +365,11 @@ class PaperTrader:
                     position_id=position.id,
                     tenant_id=portfolio.tenant_id,
                     side="sell",
-                    price=decision.price,
+                    price=price,
+                    raw_price=raw_price,
                     size=position.size,
-                    notional=position.size * decision.price,
+                    notional=notional,
+                    fee=fee,
                     reason=decision.reason,
                     fill_time_ms=open_time_ms,
                     source_trigger_id=trigger_id,
@@ -414,6 +446,8 @@ class PaperTrader:
                 position_size=portfolio.position_size,
                 close=close,
                 position_units=position.size if position else 0.0,
+                fee_bps=portfolio.fee_bps or 0.0,
+                slippage_bps=portfolio.slippage_bps or 0.0,
             )
             if decision.action is None:
                 return
@@ -559,6 +593,18 @@ class PaperTrader:
                 for position in closed
                 if position.pnl is not None
             ]
+            fill_result = await session.execute(
+                select(PaperFillModel).where(
+                    PaperFillModel.portfolio_id == portfolio.id
+                )
+            )
+            fills = list(fill_result.scalars().all())
+            fees_paid = sum(fill.fee or 0.0 for fill in fills)
+            slippage_paid = sum(
+                abs(fill.price - fill.raw_price) * fill.size
+                for fill in fills
+                if fill.raw_price is not None
+            )
             return PaperAnalyticsView(
                 portfolio_id=portfolio.id,
                 analytics=compute_analytics(
@@ -567,5 +613,7 @@ class PaperTrader:
                     realized_pnl=sum(position.pnl or 0.0 for position in closed),
                     unrealized_pnl=unrealized,
                     trades=trades,
+                    fees_paid=fees_paid,
+                    slippage_paid=slippage_paid,
                 ),
             )

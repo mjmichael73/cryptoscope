@@ -382,6 +382,10 @@ class PaperPortfolio(Base):
     stop_loss_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
     take_profit_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
     trailing_stop_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Trading costs in basis points applied to every fill by alert-service:
+    # a fee on the traded notional and an adverse move on the fill price.
+    fee_bps: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    slippage_bps: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now
@@ -419,6 +423,10 @@ class ReplaySession(Base):
     # service can reject an order that travels backwards in replay time.
     last_price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     last_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    # Trading costs in basis points, applied to every order like a paper
+    # portfolio's: a fee on the traded notional and an adverse fill price.
+    fee_bps: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    slippage_bps: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now
@@ -472,9 +480,13 @@ class ReplayFill(Base):
     position_id: Mapped[str] = mapped_column(UUIDType(), nullable=False)
     tenant_id: Mapped[str] = mapped_column(UUIDType(), nullable=False)
     side: Mapped[str] = mapped_column(String(4), nullable=False)
+    # The executed price (already moved by slippage) and the market price the
+    # order was placed at, so the cost of a fill stays visible.
     price: Mapped[float] = mapped_column(Float, nullable=False)
+    raw_price: Mapped[float | None] = mapped_column(Float, nullable=True)
     size: Mapped[float] = mapped_column(Float, nullable=False)
     notional: Mapped[float] = mapped_column(Float, nullable=False)
+    fee: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     reason: Mapped[str] = mapped_column(String(16), nullable=False)
     # The replay clock of the candle the order was placed against.
     fill_time_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)

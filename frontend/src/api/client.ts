@@ -654,10 +654,12 @@ export const client = {
   createPaperPortfolio(
     strategyId: string,
     initialEquity = 10_000,
-    brackets: {
+    options: {
       stopLossPct?: number;
       takeProfitPct?: number;
       trailingStopPct?: number;
+      feeBps?: number;
+      slippageBps?: number;
     } = {},
   ): Promise<{ id: string }> {
     return api('/v1/paper-portfolios', {
@@ -665,15 +667,17 @@ export const client = {
       body: JSON.stringify({
         strategy_id: strategyId,
         initial_equity: initialEquity,
-        ...(brackets.stopLossPct
-          ? { stop_loss_pct: brackets.stopLossPct }
+        ...(options.stopLossPct
+          ? { stop_loss_pct: options.stopLossPct }
           : {}),
-        ...(brackets.takeProfitPct
-          ? { take_profit_pct: brackets.takeProfitPct }
+        ...(options.takeProfitPct
+          ? { take_profit_pct: options.takeProfitPct }
           : {}),
-        ...(brackets.trailingStopPct
-          ? { trailing_stop_pct: brackets.trailingStopPct }
+        ...(options.trailingStopPct
+          ? { trailing_stop_pct: options.trailingStopPct }
           : {}),
+        ...(options.feeBps ? { fee_bps: options.feeBps } : {}),
+        ...(options.slippageBps ? { slippage_bps: options.slippageBps } : {}),
       }),
     });
   },
@@ -744,10 +748,18 @@ export const client = {
     symbol: string;
     interval: string;
     initial_equity?: number;
+    feeBps?: number;
+    slippageBps?: number;
   }): Promise<{ id: string }> {
     return api('/v1/replay-sessions', {
       method: 'POST',
-      body: JSON.stringify(input),
+      body: JSON.stringify({
+        symbol: input.symbol,
+        interval: input.interval,
+        initial_equity: input.initial_equity,
+        ...(input.feeBps ? { fee_bps: input.feeBps } : {}),
+        ...(input.slippageBps ? { slippage_bps: input.slippageBps } : {}),
+      }),
     });
   },
 

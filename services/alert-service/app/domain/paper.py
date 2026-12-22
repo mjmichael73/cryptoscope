@@ -29,12 +29,19 @@ def decide(
     position_size: float,
     close: float,
     position_units: float = 0.0,
+    fee_bps: float = 0.0,
+    slippage_bps: float = 0.0,
 ) -> PaperDecision:
     """Decide the next paper action for one portfolio.
 
     A long-only model mirrors the strategy backtest: the entry tree opens a
     position sized as ``cash * position_size``, the exit tree closes it, and an
     entry while long or an exit while flat is ignored.
+
+    Sizing reserves the entry's costs: the fill pays ``close`` marked up by
+    ``slippage_bps`` and a fee of ``fee_bps`` on its notional, so the cash
+    committed (notional plus fee) never exceeds the position's budget. The
+    decision price stays the raw close; the store applies the costs.
     """
     if close <= 0:
         return PaperDecision(action=None, price=close)
@@ -45,8 +52,10 @@ def decide(
             )
         return PaperDecision(action=None, price=close)
     if entry_triggered:
-        notional = max(cash, 0.0) * position_size
-        size = notional / close
+        fee_rate = fee_bps / 10_000.0
+        entry_price = close * (1 + slippage_bps / 10_000.0)
+        budget = max(cash, 0.0) * position_size
+        size = budget / (entry_price * (1 + fee_rate)) if entry_price > 0 else 0.0
         if size > 0:
             return PaperDecision(action="entry", price=close, size=size, reason="entry")
     return PaperDecision(action=None, price=close)

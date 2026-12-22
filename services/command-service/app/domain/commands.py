@@ -124,6 +124,10 @@ class CreatePaperPortfolio:
     stop_loss_pct: float | None = None
     take_profit_pct: float | None = None
     trailing_stop_pct: float | None = None
+    # Trading costs in basis points: a fee on every fill's notional and an
+    # adverse price move on every fill. Zero means cost-free paper results.
+    fee_bps: float = 0.0
+    slippage_bps: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -135,6 +139,8 @@ class CreateReplaySession:
     symbol: str
     interval: str = "1m"
     initial_equity: float = 10_000.0
+    fee_bps: float = 0.0
+    slippage_bps: float = 0.0
 
 
 @dataclass(frozen=True)

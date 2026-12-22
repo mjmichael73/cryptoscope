@@ -93,6 +93,35 @@ class TestPaperPortfolioService:
                 )
             )
 
+    async def test_create_keeps_the_cost_model(self, repo, publisher) -> None:
+        strategy_id = await _seed_strategy(repo, publisher)
+
+        portfolio_id = await CommandService(repo, publisher).create_paper_portfolio(
+            CreatePaperPortfolio(
+                tenant_id=TENANT,
+                idempotency_key="paper-key",
+                strategy_id=strategy_id,
+                fee_bps=5.0,
+                slippage_bps=2.0,
+            )
+        )
+
+        portfolio = repo.paper_portfolios[portfolio_id]
+        assert portfolio.fee_bps == 5.0
+        assert portfolio.slippage_bps == 2.0
+
+    async def test_rejects_out_of_range_costs(self, repo, publisher) -> None:
+        strategy_id = await _seed_strategy(repo, publisher)
+        with pytest.raises(ValidationError, match="fee_bps"):
+            await CommandService(repo, publisher).create_paper_portfolio(
+                CreatePaperPortfolio(
+                    tenant_id=TENANT,
+                    idempotency_key="paper-key",
+                    strategy_id=strategy_id,
+                    fee_bps=2_000.0,
+                )
+            )
+
     async def test_create_is_idempotent(self, repo, publisher) -> None:
         strategy_id = await _seed_strategy(repo, publisher)
         service = CommandService(repo, publisher)
@@ -176,7 +205,12 @@ class TestPaperPortfolioRoutes:
         strategy_id = created_strategy.json()["id"]
 
         headers = {**HEADERS, "Idempotency-Key": "route-paper"}
-        payload = {"strategy_id": strategy_id, "initial_equity": 2500.0}
+        payload = {
+            "strategy_id": strategy_id,
+            "initial_equity": 2500.0,
+            "fee_bps": 12.5,
+            "slippage_bps": 3.0,
+        }
         first = await client.post("/v1/paper-portfolios", headers=headers, json=payload)
         second = await client.post("/v1/paper-portfolios", headers=headers, json=payload)
         assert first.status_code == second.status_code == 201
@@ -188,6 +222,8 @@ class TestPaperPortfolioRoutes:
         )
         assert stopped.status_code == 200
         assert stopped.json()["status"] == "stopped"
+        assert stopped.json()["fee_bps"] == 12.5
+        assert stopped.json()["slippage_bps"] == 3.0
 
     async def test_requires_a_tenant_and_key(self, client: AsyncClient) -> None:
         payload = {"strategy_id": "missing"}

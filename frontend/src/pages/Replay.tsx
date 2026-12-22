@@ -35,6 +35,8 @@ export default function Replay() {
   const [error, setError] = useState("");
   const [session, setSession] = useState<ReplaySession | null>(null);
   const [tradeSize, setTradeSize] = useState(1);
+  const [feeBps, setFeeBps] = useState("");
+  const [slippageBps, setSlippageBps] = useState("");
   const [trading, setTrading] = useState(false);
   const [tradeError, setTradeError] = useState("");
   const sourceRef = useRef<EventSource | null>(null);
@@ -176,10 +178,16 @@ export default function Replay() {
   const startPractice = async () => {
     setTradeError("");
     try {
+      const bps = (value: string) => {
+        const parsed = Number(value);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+      };
       const { id } = await client.createReplaySession({
         symbol,
         interval: interval_,
         initial_equity: 10_000,
+        feeBps: bps(feeBps),
+        slippageBps: bps(slippageBps),
       });
       setSession(await client.getReplaySession(id));
     } catch (err) {
@@ -410,6 +418,30 @@ export default function Replay() {
 
         {!session ? (
           <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-1 text-xs text-gray-400">
+              Fee bps
+              <input
+                aria-label="Replay fee bps"
+                className="w-16 rounded border border-gray-700 bg-gray-800 px-2 py-1 text-gray-100"
+                type="number"
+                min={0}
+                max={1000}
+                value={feeBps}
+                onChange={(e) => setFeeBps(e.target.value)}
+              />
+            </label>
+            <label className="flex items-center gap-1 text-xs text-gray-400">
+              Slippage bps
+              <input
+                aria-label="Replay slippage bps"
+                className="w-16 rounded border border-gray-700 bg-gray-800 px-2 py-1 text-gray-100"
+                type="number"
+                min={0}
+                max={1000}
+                value={slippageBps}
+                onChange={(e) => setSlippageBps(e.target.value)}
+              />
+            </label>
             <button
               type="button"
               onClick={() => void startPractice()}

@@ -94,6 +94,8 @@ export default function StrategyLab() {
   const [stopLoss, setStopLoss] = useState("");
   const [takeProfit, setTakeProfit] = useState("");
   const [trailingStop, setTrailingStop] = useState("");
+  const [feeBps, setFeeBps] = useState("");
+  const [slippageBps, setSlippageBps] = useState("");
   // Which strategy's inline optimizer panel is open.
   const [optimizingId, setOptimizingId] = useState("");
 
@@ -175,10 +177,16 @@ export default function StrategyLab() {
         const parsed = Number(value);
         return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
       };
+      const bps = (value: string) => {
+        const parsed = Number(value);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+      };
       await client.createPaperPortfolio(strategy.id, 10_000, {
         stopLossPct: pct(stopLoss),
         takeProfitPct: pct(takeProfit),
         trailingStopPct: pct(trailingStop),
+        feeBps: bps(feeBps),
+        slippageBps: bps(slippageBps),
       });
       await refreshPaper();
     } catch (err) {
@@ -537,6 +545,33 @@ export default function StrategyLab() {
             />
           </label>
         </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs text-gray-400">
+          <span className="text-gray-500">Costs (bps, optional):</span>
+          <label className="flex items-center gap-1">
+            Fee
+            <input
+              aria-label="Fee bps"
+              className="w-16 rounded border border-gray-700 bg-gray-800 px-2 py-1 text-gray-100"
+              type="number"
+              min={0}
+              max={1000}
+              value={feeBps}
+              onChange={(event) => setFeeBps(event.target.value)}
+            />
+          </label>
+          <label className="flex items-center gap-1">
+            Slippage
+            <input
+              aria-label="Slippage bps"
+              className="w-16 rounded border border-gray-700 bg-gray-800 px-2 py-1 text-gray-100"
+              type="number"
+              min={0}
+              max={1000}
+              value={slippageBps}
+              onChange={(event) => setSlippageBps(event.target.value)}
+            />
+          </label>
+        </div>
         {portfolios.length === 0 && (
           <p className="text-sm text-gray-500">
             No paper portfolios yet. Start one from a strategy above.
@@ -668,6 +703,18 @@ export default function StrategyLab() {
                           {analytics.average_r === null
                             ? "—"
                             : analytics.average_r.toFixed(3)}
+                        </span>
+                      </span>
+                      <span>
+                        Fees{" "}
+                        <span className="font-mono text-gray-200">
+                          {(analytics.fees_paid ?? 0).toFixed(2)}
+                        </span>
+                      </span>
+                      <span>
+                        Slippage{" "}
+                        <span className="font-mono text-gray-200">
+                          {(analytics.slippage_paid ?? 0).toFixed(2)}
                         </span>
                       </span>
                     </div>

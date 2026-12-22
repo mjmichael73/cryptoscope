@@ -70,6 +70,26 @@ class TestDecide:
         )
         assert decision.action is None
 
+    def test_entry_sizing_reserves_fee_and_slippage(self) -> None:
+        decision = decide(
+            has_position=False,
+            entry_triggered=True,
+            exit_triggered=False,
+            cash=1_000.0,
+            position_size=1.0,
+            close=100.0,
+            fee_bps=10.0,
+            slippage_bps=20.0,
+        )
+        assert decision.action == "entry"
+        # The price the decision names stays the raw close; sizing uses the
+        # slipped fill and leaves room for the fee inside the budget.
+        assert decision.price == 100.0
+        entry_price = 100.0 * 1.002
+        committed = decision.size * entry_price * 1.001
+        assert committed == pytest.approx(1_000.0)
+        assert decision.size < 10.0
+
 
 class TestBracketExit:
     def test_no_brackets_configured_never_exits(self) -> None:
@@ -298,6 +318,8 @@ def _setup() -> tuple[PriceHistory, FakeSession, PaperTrader]:
         stop_loss_pct=None,
         take_profit_pct=None,
         trailing_stop_pct=None,
+        fee_bps=0.0,
+        slippage_bps=0.0,
         updated_at=None,
     )
     strategy = SimpleNamespace(
@@ -557,3 +579,51 @@ class TestPaperBrackets:
         )
 
         assert [fill.side for fill in session.fills] == ["buy", "sell"]
+
+
+class TestTradingCosts:
+    """Fees and slippage are booked on every fill, so results are net."""
+
+    async def test_entry_and_exit_book_costs(self) -> None:
+        history, session, trader = _setup()
+        session.portfolio.fee_bps = 10.0
+        session.portfolio.slippage_bps = 10.0
+
+        await trader.on_candle(TENANT, "BTCUSDT", "1m", T0 + MINUTE, 101.0)
+        position = session.positions[0]
+        buy = session.fills[0]
+        entry_exec = 101.0 * 1.001
+        assert buy.raw_price == 101.0
+        assert buy.price == pytest.approx(entry_exec)
+        assert buy.fee == pytest.approx(buy.notional * 0.001)
+        assert position.entry_price == pytest.approx(entry_exec * 1.001)
+        assert session.portfolio.cash == pytest.approx(0.0, abs=1e-9)
+
+        history.append(TENANT, "BTCUSDT", "1m", T0 + 2 * MINUTE, 105.0)
+        await trader.on_candle(TENANT, "BTCUSDT", "1m", T0 + 2 * MINUTE, 105.0)
+
+        sell = session.fills[1]
+        assert sell.raw_price == 105.0
+        assert sell.price == pytest.approx(105.0 * 0.999)
+        assert sell.fee == pytest.approx(sell.notional * 0.001)
+        assert position.status == "closed"
+        # Flat again: every cost is reflected in the final cash.
+        assert position.pnl == pytest.approx(session.portfolio.cash - 10_000.0)
+
+    async def test_analytics_splits_fees_from_slippage(self) -> None:
+        _, session, trader = _setup()
+        session.fills.append(
+            SimpleNamespace(
+                price=100.5,
+                raw_price=100.0,
+                size=2.0,
+                fee=0.25,
+                fill_time_ms=T0,
+            )
+        )
+
+        view = await trader.analytics(TENANT, "paper-1")
+
+        assert view is not None
+        assert view.analytics.fees_paid == pytest.approx(0.25)
+        assert view.analytics.slippage_paid == pytest.approx(1.0)

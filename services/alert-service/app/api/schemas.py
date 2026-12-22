@@ -444,6 +444,8 @@ class PaperFillOut(BaseModel):
     notional: float
     reason: str
     fill_time_ms: int
+    fee: float = 0.0
+    raw_price: float | None = None
 
 
 class PaperPortfolioOut(BaseModel):
@@ -467,6 +469,8 @@ class PaperPortfolioOut(BaseModel):
     stop_loss_pct: float | None = None
     take_profit_pct: float | None = None
     trailing_stop_pct: float | None = None
+    fee_bps: float = 0.0
+    slippage_bps: float = 0.0
 
 
 class PaperEquityPointOut(BaseModel):
@@ -500,6 +504,9 @@ class PaperAnalyticsOut(BaseModel):
     max_drawdown_pct: float
     sharpe: float | None
     equity_curve: list[PaperEquityPointOut]
+    # Costs booked on the portfolio's fills, beside the net trade metrics.
+    fees_paid: float = 0.0
+    slippage_paid: float = 0.0
 
 
 class DerivativeSampleOut(BaseModel):

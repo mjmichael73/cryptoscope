@@ -130,6 +130,10 @@ class CreatePaperPortfolioRequest(BaseModel):
     stop_loss_pct: float | None = Field(default=None, gt=0, le=100)
     take_profit_pct: float | None = Field(default=None, gt=0, le=100)
     trailing_stop_pct: float | None = Field(default=None, gt=0, le=100)
+    # Trading costs in basis points: fee on each fill's notional and an
+    # adverse price move. 1,000 bps (10%) is the sanity ceiling.
+    fee_bps: float = Field(default=0.0, ge=0, le=1_000)
+    slippage_bps: float = Field(default=0.0, ge=0, le=1_000)
 
 
 class PaperPortfolioOut(BaseModel):
@@ -146,6 +150,8 @@ class PaperPortfolioOut(BaseModel):
     stop_loss_pct: float | None = None
     take_profit_pct: float | None = None
     trailing_stop_pct: float | None = None
+    fee_bps: float = 0.0
+    slippage_bps: float = 0.0
     created_at: datetime
     updated_at: datetime
 
@@ -171,6 +177,9 @@ class CreateReplaySessionRequest(BaseModel):
     symbol: str = Field(min_length=1, max_length=32)
     interval: str = "1m"
     initial_equity: float = Field(default=10_000.0, gt=0, le=1_000_000_000)
+    # Trading costs in basis points, applied to every replay order.
+    fee_bps: float = Field(default=0.0, ge=0, le=1_000)
+    slippage_bps: float = Field(default=0.0, ge=0, le=1_000)
 
     @field_validator("interval")
     @classmethod
@@ -210,6 +219,8 @@ class ReplaySessionOut(BaseModel):
     status: str
     last_price: float
     last_time_ms: int
+    fee_bps: float = 0.0
+    slippage_bps: float = 0.0
     created_at: datetime
     updated_at: datetime
 
@@ -230,8 +241,10 @@ class ReplayPositionOut(BaseModel):
 class ReplayFillOut(BaseModel):
     side: str
     price: float
+    raw_price: float | None = None
     size: float
     notional: float
+    fee: float = 0.0
     reason: str
     fill_time_ms: int
 

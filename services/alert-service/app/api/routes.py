@@ -1333,6 +1333,8 @@ def _paper_out(view: Any) -> PaperPortfolioOut:
         stop_loss_pct=view.stop_loss_pct,
         take_profit_pct=view.take_profit_pct,
         trailing_stop_pct=view.trailing_stop_pct,
+        fee_bps=view.fee_bps,
+        slippage_bps=view.slippage_bps,
         open_position=(
             PaperPositionOut(
                 id=view.open_position.id,
@@ -1355,6 +1357,8 @@ def _paper_out(view: Any) -> PaperPortfolioOut:
                 notional=fill.notional,
                 reason=fill.reason,
                 fill_time_ms=fill.fill_time_ms,
+                fee=fill.fee,
+                raw_price=fill.raw_price,
             )
             for fill in view.fills
         ],
@@ -1411,6 +1415,8 @@ async def paper_portfolio_analytics(
         average_r=a.average_r,
         max_drawdown_pct=a.max_drawdown_pct,
         sharpe=a.sharpe,
+        fees_paid=a.fees_paid,
+        slippage_paid=a.slippage_paid,
         equity_curve=[
             PaperEquityPointOut(time_ms=point.time_ms, equity=point.equity)
             for point in a.equity_curve

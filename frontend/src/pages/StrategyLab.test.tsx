@@ -171,6 +171,8 @@ describe('StrategyLab page', () => {
     await user.type(screen.getByLabelText('Stop loss percent'), '2');
     await user.type(screen.getByLabelText('Take profit percent'), '5');
     await user.type(screen.getByLabelText('Trailing stop percent'), '3');
+    await user.type(screen.getByLabelText('Fee bps'), '10');
+    await user.type(screen.getByLabelText('Slippage bps'), '5');
 
     await user.click(screen.getByRole('button', { name: 'Paper trade' }));
 
@@ -178,6 +180,8 @@ describe('StrategyLab page', () => {
       stopLossPct: 2,
       takeProfitPct: 5,
       trailingStopPct: 3,
+      feeBps: 10,
+      slippageBps: 5,
     });
     expect(listPaperPortfolios).toHaveBeenCalledTimes(2);
   });

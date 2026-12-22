@@ -192,6 +192,41 @@ class TestReplayService:
             )
         assert await service.list_replay_sessions(OTHER_TENANT) == []
 
+    async def test_costs_are_booked_on_each_fill(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        session_id = await service.create_replay_session(
+            create_command(fee_bps=10.0, slippage_bps=10.0)
+        )
+
+        await service.place_replay_order(order(session_id, "buy", 100.0, 1000))
+        session = repo.replay_sessions[session_id]
+        position = next(iter(repo.replay_positions.values()))
+        buy = repo.replay_fills[0]
+        assert buy.raw_price == 100.0
+        assert buy.price == pytest.approx(100.1)
+        assert buy.fee == pytest.approx(200.2 * 0.001)
+        assert position.entry_price == pytest.approx(100.1 * 1.001)
+        assert session.cash == pytest.approx(1_000.0 - 200.2 - 0.2002)
+
+        await service.place_replay_order(
+            order(session_id, "sell", 110.0, 2000, size=None)
+        )
+        sell = repo.replay_fills[1]
+        assert sell.raw_price == 110.0
+        assert sell.price == pytest.approx(109.89)
+        assert sell.fee == pytest.approx(2 * 109.89 * 0.001)
+        # Realized PnL is net: with the book flat it equals the cash change.
+        assert session.realized_pnl == pytest.approx(session.cash - 1_000.0)
+
+    async def test_costs_count_toward_the_cash_check(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        session_id = await service.create_replay_session(create_command(fee_bps=100.0))
+
+        with pytest.raises(ValidationError, match="insufficient cash"):
+            await service.place_replay_order(
+                order(session_id, "buy", 100.0, 1000, size=10.0)
+            )
+
 
 class TestReplayRoutes:
     async def test_create_trade_and_close(self, client: AsyncClient) -> None:
@@ -239,6 +274,27 @@ class TestReplayRoutes:
         one = await client.get(f"/v1/replay-sessions/{session_id}", headers=HEADERS)
         assert one.status_code == 200
         assert one.json()["status"] == "closed"
+
+    async def test_create_records_costs(self, client: AsyncClient) -> None:
+        created = await client.post(
+            "/v1/replay-sessions",
+            headers={**HEADERS, "Idempotency-Key": "route-costs"},
+            json={"symbol": "BTCUSDT", "fee_bps": 5, "slippage_bps": 2},
+        )
+        session_id = created.json()["id"]
+
+        one = await client.get(f"/v1/replay-sessions/{session_id}", headers=HEADERS)
+        assert one.json()["fee_bps"] == 5
+        assert one.json()["slippage_bps"] == 2
+
+        bought = await client.post(
+            f"/v1/replay-sessions/{session_id}/orders",
+            headers=HEADERS,
+            json={"side": "buy", "price": 100, "time_ms": 1000, "size": 1},
+        )
+        fill = bought.json()["fills"][0]
+        assert fill["raw_price"] == 100
+        assert fill["fee"] > 0
 
     async def test_another_tenant_gets_not_found(self, client: AsyncClient) -> None:
         created = await client.post(
