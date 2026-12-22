@@ -4,6 +4,7 @@ import { readSse } from '../lib/sse';
 import type {
   AlertRule,
   AlertInsights,
+  AlertPreview,
   AnchoredVwapSeries,
   AlertTemplate,
   AlertTrigger,
@@ -1019,6 +1020,23 @@ export const client = {
     paper_portfolio_id?: string | null;
   }): Promise<{ id: string }> {
     return api('/v1/alert-rules', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  previewAlertRule(input: {
+    symbol?: string;
+    symbol_b?: string | null;
+    comparator?: string;
+    threshold?: number;
+    interval?: string;
+    window_seconds?: number | null;
+    cooldown_seconds?: number;
+    expression?: RuleExpression | null;
+    bars?: number;
+  }): Promise<AlertPreview> {
+    return alertApi('/v1/alert-rules/preview', {
       method: 'POST',
       body: JSON.stringify(input),
     });

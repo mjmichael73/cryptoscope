@@ -895,3 +895,116 @@ class TestMarketDigestRoutes:
         detail = await client.get("/v1/market-digests/d-1")
         assert detail.json()["content"] == "Market digest"
         assert (await client.get("/v1/market-digests/missing")).status_code == 404
+
+
+class TestAlertRulePreview:
+    """The unsaved-rule dry run reuses the replay engine without persisting."""
+
+    def _settings(self) -> SimpleNamespace:
+        return SimpleNamespace(
+            query_service_url="http://query-service:8000",
+            internal_auth_token="shared",
+            price_history_maxlen=480,
+            price_history_retention_maxlen=10_080,
+        )
+
+    async def test_previews_an_unsaved_flat_rule(
+        self, app: FastAPI, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        app.state.settings = self._settings()
+        calls: dict[str, Any] = {}
+
+        async def fake_fetch(cl: Any, settings: Any, **kwargs: Any) -> list[tuple[int, float]]:
+            calls.update(kwargs)
+            base = kwargs["to_ms"] - 3 * 60_000
+            return [
+                (base, 49_000.0),
+                (base + 60_000, 51_000.0),
+                (base + 120_000, 52_000.0),
+            ]
+
+        monkeypatch.setattr("app.infra.backtest_worker.fetch_closes", fake_fetch)
+        resp = await client.post(
+            "/v1/alert-rules/preview",
+            json={
+                "symbol": "BTCUSDT",
+                "comparator": "above",
+                "threshold": 50_000.0,
+                "interval": "1m",
+                "bars": 3,
+            },
+        )
+
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["symbol"] == "BTCUSDT"
+        assert body["bars"] == 3
+        assert body["trigger_count"] == 1
+        assert body["triggers"][0]["close"] == 51_000.0
+        assert calls["tenant_id"] == TENANT_A
+        assert calls["to_ms"] - calls["from_ms"] == 3 * 60_000
+
+    async def test_rejects_an_unknown_comparator(
+        self, app: FastAPI, client: AsyncClient
+    ) -> None:
+        resp = await client.post(
+            "/v1/alert-rules/preview",
+            json={"symbol": "BTCUSDT", "comparator": "sideways", "threshold": 1.0},
+        )
+
+        assert resp.status_code == 422
+
+    async def test_rejects_a_feed_comparator_without_a_window(
+        self, app: FastAPI, client: AsyncClient
+    ) -> None:
+        resp = await client.post(
+            "/v1/alert-rules/preview",
+            json={
+                "symbol": "BTCUSDT",
+                "comparator": "large_print_above",
+                "threshold": 1.0,
+            },
+        )
+
+        assert resp.status_code == 422
+
+    async def test_bounds_the_requested_bars(
+        self, app: FastAPI, client: AsyncClient
+    ) -> None:
+        resp = await client.post(
+            "/v1/alert-rules/preview",
+            json={
+                "symbol": "BTCUSDT",
+                "comparator": "above",
+                "threshold": 1.0,
+                "bars": 100_000,
+            },
+        )
+
+        assert resp.status_code == 422
+
+    async def test_previews_an_expression(
+        self, app: FastAPI, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        app.state.settings = self._settings()
+
+        async def fake_fetch(cl: Any, settings: Any, **kwargs: Any) -> list[tuple[int, float]]:
+            base = kwargs["to_ms"] - 2 * 60_000
+            return [(base, 100.0), (base + 60_000, 200.0)]
+
+        monkeypatch.setattr("app.infra.backtest_worker.fetch_closes", fake_fetch)
+        resp = await client.post(
+            "/v1/alert-rules/preview",
+            json={
+                "expression": {
+                    "type": "condition",
+                    "symbol": "BTCUSDT",
+                    "comparator": "above",
+                    "threshold": 150.0,
+                },
+                "bars": 2,
+            },
+        )
+
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["trigger_count"] == 1

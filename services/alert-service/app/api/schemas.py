@@ -120,6 +120,42 @@ class ReplayTriggersOut(BaseModel):
     triggers: list[BacktestTriggerOut] = Field(default_factory=list)
 
 
+class AlertPreviewRequest(BaseModel):
+    """An unsaved rule payload to dry-run over recent candles.
+
+    Either the flat fields (``symbol``, ``comparator``, ``threshold``, with
+    optional ``window_seconds``/``symbol_b``) or a composite ``expression``,
+    exactly like a create command.
+    """
+
+    symbol: str | None = Field(default=None, max_length=32)
+    comparator: str | None = None
+    threshold: float | None = None
+    interval: str = "1m"
+    window_seconds: int | None = None
+    cooldown_seconds: int = Field(default=300, ge=1)
+    symbol_b: str | None = None
+    expression: dict[str, Any] | None = None
+    # Bounded lookback; 500 1m bars is about 8 hours, 2,000 1h bars 83 days.
+    # Two bars is the floor: a shorter window can never evaluate a rule.
+    bars: int = Field(default=500, ge=2, le=2_000)
+
+
+class AlertPreviewOut(BaseModel):
+    """What an unsaved rule would have done over the previewed window."""
+
+    symbol: str
+    comparator: str
+    interval: str
+    bars: int
+    trigger_count: int
+    triggers: list[BacktestTriggerOut] = Field(default_factory=list)
+    warmup_bars: int
+    window_fits_history: bool
+    evaluation: str
+    note: str
+
+
 class ForwardReturnOut(BaseModel):
     mean_pct: float | None = None
     win_rate_pct: float | None = None

@@ -3,6 +3,7 @@ import { client } from "../api/client";
 import CandleChart from "../components/CandleChart";
 import OptimizationPanel from "../components/OptimizationPanel";
 import type {
+  AlertPreview,
   AlertRule,
   AlertTemplate,
   BacktestRun,
@@ -71,6 +72,9 @@ export default function AlertRules() {
   const [windowSeconds, setWindowSeconds] = useState("3600");
   const [symbolList, setSymbolList] = useState<string[]>([]);
   const [creating, setCreating] = useState(false);
+  const [preview, setPreview] = useState<AlertPreview | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -389,6 +393,44 @@ export default function AlertRules() {
     }
   };
 
+  const handlePreview = async () => {
+    setPreviewing(true);
+    setPreview(null);
+    setPreviewError(null);
+    try {
+      if (composite) {
+        const invalid = validateExpression(expression);
+        if (invalid) throw new Error(invalid);
+        setPreview(
+          await client.previewAlertRule({ expression, interval: interval_ }),
+        );
+        return;
+      }
+      if (!symbol || !threshold) throw new Error("Choose a symbol and threshold first");
+      const value = parseFloat(threshold);
+      if (isNaN(value)) throw new Error("Invalid threshold");
+      if (isSpread(comparator) && !symbolB) {
+        throw new Error("A spread rule needs a second symbol");
+      }
+      setPreview(
+        await client.previewAlertRule({
+          symbol,
+          symbol_b: isSpread(comparator) ? symbolB : null,
+          comparator,
+          threshold: value,
+          interval: interval_,
+          window_seconds: needsWindow(comparator)
+            ? parseInt(windowSeconds, 10)
+            : null,
+        }),
+      );
+    } catch (reason) {
+      setPreviewError(reason instanceof Error ? reason.message : "preview failed");
+    } finally {
+      setPreviewing(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-4xl">
       <div>
@@ -504,6 +546,14 @@ export default function AlertRules() {
               >
                 {creating ? "Creating..." : "Create Composite Rule"}
               </button>
+              <button
+                type="button"
+                onClick={() => void handlePreview()}
+                disabled={previewing}
+                className="px-4 py-1.5 bg-gray-800 hover:bg-gray-700 disabled:opacity-50 rounded text-sm font-medium transition-colors"
+              >
+                {previewing ? "Previewing..." : "Preview Composite"}
+              </button>
             </div>
           </div>
         )}
@@ -615,10 +665,45 @@ export default function AlertRules() {
             >
               {creating ? "Creating..." : "Create Rule"}
             </button>
+            <button
+              type="button"
+              onClick={() => void handlePreview()}
+              disabled={previewing}
+              className="ml-2 px-4 py-1.5 bg-gray-800 hover:bg-gray-700 disabled:opacity-50 rounded text-sm font-medium transition-colors"
+            >
+              {previewing ? "Previewing..." : "Preview"}
+            </button>
           </div>
         </div>
         {error && <p className="text-sm text-red-400">{error}</p>}
         {success && <p className="text-sm text-green-400">{success}</p>}
+        {previewError && <p className="text-sm text-red-400">{previewError}</p>}
+        {preview && (
+          <div className="rounded border border-gray-800 bg-gray-950/40 p-3 text-xs text-gray-300">
+            <p className="mb-1 text-gray-200">
+              Preview over {preview.bars} bars ({preview.interval}):{" "}
+              {preview.trigger_count} trigger
+              {preview.trigger_count === 1 ? "" : "s"}
+              {!preview.window_fits_history && (
+                <span className="text-yellow-400">
+                  {" "}
+                  · window exceeds retained history
+                </span>
+              )}
+            </p>
+            <p className="text-gray-500">{preview.note}</p>
+            {preview.triggers.length > 0 && (
+              <ul className="mt-1 space-y-0.5 font-mono text-gray-400">
+                {preview.triggers.slice(0, 5).map((trigger) => (
+                  <li key={`${trigger.open_time_ms}-${trigger.value}`}>
+                    {new Date(trigger.open_time_ms).toISOString()} · close{" "}
+                    {trigger.close} · value {trigger.value}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </form>
 
       <section className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">

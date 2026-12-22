@@ -255,6 +255,10 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	// interleave the markers with its paced stream.
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
 		Post("/v1/alert-rules/{rule_id}/replay-triggers", g.proxyToAlert)
+	// A preview dry-runs an unsaved rule over recent candles; nothing is
+	// persisted, so it is a synchronous alert-service read.
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
+		Post("/v1/alert-rules/preview", g.proxyToAlert)
 	// Notification routing (HP-7): channel management, per-rule routing,
 	// quiet hours/digest settings and delivery history all live in the alert
 	// service, scoped by the verified tenant header.

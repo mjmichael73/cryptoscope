@@ -10,6 +10,7 @@ const {
   cancelBacktestRun, retryBacktestRun,
   listNotificationChannels, getRuleChannels, setRuleChannels,
   createOptimizationRun, getOptimizationRun, listPaperPortfolios,
+  previewAlertRule,
 } = vi.hoisted(() => ({
   listAlertRules: vi.fn(), listSymbols: vi.fn(), listAlertTemplates: vi.fn(),
   createAlertRule: vi.fn(), deleteAlertRule: vi.fn(),
@@ -17,6 +18,7 @@ const {
   cancelBacktestRun: vi.fn(), retryBacktestRun: vi.fn(),
   listNotificationChannels: vi.fn(), getRuleChannels: vi.fn(), setRuleChannels: vi.fn(),
   createOptimizationRun: vi.fn(), getOptimizationRun: vi.fn(), listPaperPortfolios: vi.fn(),
+  previewAlertRule: vi.fn(),
 }));
 vi.mock('../api/client', () => ({
   client: {
@@ -25,6 +27,7 @@ vi.mock('../api/client', () => ({
     cancelBacktestRun, retryBacktestRun,
     listNotificationChannels, getRuleChannels, setRuleChannels,
     createOptimizationRun, getOptimizationRun, listPaperPortfolios,
+    previewAlertRule,
   },
 }));
 
@@ -76,6 +79,7 @@ beforeEach(() => {
     },
   ]);
   vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
+  previewAlertRule.mockReset();
 });
 
 const backtestRun: BacktestRun = {
@@ -101,6 +105,49 @@ const backtestRun: BacktestRun = {
 };
 
 describe('AlertRules page', () => {
+  it('previews an unsaved flat rule without creating it', async () => {
+    previewAlertRule.mockResolvedValue({
+      symbol: 'BTCUSDT',
+      comparator: 'above',
+      interval: '1m',
+      bars: 3,
+      trigger_count: 1,
+      triggers: [
+        { open_time_ms: 1_710_000_060_000, close: 51_000, value: 51_000 },
+      ],
+      warmup_bars: 2,
+      window_fits_history: true,
+      evaluation: 'close_based',
+      note: 'Evaluated on candle closes only.',
+    });
+    render(<AlertRules />);
+
+    await userEvent.type(screen.getByPlaceholderText('10000.0'), '50000');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+
+    expect(await screen.findByText(/1 trigger/)).toBeInTheDocument();
+    expect(screen.getByText(/3 bars/)).toBeInTheDocument();
+    expect(previewAlertRule).toHaveBeenCalledWith(
+      expect.objectContaining({
+        symbol: 'BTCUSDT',
+        comparator: 'above',
+        threshold: 50000,
+        interval: '1m',
+      }),
+    );
+    expect(createAlertRule).not.toHaveBeenCalled();
+  });
+
+  it('shows a preview error without creating the rule', async () => {
+    previewAlertRule.mockRejectedValue(new Error('window_seconds required'));
+    render(<AlertRules />);
+
+    await userEvent.type(screen.getByPlaceholderText('10000.0'), '50000');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+
+    expect(await screen.findByText('window_seconds required')).toBeInTheDocument();
+    expect(createAlertRule).not.toHaveBeenCalled();
+  });
   it('renders fetched rules in the rules table', async () => {
     render(<AlertRules />);
     expect(await screen.findByRole('table', { name: 'Alert rules' })).toBeInTheDocument();

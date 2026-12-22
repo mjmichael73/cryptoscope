@@ -874,6 +874,20 @@ export interface ReplayTriggers {
   triggers: BacktestTrigger[];
 }
 
+/** What an unsaved rule would have done over the previewed window. */
+export interface AlertPreview {
+  symbol: string;
+  comparator: string;
+  interval: string;
+  bars: number;
+  trigger_count: number;
+  triggers: BacktestTrigger[];
+  warmup_bars: number;
+  window_fits_history: boolean;
+  evaluation: string;
+  note: string;
+}
+
 export interface ForwardReturn {
   mean_pct: number | null;
   win_rate_pct: number | null;

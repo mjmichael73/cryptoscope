@@ -6,7 +6,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 import httpx
-from cryptoscope_shared.expressions import ExpressionError, canonical_expression, expression_symbols
+from cryptoscope_shared.comparators import spread_pair_required, validate_rule_params
+from cryptoscope_shared.expressions import ExpressionError, canonical_expression, expression_symbols, primary_condition
 from cryptoscope_shared.tenant import TenantIdentity
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import delete, select
@@ -15,6 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.api.deps import require_tenant
 from app.api.schemas import (
     AlertInsightsOut,
+    AlertPreviewOut,
+    AlertPreviewRequest,
     AlertRuleOut,
     AlertTriggerOut,
     BackfillJobOut,
@@ -502,6 +505,140 @@ async def replay_rule_triggers(
         bars=evaluation["bars"],
         trigger_count=evaluation["trigger_count"],
         triggers=[BacktestTriggerOut(**trigger) for trigger in evaluation["triggers"]],
+    )
+
+
+@router.post("/v1/alert-rules/preview", response_model=AlertPreviewOut)
+async def preview_alert_rule(
+    payload: AlertPreviewRequest,
+    request: Request,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> AlertPreviewOut:
+    """Dry-run an unsaved rule over recent stored candles.
+
+    The builder can try a rule before saving it: the payload is validated with
+    the same shared vocabulary a create command uses, then replayed through the
+    backtest machinery over a bounded window ending now. Nothing is persisted
+    and no trigger is written; scope comes from the gateway-forwarded tenant so
+    every candle read is tenant-scoped.
+    """
+    interval_ms = INTERVAL_MS.get(payload.interval)
+    if interval_ms is None:
+        raise HTTPException(status_code=422, detail="unsupported interval")
+
+    expression = None
+    if payload.expression is not None:
+        if (
+            payload.symbol is not None
+            or payload.comparator is not None
+            or payload.threshold is not None
+            or payload.symbol_b is not None
+            or payload.window_seconds is not None
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "a preview expression derives symbol, comparator, threshold "
+                    "and window from its conditions"
+                ),
+            )
+        try:
+            expression = canonical_expression(payload.expression)
+            primary = primary_condition(expression)
+        except ExpressionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        symbol = primary["symbol"]
+        comparator = primary["comparator"]
+        threshold = float(primary["threshold"])
+        window_seconds = primary["window_seconds"]
+        symbol_b = primary["symbol_b"]
+    else:
+        if not payload.symbol or not payload.comparator or payload.threshold is None:
+            raise HTTPException(
+                status_code=422,
+                detail="symbol, comparator and threshold are required",
+            )
+        symbol = payload.symbol.strip().upper()
+        comparator = payload.comparator
+        threshold = payload.threshold
+        window_seconds = payload.window_seconds
+        symbol_b = payload.symbol_b
+        try:
+            validate_rule_params(comparator, window_seconds, threshold)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if spread_pair_required(comparator) and not symbol_b:
+            raise HTTPException(
+                status_code=422, detail=f"{comparator} requires symbol_b"
+            )
+        if symbol_b and not spread_pair_required(comparator):
+            raise HTTPException(
+                status_code=422,
+                detail="symbol_b is only valid for spread comparators",
+            )
+
+    to_ms = int(time.time() * 1000)
+    from_ms = to_ms - payload.bars * interval_ms
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        liquidations = await load_liquidation_series(
+            session_factory,
+            settings=request.app.state.settings,
+            tenant_id=tenant.id,
+            symbol=symbol,
+            from_ms=from_ms,
+            to_ms=to_ms,
+            comparator=comparator,
+        )
+        imbalances = await load_imbalance_series(
+            session_factory,
+            settings=request.app.state.settings,
+            tenant_id=tenant.id,
+            symbol=symbol,
+            from_ms=from_ms,
+            to_ms=to_ms,
+            comparator=comparator,
+        )
+        large_prints = await load_large_print_series(
+            session_factory,
+            settings=request.app.state.settings,
+            tenant_id=tenant.id,
+            symbol=symbol,
+            from_ms=from_ms,
+            to_ms=to_ms,
+            comparator=comparator,
+        )
+        evaluation = await evaluate_rule(
+            client=client,
+            settings=request.app.state.settings,
+            tenant_id=tenant.id,
+            symbol=symbol,
+            interval=payload.interval,
+            from_ms=from_ms,
+            to_ms=to_ms,
+            comparator=comparator,
+            threshold=threshold,
+            window_seconds=window_seconds,
+            cooldown_seconds=payload.cooldown_seconds,
+            expression=expression,
+            symbol_b=symbol_b,
+            liquidations=liquidations,
+            imbalances=imbalances,
+            large_prints=large_prints,
+        )
+    return AlertPreviewOut(
+        symbol=symbol,
+        comparator=comparator,
+        interval=payload.interval,
+        bars=evaluation["bars"],
+        trigger_count=evaluation["trigger_count"],
+        triggers=[
+            BacktestTriggerOut(**trigger) for trigger in evaluation["triggers"]
+        ],
+        warmup_bars=evaluation["warmup_bars"],
+        window_fits_history=evaluation["window_fits_history"],
+        evaluation=evaluation["evaluation"],
+        note=evaluation["note"],
     )
 
 
