@@ -4,6 +4,7 @@ import { buildEquitySeries, type CandlePoint } from '../lib/portfolioSeries';
 import type {
   Portfolio,
   PortfolioDetail,
+  PortfolioRisk,
   PortfolioSide,
   PortfolioValuation,
 } from '../types';
@@ -63,6 +64,7 @@ export default function PortfolioPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<PortfolioDetail | null>(null);
   const [valuation, setValuation] = useState<PortfolioValuation | null>(null);
+  const [risk, setRisk] = useState<PortfolioRisk | null>(null);
   const [history, setHistory] = useState<Record<string, CandlePoint[]>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -119,6 +121,23 @@ export default function PortfolioPage() {
                 average_cost: position.average_cost,
               })),
             )
+          : null,
+      );
+      // The risk read is supplementary: a thin candle history must not take
+      // the whole portfolio page down with it.
+      setRisk(
+        open.length
+          ? await client
+              .valuePortfolioRisk(
+                open.map((position) => ({
+                  symbol: position.symbol,
+                  side: position.side,
+                  quantity: position.quantity,
+                  average_cost: position.average_cost,
+                })),
+                { benchmark: 'BTCUSDT', interval: '1h', lookback: 120 },
+              )
+              .catch(() => null)
           : null,
       );
       const symbols = [...new Set([...open.map((position) => position.symbol), 'BTCUSDT'])];
@@ -379,6 +398,33 @@ export default function PortfolioPage() {
               </dd>
             </div>
           </dl>
+
+          {risk && (
+            <dl
+              aria-label="Portfolio risk"
+              className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+            >
+              {[
+                { label: 'Top holding', value: `${risk.top_holding_pct.toFixed(1)}%` },
+                { label: 'HHI', value: risk.hhi.toFixed(3) },
+                {
+                  label: 'VaR 95%',
+                  value: `${risk.var_95_pct.toFixed(2)}% (${money(risk.var_95)})`,
+                },
+                {
+                  label: `Beta vs ${risk.benchmark}`,
+                  value: risk.beta === null ? '—' : risk.beta.toFixed(2),
+                },
+              ].map((stat) => (
+                <div key={stat.label} className="rounded-lg bg-gray-800/60 p-3">
+                  <dt className="text-xs uppercase tracking-wide text-gray-500">
+                    {stat.label}
+                  </dt>
+                  <dd className="mt-1 font-mono text-sm text-gray-100">{stat.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
 
           <div className="rounded-lg bg-gray-800/40 p-3">
             <p className="mb-1 text-xs uppercase tracking-wide text-gray-500">

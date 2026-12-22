@@ -8,6 +8,7 @@ const {
   createPortfolio,
   getPortfolio,
   valuePortfolio,
+  valuePortfolioRisk,
   getCandles,
   addPortfolioPosition,
   updatePortfolioPosition,
@@ -18,6 +19,7 @@ const {
   createPortfolio: vi.fn(),
   getPortfolio: vi.fn(),
   valuePortfolio: vi.fn(),
+  valuePortfolioRisk: vi.fn(),
   getCandles: vi.fn(),
   addPortfolioPosition: vi.fn(),
   updatePortfolioPosition: vi.fn(),
@@ -31,6 +33,7 @@ vi.mock('../api/client', () => ({
     createPortfolio,
     getPortfolio,
     valuePortfolio,
+    valuePortfolioRisk,
     getCandles,
     addPortfolioPosition,
     updatePortfolioPosition,
@@ -93,11 +96,25 @@ const candle = (open_time_ms: number, close: number) => ({
   volume: 1,
 });
 
+const risk = {
+  as_of_ms: 1_700_000_060_000,
+  bars: 120,
+  holdings: 1,
+  top_holding_pct: 100,
+  hhi: 1,
+  var_95_pct: 2.5,
+  var_95: 6,
+  beta: 0.8,
+  benchmark: 'BTCUSDT',
+  missing_symbols: [],
+};
+
 beforeEach(() => {
   listPortfolios.mockReset().mockResolvedValue([portfolio]);
   createPortfolio.mockReset().mockResolvedValue({ id: 'pf-2' });
   getPortfolio.mockReset().mockResolvedValue({ ...portfolio, positions: [position] });
   valuePortfolio.mockReset().mockResolvedValue(valuation);
+  valuePortfolioRisk.mockReset().mockResolvedValue(risk);
   getCandles.mockReset().mockResolvedValue({ candles: [candle(0, 100), candle(60_000, 120)] });
   addPortfolioPosition.mockReset().mockResolvedValue(position);
   updatePortfolioPosition.mockReset().mockResolvedValue(position);
@@ -116,6 +133,14 @@ describe('Portfolio page', () => {
     expect(valuePortfolio).toHaveBeenCalledWith([
       { symbol: 'BTCUSDT', side: 'long', quantity: 2, average_cost: 100 },
     ]);
+    expect(valuePortfolioRisk).toHaveBeenCalledWith(
+      [{ symbol: 'BTCUSDT', side: 'long', quantity: 2, average_cost: 100 }],
+      { benchmark: 'BTCUSDT', interval: '1h', lookback: 120 },
+    );
+    const riskPanel = await screen.findByLabelText('Portfolio risk');
+    expect(within(riskPanel).getByText('100.0%')).toBeInTheDocument();
+    expect(within(riskPanel).getByText('2.50% (6.00)')).toBeInTheDocument();
+    expect(within(riskPanel).getByText('0.80')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Portfolio equity sparkline' })).toBeInTheDocument();
   });
 

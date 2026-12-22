@@ -127,6 +127,8 @@ from app.api.schemas import (
     PaTrendlineOut,
     PriceActionOut,
     PortfolioPositionValuationOut,
+    PortfolioRiskOut,
+    PortfolioRiskRequest,
     PortfolioValuationOut,
     PortfolioValuationRequest,
     AnomalyOut,
@@ -2522,6 +2524,47 @@ async def value_portfolio(
         total_market_value=result.total_market_value,
         total_cost_basis=result.total_cost_basis,
         total_unrealized_pnl=result.total_unrealized_pnl,
+        missing_symbols=list(result.missing_symbols),
+    )
+
+
+@router.post("/portfolio-risk", response_model=PortfolioRiskOut)
+async def portfolio_risk(
+    body: PortfolioRiskRequest,
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+) -> PortfolioRiskOut:
+    """Concentration, historical VaR, and benchmark beta for a set of holdings.
+
+    Like valuation, this only prices what command-service stores: the page
+    reads positions from command-service and posts them here. The benchmark
+    and every holding are read from stored closes over one bounded window.
+    """
+    result = await _service(request).portfolio_risk(
+        tenant.id,
+        [
+            portfolio.Holding(
+                symbol=holding.symbol,
+                side=holding.side,
+                quantity=holding.quantity,
+                average_cost=holding.average_cost,
+            )
+            for holding in body.positions
+        ],
+        body.interval,
+        body.benchmark,
+        body.lookback,
+    )
+    return PortfolioRiskOut(
+        as_of_ms=result.as_of_ms,
+        bars=result.bars,
+        holdings=result.holdings,
+        top_holding_pct=result.top_holding_pct,
+        hhi=result.hhi,
+        var_95_pct=result.var_95_pct,
+        var_95=result.var_95,
+        beta=result.beta,
+        benchmark=result.benchmark,
         missing_symbols=list(result.missing_symbols),
     )
 

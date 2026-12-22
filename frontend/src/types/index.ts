@@ -1880,6 +1880,20 @@ export interface PortfolioValuation {
   missing_symbols: string[];
 }
 
+/** Risk read for a set of holdings: concentration, VaR, and benchmark beta. */
+export interface PortfolioRisk {
+  as_of_ms: number;
+  bars: number;
+  holdings: number;
+  top_holding_pct: number;
+  hhi: number;
+  var_95_pct: number;
+  var_95: number;
+  beta: number | null;
+  benchmark: string;
+  missing_symbols: string[];
+}
+
 export type AnomalyKind =
   | 'volume_spike'
   | 'volatility_burst'

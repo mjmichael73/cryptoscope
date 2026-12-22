@@ -1297,6 +1297,28 @@ class PortfolioValuationOut(BaseModel):
     missing_symbols: list[str]
 
 
+class PortfolioRiskRequest(BaseModel):
+    """Holdings to score, with the benchmark and window to score them over."""
+
+    positions: list[PortfolioHoldingIn]
+    benchmark: str = "BTCUSDT"
+    interval: str = "1m"
+    lookback: int = 120
+
+
+class PortfolioRiskOut(BaseModel):
+    as_of_ms: int
+    bars: int
+    holdings: int
+    top_holding_pct: float
+    hhi: float
+    var_95_pct: float
+    var_95: float
+    beta: float | None
+    benchmark: str
+    missing_symbols: list[str]
+
+
 class AnomalyOut(BaseModel):
     """One ranked anomaly: what kind, when, and how many sigma out."""
 

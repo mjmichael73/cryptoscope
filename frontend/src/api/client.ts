@@ -70,6 +70,7 @@ import type {
   Portfolio,
   PortfolioDetail,
   PortfolioPosition,
+  PortfolioRisk,
   PortfolioSide,
   PortfolioValuation,
   PriceActionReport,
@@ -1299,6 +1300,21 @@ export const client = {
     return api('/v1/portfolio-valuation', {
       method: 'POST',
       body: JSON.stringify({ positions, interval }),
+    });
+  },
+
+  valuePortfolioRisk(
+    positions: { symbol: string; side: PortfolioSide; quantity: number; average_cost: number }[],
+    options: { benchmark?: string; interval?: string; lookback?: number } = {},
+  ): Promise<PortfolioRisk> {
+    return api('/v1/portfolio-risk', {
+      method: 'POST',
+      body: JSON.stringify({
+        positions,
+        benchmark: options.benchmark,
+        interval: options.interval,
+        lookback: options.lookback,
+      }),
     });
   },
 

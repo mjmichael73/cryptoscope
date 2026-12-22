@@ -40,6 +40,7 @@ from app.domain import (
     pattern_stats,
     patterns,
     portfolio,
+    portfolio_risk,
     regime,
     replay,
     risk,
@@ -167,6 +168,71 @@ class QueryService:
         reported as missing rather than valued at zero.
         """
         self._check_interval(interval)
+        normalized = self._normalized_holdings(holdings)
+
+        symbols = list(dict.fromkeys(h.symbol for h in normalized))
+        candles = await self._repo.latest_candles(tenant_id, symbols, interval)
+        prices = {
+            symbol: portfolio.PricePoint(
+                open_time_ms=candle.open_time_ms, price=candle.close
+            )
+            for symbol, candle in candles.items()
+        }
+        return portfolio.value(normalized, prices)
+
+    async def portfolio_risk(
+        self,
+        tenant_id: str,
+        holdings: list[portfolio.Holding],
+        interval: str = "1m",
+        benchmark: str = "BTCUSDT",
+        lookback: int = portfolio_risk.DEFAULT_LOOKBACK,
+    ) -> portfolio_risk.PortfolioRiskReport:
+        """Concentration, historical VaR, and benchmark beta for holdings.
+
+        One latest-candle read anchors the window, then each symbol's closes
+        are read once over it. The benchmark is normalized like a holding;
+        a window without two aligned closes cannot support a risk estimate
+        and is rejected rather than reported as zero risk.
+        """
+        self._check_interval(interval)
+        normalized = self._normalized_holdings(holdings)
+        benchmark = benchmark.strip().upper()
+        if not benchmark:
+            raise ValidationError("benchmark is required")
+        if not portfolio_risk.MIN_LOOKBACK <= lookback <= portfolio_risk.MAX_LOOKBACK:
+            raise ValidationError(
+                "lookback must be between "
+                f"{portfolio_risk.MIN_LOOKBACK} and {portfolio_risk.MAX_LOOKBACK}"
+            )
+
+        symbols = list(dict.fromkeys([h.symbol for h in normalized] + [benchmark]))
+        latest = await self._repo.latest_candles(tenant_id, symbols, interval)
+        if not latest:
+            raise ValidationError("no candles for the requested symbols")
+        to_ms = max(candle.open_time_ms for candle in latest.values())
+        from_ms = to_ms - lookback * portfolio_risk.INTERVAL_MS[interval]
+        series: dict[str, list[tuple[int, float]]] = {}
+        for symbol in symbols:
+            candles = await self._repo.candles(
+                tenant_id, symbol, interval, from_ms, to_ms
+            )
+            series[symbol] = [
+                (candle.open_time_ms, candle.close) for candle in candles
+            ]
+
+        report = portfolio_risk.build_portfolio_risk(
+            normalized, series, benchmark=benchmark
+        )
+        if report.bars < 2:
+            raise ValidationError("not enough aligned candles for a risk read")
+        return report
+
+    @staticmethod
+    def _normalized_holdings(
+        holdings: list[portfolio.Holding],
+    ) -> list[portfolio.Holding]:
+        """Validate and normalize holdings the way both portfolio reads expect."""
         if not holdings:
             raise ValidationError("at least one position is required")
         if len(holdings) > portfolio.MAX_PORTFOLIO_HOLDINGS:
@@ -195,16 +261,7 @@ class QueryService:
                     average_cost=holding.average_cost,
                 )
             )
-
-        symbols = list(dict.fromkeys(h.symbol for h in normalized))
-        candles = await self._repo.latest_candles(tenant_id, symbols, interval)
-        prices = {
-            symbol: portfolio.PricePoint(
-                open_time_ms=candle.open_time_ms, price=candle.close
-            )
-            for symbol, candle in candles.items()
-        }
-        return portfolio.value(normalized, prices)
+        return normalized
 
     async def scan_anomalies(
         self,
