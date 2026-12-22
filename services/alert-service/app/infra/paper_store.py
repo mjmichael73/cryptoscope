@@ -151,6 +151,66 @@ def _portfolio_view(
     )
 
 
+@dataclass(frozen=True)
+class PaperFillPoint:
+    """One paper fill across a tenant's portfolios, for the chart overlay."""
+
+    portfolio_id: str
+    side: str
+    price: float
+    size: float
+    notional: float
+    fill_time_ms: int
+
+
+async def list_symbol_fills(
+    session_factory: SessionFactory,
+    tenant_id: str,
+    symbol: str,
+    limit: int,
+) -> list[PaperFillPoint]:
+    """Recent fills across the tenant's portfolios for one symbol.
+
+    Oldest first so a chart can draw them in time order; when the range holds
+    more than ``limit`` fills the newest ones are kept. The tenant filter is on
+    the fills themselves, so another tenant's portfolio can never leak in even
+    if it trades the same symbol.
+    """
+    statement = (
+        select(
+            PaperFillModel.portfolio_id,
+            PaperFillModel.side,
+            PaperFillModel.price,
+            PaperFillModel.size,
+            PaperFillModel.notional,
+            PaperFillModel.fill_time_ms,
+        )
+        .join(
+            PaperPortfolioModel,
+            PaperPortfolioModel.id == PaperFillModel.portfolio_id,
+        )
+        .where(
+            PaperFillModel.tenant_id == tenant_id,
+            PaperPortfolioModel.symbol == symbol,
+        )
+        .order_by(PaperFillModel.fill_time_ms.desc())
+        .limit(limit)
+    )
+    async with session_factory() as session:
+        result = await session.execute(statement)
+        return [
+            PaperFillPoint(
+                portfolio_id=str(row.portfolio_id),
+                side=str(row.side),
+                price=float(row.price),
+                size=float(row.size),
+                notional=float(row.notional),
+                fill_time_ms=int(row.fill_time_ms),
+            )
+            for row in reversed(result.all())
+        ]
+
+
 class PaperTrader:
     """Applies candle events to active paper portfolios."""
 

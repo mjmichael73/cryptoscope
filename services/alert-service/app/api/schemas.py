@@ -541,6 +541,17 @@ class PaperEquityPointOut(BaseModel):
     equity: float
 
 
+class PaperFillMarkerOut(BaseModel):
+    """One paper fill drawn at its price on the candle that contains it."""
+
+    portfolio_id: str
+    side: str
+    price: float
+    size: float
+    notional: float
+    fill_time_ms: int
+
+
 class PaperAnalyticsOut(BaseModel):
     """Trade quality for one paper portfolio.
 

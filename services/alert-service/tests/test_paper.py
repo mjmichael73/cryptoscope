@@ -10,6 +10,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api.routes import router
 from app.domain.paper import bracket_exit, decide
@@ -20,7 +21,11 @@ from app.infra.db import (
     PaperPositionModel,
 )
 from app.infra.history import PriceHistory
-from app.infra.paper_store import PaperAnalyticsView, PaperTrader
+from app.infra.paper_store import (
+    PaperAnalyticsView,
+    PaperTrader,
+    list_symbol_fills,
+)
 
 TENANT = "11111111-1111-1111-1111-111111111111"
 T0 = 1_700_000_040_000
@@ -797,3 +802,127 @@ class TestPaperComparisonRoute:
         assert (await self._get(trader, ids="paper-1")).status_code == 422
         too_many = ",".join(f"paper-{index}" for index in range(11))
         assert (await self._get(trader, ids=too_many)).status_code == 422
+
+
+class TestPaperFillsBySymbol:
+    """The chart overlay read: recent fills across a tenant's portfolios."""
+
+    OTHER = "b2222222-2222-2222-2222-222222222222"
+    # SQLite gives UUID columns numeric affinity, so an all-digit UUID would
+    # be coerced to a float. Letter-leading ids stay text.
+    TENANT_A = "a1111111-1111-1111-1111-111111111111"
+    BTC_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1"
+    BTC_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb2"
+    ETH_A = "cccccccc-cccc-cccc-cccc-ccccccccccc3"
+
+    async def _factory(self) -> Any:
+        engine = create_async_engine("sqlite+aiosqlite://")
+        async with engine.begin() as connection:
+            await connection.run_sync(PaperPortfolioModel.__table__.create)
+            await connection.run_sync(PaperFillModel.__table__.create)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        now = datetime.now(UTC)
+        async with factory() as session:
+            for portfolio_id, tenant_id, symbol in (
+                (self.BTC_A, self.TENANT_A, "BTCUSDT"),
+                (self.BTC_B, self.OTHER, "BTCUSDT"),
+                (self.ETH_A, self.TENANT_A, "ETHUSDT"),
+            ):
+                session.add(
+                    PaperPortfolioModel(
+                        id=portfolio_id,
+                        tenant_id=tenant_id,
+                        strategy_id="eeeeeeee-eeee-eeee-eeee-eeeeeeeeeee5",
+                        symbol=symbol,
+                        interval="1m",
+                        initial_equity=10_000.0,
+                        cash=10_000.0,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
+            for index, (portfolio_id, tenant_id, ts) in enumerate(
+                (
+                    (self.BTC_A, self.TENANT_A, 100),
+                    (self.BTC_B, self.OTHER, 200),
+                    (self.ETH_A, self.TENANT_A, 300),
+                    (self.BTC_A, self.TENANT_A, 400),
+                )
+            ):
+                session.add(
+                    PaperFillModel(
+                        id=f"ffffffff-ffff-ffff-ffff-ffffffff{index:04d}",
+                        portfolio_id=portfolio_id,
+                        position_id="dddddddd-dddd-dddd-dddd-dddddddddd4",
+                        tenant_id=tenant_id,
+                        side="buy",
+                        price=100.0,
+                        size=1.0,
+                        notional=100.0,
+                        reason="entry",
+                        fill_time_ms=ts,
+                        created_at=now,
+                    )
+                )
+            await session.commit()
+        return engine, factory
+
+    async def test_returns_only_the_tenants_fills_for_the_symbol(self) -> None:
+        engine, factory = await self._factory()
+        try:
+            fills = await list_symbol_fills(
+                factory, self.TENANT_A, "BTCUSDT", limit=100
+            )
+
+            assert [fill.fill_time_ms for fill in fills] == [100, 400]
+            assert {str(fill.portfolio_id) for fill in fills} == {self.BTC_A}
+        finally:
+            await engine.dispose()
+
+    async def test_keeps_the_newest_fills_within_the_limit(self) -> None:
+        engine, factory = await self._factory()
+        try:
+            fills = await list_symbol_fills(factory, self.TENANT_A, "BTCUSDT", limit=1)
+
+            assert [fill.fill_time_ms for fill in fills] == [400]
+        finally:
+            await engine.dispose()
+
+
+class TestPaperFillsRoute:
+    async def test_scopes_the_read_to_the_tenant_and_symbol(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls: list[tuple[str, str, int]] = []
+
+        async def fake_list(
+            session_factory: Any, tenant_id: str, symbol: str, limit: int
+        ) -> list[Any]:
+            calls.append((tenant_id, symbol, limit))
+            return [
+                SimpleNamespace(
+                    portfolio_id="paper-1",
+                    side="buy",
+                    price=100.0,
+                    size=1.0,
+                    notional=100.0,
+                    fill_time_ms=5,
+                )
+            ]
+
+        monkeypatch.setattr("app.api.routes.list_symbol_fills", fake_list)
+        application = FastAPI()
+        application.include_router(router)
+        application.state.session_factory = lambda: None
+        async with AsyncClient(
+            transport=ASGITransport(app=application),
+            base_url="http://test",
+            headers={"X-Tenant-Id": TENANT},
+        ) as client:
+            resp = await client.get(
+                "/v1/paper-fills", params={"symbol": "btcusdt", "limit": 25}
+            )
+
+        assert resp.status_code == 200
+        assert calls == [(TENANT, "BTCUSDT", 25)]
+        assert resp.json()[0]["portfolio_id"] == "paper-1"

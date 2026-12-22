@@ -69,7 +69,7 @@ Five features that connect the existing alert, screener, and paper-trading surfa
 | P17 Funding arbitrage screener | Delivered | Rank the stored derivatives samples: annualized funding, open interest, long/short ratio, and mark price per symbol, surfaced as a Screener panel for crowded-positioning review. | A tenant-scoped ranked funding read exists and the Screener page shows it, with tests. |
 | P18 Multi-portfolio comparison | Delivered | One read that returns several paper portfolios' analytics summaries and equity curves side by side, ranked by return, rendered in Strategy Lab. | The comparison read is tenant-scoped, ranks per portfolio, and Strategy Lab selects portfolios and shows the ranking. |
 | P19 Alert dry-run preview | Delivered | Evaluate an unsaved rule payload over recent stored candles and return the triggers it would have produced, shown in the rule builder before saving. | The preview route is tenant-scoped, reuses the backtest evaluator, and the builder renders the would-be triggers. |
-| P20 Paper fills on the chart | Planned | Expose recent paper fills for a symbol across the tenant's portfolios and draw them as buy/sell markers on the Market Data chart behind a toggle. | The fills read is tenant-scoped with cross-tenant tests and the chart draws the markers when the toggle is on. |
+| P20 Paper fills on the chart | Delivered | Expose recent paper fills for a symbol across the tenant's portfolios and draw them as buy/sell markers on the Market Data chart behind a toggle. | The fills read is tenant-scoped with cross-tenant tests and the chart draws the markers when the toggle is on. |
 
 ## Delivered milestones
 
@@ -109,6 +109,7 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-22.** Funding arbitrage screener (phase P17): `GET /v1/funding-arbitrage` returns the newest derivatives sample per perpetual ranked by absolute annualized funding, with open interest, long/short ratio, mark price, and the funding sign; the Screener page renders it as a Funding arbitrage panel.
 - **2026-12-22.** Multi-portfolio comparison (phase P18): `GET /v1/paper-portfolios/comparison?ids=` returns 2–10 tenant-owned portfolios' analytics ranked by total return, reusing the single-portfolio analytics read; one unknown or foreign id fails the read with 404 instead of being skipped, and Strategy Lab has a selection panel with the ranking table.
 - **2026-12-22.** Alert dry-run preview (phase P19): `POST /v1/alert-rules/preview` validates an unsaved flat or composite rule with the shared vocabulary and replays it through the backtest machinery over a bounded window (2–2,000 bars, default 500) ending now, returning trigger markers, warmup, and whether the window fits retained history. Nothing is persisted; the Alert Rules builder shows the result beside the form.
+- **2026-12-22.** Paper fills on the chart (phase P20): `GET /v1/paper-fills?symbol=` returns the tenant's recent paper fills oldest first, filtered on the fills' own tenant so another tenant's portfolio can never contribute a marker. The Market Data chart draws them as star markers per side behind a "Paper fills" toggle that defaults off and refreshes only while shown.
 
 ## Conventions
 

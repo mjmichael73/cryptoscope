@@ -733,6 +733,16 @@ export interface PrintMarker {
   notional: number;
 }
 
+/** One paper fill across the tenant's portfolios, read for the chart. */
+export interface PaperFillMarker {
+  portfolio_id: string;
+  side: string;
+  price: number;
+  size: number;
+  notional: number;
+  fill_time_ms: number;
+}
+
 export interface IndicatorPoint {
   time_ms: number;
   value: number;

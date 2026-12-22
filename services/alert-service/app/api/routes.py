@@ -48,6 +48,7 @@ from app.api.schemas import (
     StrategyOptimizationRunOut,
     PaperAnalyticsOut,
     PaperEquityPointOut,
+    PaperFillMarkerOut,
     PaperFillOut,
     PaperPortfolioOut,
     PaperPositionOut,
@@ -101,6 +102,7 @@ from app.infra.db import (
     StrategyModel,
 )
 from app.infra.history import DEFAULT_MAXLEN
+from app.infra.paper_store import list_symbol_fills
 from app.infra.secrets import SecretBox, SecretBoxError
 
 router = APIRouter()
@@ -1701,6 +1703,35 @@ async def compare_paper_portfolios(
         key=lambda view: (-view.analytics.total_return_pct, view.portfolio_id)
     )
     return [_analytics_out(view.analytics, view.portfolio_id) for view in views]
+
+
+@router.get("/v1/paper-fills", response_model=list[PaperFillMarkerOut])
+async def list_paper_fills(
+    tenant: Tenant,
+    session_factory: SessionFactory,
+    symbol: str = Query(min_length=1, max_length=32),
+    limit: int = Query(default=200, ge=1, le=500),
+) -> list[PaperFillMarkerOut]:
+    """Recent paper fills for one symbol across the tenant's portfolios.
+
+    The Market Data chart draws them as buy/sell markers, so they come oldest
+    first. The tenant filter is on the fills themselves; another tenant's
+    portfolio never contributes a marker.
+    """
+    rows = await list_symbol_fills(
+        session_factory, tenant.id, symbol.strip().upper(), limit
+    )
+    return [
+        PaperFillMarkerOut(
+            portfolio_id=row.portfolio_id,
+            side=row.side,
+            price=row.price,
+            size=row.size,
+            notional=row.notional,
+            fill_time_ms=row.fill_time_ms,
+        )
+        for row in rows
+    ]
 
 
 @router.get("/v1/paper-portfolios/{portfolio_id}", response_model=PaperPortfolioOut)

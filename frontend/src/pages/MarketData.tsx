@@ -54,6 +54,7 @@ import type {
   IndicatorSeries,
   ChartAnalysis,
   LargePrint,
+  PaperFillMarker,
   PriceActionReport,
   PriceLevel,
   SmcReport,
@@ -171,6 +172,10 @@ export default function MarketData() {
   // Bumped after every note reload so the insights card re-reads its totals.
   const [notesVersion, setNotesVersion] = useState(0);
   const [showPrints, setShowPrints] = useState(true);
+  // Paper fills are a tenant-owned overlay, so they default to off and are
+  // fetched only while shown.
+  const [paperFills, setPaperFills] = useState<PaperFillMarker[]>([]);
+  const [showPaperFills, setShowPaperFills] = useState(false);
   // The report feeds both the panel and the chart overlays, so the page
   // owns the fetch and the overlay toggles.
   const [priceAction, setPriceAction] = useState<PriceActionReport | null>(null);
@@ -255,6 +260,16 @@ export default function MarketData() {
       setPrints(r.prints);
     } catch {
       // Keep the previous markers rather than blanking the chart on one failure.
+    }
+  }, [symbol]);
+
+  // Paper fills come from the tenant's paper portfolios, so they are fetched
+  // only while the overlay is on; a failure keeps the previous markers.
+  const loadPaperFills = useCallback(async () => {
+    try {
+      setPaperFills(await client.getPaperFills(symbol));
+    } catch {
+      // Keep the previous markers.
     }
   }, [symbol]);
 
@@ -347,6 +362,13 @@ export default function MarketData() {
     const timer = window.setInterval(() => void loadAnchoredVwap(), 60_000);
     return () => window.clearInterval(timer);
   }, [showAnchoredVwap, loadAnchoredVwap, symbol]);
+
+  useEffect(() => {
+    if (!showPaperFills || !symbol) return;
+    void loadPaperFills();
+    const timer = window.setInterval(() => void loadPaperFills(), 60_000);
+    return () => window.clearInterval(timer);
+  }, [showPaperFills, loadPaperFills, symbol]);
 
   // Saved views are tenant configuration; a failed list keeps the previous
   // options instead of clearing the picker.
@@ -704,6 +726,16 @@ export default function MarketData() {
           <label className="flex items-center gap-2 text-xs text-gray-400">
             <input
               type="checkbox"
+              aria-label="Paper fills"
+              checked={showPaperFills}
+              onChange={() => setShowPaperFills((previous) => !previous)}
+              className="accent-violet-500"
+            />
+            Paper fills
+          </label>
+          <label className="flex items-center gap-2 text-xs text-gray-400">
+            <input
+              type="checkbox"
               aria-label="Anchored VWAP"
               checked={showAnchoredVwap}
               onChange={() => setShowAnchoredVwap((previous) => !previous)}
@@ -746,6 +778,7 @@ export default function MarketData() {
               ...(showAnchoredVwap ? anchoredVwapOverlays(anchoredVwap) : []),
             ]}
             prints={showPrints ? prints : []}
+            paperFills={showPaperFills ? paperFills : []}
             levels={priceLevels}
             patterns={showPatterns ? candlePatterns : []}
             notes={chartNotes}

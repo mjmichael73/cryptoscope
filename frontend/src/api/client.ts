@@ -65,6 +65,7 @@ import type {
   NotificationSettings,
   OrderFlow,
   PaperAnalytics,
+  PaperFillMarker,
   PaperPortfolio,
   PatternReport,
   PatternStatsReport,
@@ -739,6 +740,11 @@ export const client = {
 
   getPaperAnalytics(id: string): Promise<PaperAnalytics> {
     return api(`/v1/paper-portfolios/${encodeURIComponent(id)}/analytics`);
+  },
+
+  getPaperFills(symbol: string, limit = 200): Promise<PaperFillMarker[]> {
+    const p = new URLSearchParams({ symbol, limit: String(limit) });
+    return api(`/v1/paper-fills?${p}`);
   },
 
   comparePaperPortfolios(ids: string[]): Promise<PaperAnalytics[]> {

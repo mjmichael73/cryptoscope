@@ -1,4 +1,4 @@
-import type { Candle, LargePrint, PrintMarker } from "../types";
+import type { Candle, LargePrint, PaperFillMarker, PrintMarker } from "../types";
 
 /** The candle open time that contains a print, or null when it is out of range. */
 function bucketOpen(opens: number[], tsMs: number): number | null {
@@ -71,6 +71,36 @@ export function largestPrintPerCandle(prints: PrintMarker[]): {
     const existing = target.get(print.time_ms);
     if (!existing || print.notional > existing.notional) {
       target.set(print.time_ms, print);
+    }
+  }
+  return { buy, sell };
+}
+
+/**
+ * Aligns paper fills to their candle and keeps the newest fill per side.
+ *
+ * Same bucketing as print markers: a fill in the forming bar stays on the last
+ * bar, and one before the loaded window is dropped rather than attached to the
+ * wrong candle. Recharts draws one point per row and series, so several fills
+ * on one bar collapse to the newest buy and the newest sell.
+ */
+export function paperFillMarkers(
+  candles: Candle[],
+  fills: PaperFillMarker[],
+): { buy: Map<number, PaperFillMarker>; sell: Map<number, PaperFillMarker> } {
+  const buy = new Map<number, PaperFillMarker>();
+  const sell = new Map<number, PaperFillMarker>();
+  if (candles.length === 0) return { buy, sell };
+  const opens = candles.map((candle) => candle.open_time_ms);
+  const lastOpen = opens[opens.length - 1];
+  for (const fill of fills) {
+    let open = bucketOpen(opens, fill.fill_time_ms);
+    if (open === null && fill.fill_time_ms > lastOpen) open = lastOpen;
+    if (open === null) continue;
+    const target = fill.side === "sell" ? sell : buy;
+    const existing = target.get(open);
+    if (!existing || fill.fill_time_ms >= existing.fill_time_ms) {
+      target.set(open, fill);
     }
   }
   return { buy, sell };

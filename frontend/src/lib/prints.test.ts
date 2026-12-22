@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { alignPrintsToCandles, largestPrintPerCandle } from "./prints";
-import type { Candle, LargePrint } from "../types";
+import { alignPrintsToCandles, largestPrintPerCandle, paperFillMarkers } from "./prints";
+import type { Candle, LargePrint, PaperFillMarker } from "../types";
 
 const candles: Candle[] = [
   { open_time_ms: 0, open: 1, high: 1, low: 1, close: 1, volume: 1 },
@@ -46,5 +46,43 @@ describe("largestPrintPerCandle", () => {
     expect(buy.get(0)?.price).toBe(105);
     expect(sell.get(0)?.price).toBe(101);
     expect(sell.size).toBe(1);
+  });
+});
+
+function fill(
+  fill_time_ms: number,
+  side: string,
+  price = 100,
+): PaperFillMarker {
+  return {
+    portfolio_id: "paper-1",
+    side,
+    price,
+    size: 1,
+    notional: price,
+    fill_time_ms,
+  };
+}
+
+describe("paperFillMarkers", () => {
+  it("aligns fills to their candle and keeps the newest per side", () => {
+    const { buy, sell } = paperFillMarkers(candles, [
+      fill(90_000, "buy", 10),
+      fill(100_000, "buy", 11),
+      fill(110_000, "sell", 12),
+    ]);
+    expect(buy.get(60_000)?.price).toBe(11);
+    expect(sell.get(60_000)?.price).toBe(12);
+    expect(buy.size).toBe(1);
+  });
+
+  it("keeps a fill in the forming bar on the last candle", () => {
+    const { buy } = paperFillMarkers(candles, [fill(150_000, "buy")]);
+    expect(buy.get(120_000)).toBeDefined();
+  });
+
+  it("drops a fill before the loaded window", () => {
+    const { buy } = paperFillMarkers(candles, [fill(-1, "buy")]);
+    expect(buy.size).toBe(0);
   });
 });

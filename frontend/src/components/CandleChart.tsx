@@ -11,7 +11,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { alignPrintsToCandles, largestPrintPerCandle } from "../lib/prints";
+import { alignPrintsToCandles, largestPrintPerCandle, paperFillMarkers } from "../lib/prints";
 import {
   eventLines,
   patternLines,
@@ -30,6 +30,7 @@ import type {
   PaStructureEvent,
   PaSwing,
   PaTrendline,
+  PaperFillMarker,
   PriceLevel,
 } from "../types";
 
@@ -56,6 +57,8 @@ interface Props {
   overlays?: ChartOverlay[];
   /** Individual large prints; the chart aligns them to candle windows. */
   prints?: LargePrint[];
+  /** Paper fills across the tenant's portfolios, drawn at their fill price. */
+  paperFills?: PaperFillMarker[];
   /** Clustered support and resistance prices drawn as horizontal lines. */
   levels?: PriceLevel[];
   /** Candlestick pattern hits drawn as markers on their bar. */
@@ -111,6 +114,7 @@ export default function CandleChart({
   markers = [],
   overlays = [],
   prints = [],
+  paperFills = [],
   levels = [],
   patterns = [],
   notes = [],
@@ -124,6 +128,8 @@ export default function CandleChart({
   // Recharts draws one point per row and series, so a bar with several prints
   // shows its largest buy and largest sell; the count is stated in the page.
   const printPoints = largestPrintPerCandle(alignPrintsToCandles(candles, prints));
+  // Paper fills use the same candle bucketing; one marker per side per bar.
+  const fillPoints = paperFillMarkers(candles, paperFills);
   // Markers are keyed by candle open time, so a trigger is only drawn when its
   // candle is part of the requested range.
   const markerCloseByOpen = new Map(
@@ -171,6 +177,8 @@ export default function CandleChart({
       trigger_close: markerCloseByOpen.get(c.open_time_ms),
       large_buy: printPoints.buy.get(c.open_time_ms)?.price,
       large_sell: printPoints.sell.get(c.open_time_ms)?.price,
+      paper_buy: fillPoints.buy.get(c.open_time_ms)?.price,
+      paper_sell: fillPoints.sell.get(c.open_time_ms)?.price,
       pattern_bullish: patternByOpen.get(c.open_time_ms)?.bullish,
       pattern_bearish: patternByOpen.get(c.open_time_ms)?.bearish,
       pattern_neutral: patternByOpen.get(c.open_time_ms)?.neutral,
@@ -333,6 +341,24 @@ export default function CandleChart({
             name="Large taker sell"
             fill="#ef4444"
             shape="triangle"
+            isAnimationActive={false}
+          />
+        )}
+        {fillPoints.buy.size > 0 && (
+          <Scatter
+            dataKey="paper_buy"
+            name="Paper buy"
+            fill="#34d399"
+            shape="star"
+            isAnimationActive={false}
+          />
+        )}
+        {fillPoints.sell.size > 0 && (
+          <Scatter
+            dataKey="paper_sell"
+            name="Paper sell"
+            fill="#f87171"
+            shape="star"
             isAnimationActive={false}
           />
         )}
