@@ -4,7 +4,7 @@ What the platform already does, grouped by product area, so a new feature reques
 
 Sources of truth, strongest first: the implementation, [api.md](api.md) for routes, then this file. If they disagree, the code wins and both docs should be corrected in the same change.
 
-Last reviewed: **December 21, 2026** against the checked-in source and the route tables in [api.md](api.md).
+Last reviewed: **December 22, 2026** against the checked-in source and the route tables in [api.md](api.md).
 
 ## How to use and maintain it
 
