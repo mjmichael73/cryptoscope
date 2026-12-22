@@ -2,19 +2,25 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 
+from app.api.routes import router
 from app.domain.paper import bracket_exit, decide
+from app.domain.paper_analytics import ClosedTrade, compute_analytics
 from app.infra.db import (
     PaperFillModel,
     PaperPortfolioModel,
     PaperPositionModel,
 )
 from app.infra.history import PriceHistory
-from app.infra.paper_store import PaperTrader
+from app.infra.paper_store import PaperAnalyticsView, PaperTrader
 
 TENANT = "11111111-1111-1111-1111-111111111111"
 T0 = 1_700_000_040_000
@@ -320,6 +326,7 @@ def _setup() -> tuple[PriceHistory, FakeSession, PaperTrader]:
         trailing_stop_pct=None,
         fee_bps=0.0,
         slippage_bps=0.0,
+        created_at=datetime(2023, 11, 14, 22, 13, 20, tzinfo=UTC),
         updated_at=None,
     )
     strategy = SimpleNamespace(
@@ -487,6 +494,11 @@ class TestPaperAnalyticsStore:
 
         assert view is not None
         assert view.portfolio_id == "paper-1"
+        assert view.symbol == "BTCUSDT"
+        assert view.interval == "1m"
+        assert view.created_at_ms == int(
+            datetime(2023, 11, 14, 22, 13, 20, tzinfo=UTC).timestamp() * 1000
+        )
         assert view.analytics.closed_trades == 1
         assert view.analytics.realized_pnl == 150.0
         assert view.analytics.equity == 10_150.0
@@ -627,3 +639,87 @@ class TestTradingCosts:
         assert view is not None
         assert view.analytics.fees_paid == pytest.approx(0.25)
         assert view.analytics.slippage_paid == pytest.approx(1.0)
+
+
+class _FakePaperTrader:
+    def __init__(self, view: PaperAnalyticsView | None) -> None:
+        self._view = view
+
+    async def analytics(
+        self, tenant_id: str, portfolio_id: str
+    ) -> PaperAnalyticsView | None:
+        return self._view
+
+
+def _analytics_view() -> PaperAnalyticsView:
+    return PaperAnalyticsView(
+        portfolio_id="paper-1",
+        symbol="BTCUSDT",
+        interval="1m",
+        created_at_ms=0,
+        analytics=compute_analytics(
+            initial_equity=10_000.0,
+            equity=10_150.0,
+            realized_pnl=150.0,
+            unrealized_pnl=0.0,
+            trades=[
+                ClosedTrade(
+                    pnl=150.0, entry_notional=10_000.0, exit_time_ms=MINUTE
+                )
+            ],
+        ),
+    )
+
+
+class TestPaperAnalyticsRoute:
+    """The analytics route prices a buy-and-hold benchmark from candles."""
+
+    async def _get(self) -> Any:
+        application = FastAPI()
+        application.include_router(router)
+        application.state.settings = SimpleNamespace(
+            query_service_url="http://query-service:8000",
+            internal_auth_token="shared",
+        )
+        application.state.paper_trader = _FakePaperTrader(_analytics_view())
+        async with AsyncClient(
+            transport=ASGITransport(app=application),
+            base_url="http://test",
+            headers={"X-Tenant-Id": TENANT},
+        ) as client:
+            return await client.get("/v1/paper-portfolios/paper-1/analytics")
+
+    async def test_benchmark_is_priced_from_candles(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls: dict[str, Any] = {}
+
+        async def fake_fetch(
+            client: Any, settings: Any, **kwargs: Any
+        ) -> list[tuple[int, float]]:
+            calls.update(kwargs)
+            return [(0, 100.0), (MINUTE, 110.0)]
+
+        monkeypatch.setattr("app.api.routes.fetch_closes", fake_fetch)
+        resp = await self._get()
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["benchmark_return_pct"] == pytest.approx(10.0)
+        assert body["alpha_pct"] == pytest.approx(1.5 - 10.0)
+        assert len(body["benchmark_curve"]) == len(body["equity_curve"])
+        assert calls["tenant_id"] == TENANT
+        assert calls["symbol"] == "BTCUSDT"
+
+    async def test_query_failure_leaves_the_benchmark_empty(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def failing(*args: Any, **kwargs: Any) -> Any:
+            raise httpx.ConnectError("unreachable")
+
+        monkeypatch.setattr("app.api.routes.fetch_closes", failing)
+        resp = await self._get()
+
+        assert resp.status_code == 200
+        assert resp.json()["benchmark_return_pct"] is None
+        assert resp.json()["benchmark_curve"] == []

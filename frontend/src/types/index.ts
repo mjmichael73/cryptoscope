@@ -563,6 +563,11 @@ export interface PaperAnalytics {
   /** Costs booked on the portfolio's fills, beside the net trade metrics. */
   fees_paid?: number;
   slippage_paid?: number;
+  /** Buy-and-hold of the same symbol over the same window, when available. */
+  benchmark_return_pct?: number | null;
+  alpha_pct?: number | null;
+  benchmark_excess_return?: number | null;
+  benchmark_curve?: PaperEquityPoint[];
 }
 
 /** One open or closed long position inside a replay practice session. */

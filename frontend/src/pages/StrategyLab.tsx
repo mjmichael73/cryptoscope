@@ -35,19 +35,27 @@ function equityPoints(result: StrategyBacktest): number[] {
   return curve.map((point) => ((point.equity - min) / span) * 100);
 }
 
-/** A tiny realized-equity curve for one paper portfolio. */
-function EquitySparkline({ points }: { points: PaperEquityPoint[] }) {
-  const values = points.map((point) => point.equity);
+/** A tiny realized-equity curve for one paper portfolio, with an optional
+ * buy-and-hold benchmark drawn dashed on the same scale. */
+function EquitySparkline({
+  points,
+  benchmark = [],
+}: {
+  points: PaperEquityPoint[];
+  benchmark?: PaperEquityPoint[];
+}) {
+  const values = [...points, ...benchmark].map((point) => point.equity);
   const min = Math.min(...values);
   const max = Math.max(...values);
   const span = max - min || 1;
-  const path = points
-    .map((point, index) => {
-      const x = points.length > 1 ? (index / (points.length - 1)) * 100 : 0;
-      const y = 28 - ((point.equity - min) / span) * 26;
-      return `${x.toFixed(2)},${y.toFixed(2)}`;
-    })
-    .join(" ");
+  const path = (series: PaperEquityPoint[]) =>
+    series
+      .map((point, index) => {
+        const x = series.length > 1 ? (index / (series.length - 1)) * 100 : 0;
+        const y = 28 - ((point.equity - min) / span) * 26;
+        return `${x.toFixed(2)},${y.toFixed(2)}`;
+      })
+      .join(" ");
   return (
     <svg
       aria-label="Equity curve"
@@ -55,8 +63,18 @@ function EquitySparkline({ points }: { points: PaperEquityPoint[] }) {
       preserveAspectRatio="none"
       className="mt-2 h-8 w-full"
     >
+      {benchmark.length > 1 && (
+        <polyline
+          points={path(benchmark)}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1"
+          strokeDasharray="2 2"
+          className="text-gray-500"
+        />
+      )}
       <polyline
-        points={path}
+        points={path(points)}
         fill="none"
         stroke="currentColor"
         strokeWidth="1"
@@ -717,9 +735,28 @@ export default function StrategyLab() {
                           {(analytics.slippage_paid ?? 0).toFixed(2)}
                         </span>
                       </span>
+                      <span>
+                        Alpha{" "}
+                        <span className="font-mono text-gray-200">
+                          {analytics.alpha_pct == null
+                            ? "—"
+                            : `${analytics.alpha_pct.toFixed(2)}%`}
+                        </span>
+                      </span>
+                      <span>
+                        Hold{" "}
+                        <span className="font-mono text-gray-200">
+                          {analytics.benchmark_return_pct == null
+                            ? "—"
+                            : `${analytics.benchmark_return_pct.toFixed(2)}%`}
+                        </span>
+                      </span>
                     </div>
                     {analytics.equity_curve.length > 1 && (
-                      <EquitySparkline points={analytics.equity_curve} />
+                      <EquitySparkline
+                        points={analytics.equity_curve}
+                        benchmark={analytics.benchmark_curve}
+                      />
                     )}
                   </div>
                 )}

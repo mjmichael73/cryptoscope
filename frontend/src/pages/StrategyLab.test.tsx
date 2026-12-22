@@ -121,9 +121,15 @@ beforeEach(() => {
     closed_trades: 4, wins: 3, losses: 1, win_rate_pct: 75,
     avg_win: 120, avg_loss: -50, profit_factor: 7.2, expectancy: 62.5,
     average_r: 0.05, max_drawdown_pct: 1.2, sharpe: 0.8,
+    fees_paid: 3.5, slippage_paid: 1.25,
+    benchmark_return_pct: 1.0, alpha_pct: 1.5, benchmark_excess_return: 150,
     equity_curve: [
       { time_ms: 1, equity: 10000 },
       { time_ms: 2, equity: 10250 },
+    ],
+    benchmark_curve: [
+      { time_ms: 1, equity: 10000 },
+      { time_ms: 2, equity: 10100 },
     ],
   });
 });
@@ -209,6 +215,8 @@ describe('StrategyLab page', () => {
     expect(getPaperAnalytics).toHaveBeenCalledWith('paper-1');
     expect(await screen.findByText('75.0%')).toBeInTheDocument();
     expect(screen.getByText('1.20%')).toBeInTheDocument();
+    expect(screen.getByText('1.50%')).toBeInTheDocument();
+    expect(screen.getByText('1.00%')).toBeInTheDocument();
     expect(screen.getByLabelText('Equity curve')).toBeInTheDocument();
   });
 

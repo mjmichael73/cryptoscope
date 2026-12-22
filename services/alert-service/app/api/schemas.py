@@ -507,6 +507,13 @@ class PaperAnalyticsOut(BaseModel):
     # Costs booked on the portfolio's fills, beside the net trade metrics.
     fees_paid: float = 0.0
     slippage_paid: float = 0.0
+    # Buy-and-hold of the same symbol over the same window, when candles are
+    # available: its return, the strategy's alpha in percentage points, the
+    # absolute excess ending value, and a curve aligned to the equity curve.
+    benchmark_return_pct: float | None = None
+    alpha_pct: float | None = None
+    benchmark_excess_return: float | None = None
+    benchmark_curve: list[PaperEquityPointOut] = Field(default_factory=list)
 
 
 class DerivativeSampleOut(BaseModel):

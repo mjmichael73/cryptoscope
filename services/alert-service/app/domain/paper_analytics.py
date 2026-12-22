@@ -20,6 +20,7 @@ Definitions used here:
 
 from __future__ import annotations
 
+import bisect
 import statistics
 from dataclasses import dataclass
 
@@ -60,6 +61,59 @@ class PaperAnalytics:
     equity_curve: list[EquityPoint]
     fees_paid: float = 0.0
     slippage_paid: float = 0.0
+
+
+@dataclass(frozen=True)
+class BenchmarkAnalysis:
+    """Buy-and-hold result for the same window and initial equity.
+
+    ``return_pct`` is the hold's own return, ``alpha_pct`` is the strategy's
+    total return minus it (percentage points), ``excess_return`` is the ending
+    equity minus what the hold would be worth, and ``curve`` is sampled at the
+    strategy equity curve's timestamps so both fit one axis.
+    """
+
+    return_pct: float
+    alpha_pct: float
+    excess_return: float
+    curve: list[EquityPoint]
+
+
+def compute_benchmark(
+    *,
+    initial_equity: float,
+    closes: list[tuple[int, float]],
+    equity_curve: list[EquityPoint],
+    equity: float,
+) -> BenchmarkAnalysis | None:
+    """Compare the portfolio against buying and holding the same symbol.
+
+    The benchmark invests ``initial_equity`` at the first usable close and
+    holds. It is sampled at each strategy equity-curve timestamp with the
+    newest close at or before it, and its final value uses the newest close.
+    Returns ``None`` when no usable close exists.
+    """
+    usable = [(time_ms, close) for time_ms, close in closes if close > 0]
+    if not usable or initial_equity <= 0:
+        return None
+
+    times = [time_ms for time_ms, _ in usable]
+    units = initial_equity / usable[0][1]
+    curve: list[EquityPoint] = []
+    for point in equity_curve:
+        index = bisect.bisect_right(times, point.time_ms) - 1
+        close = usable[max(index, 0)][1]
+        curve.append(EquityPoint(time_ms=point.time_ms, equity=units * close))
+
+    last_close = usable[-1][1]
+    return_pct = (last_close / usable[0][1] - 1.0) * 100.0
+    strategy_return_pct = (equity - initial_equity) / initial_equity * 100.0
+    return BenchmarkAnalysis(
+        return_pct=return_pct,
+        alpha_pct=strategy_return_pct - return_pct,
+        excess_return=equity - units * last_close,
+        curve=curve,
+    )
 
 
 def compute_analytics(

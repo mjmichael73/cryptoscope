@@ -62,6 +62,7 @@ from app.api.schemas import (
 )
 from app.domain import insights, optimizer, strategy_optimizer
 from app.domain.backtest import MAX_BARS, bar_count
+from app.domain.paper_analytics import compute_benchmark
 from app.domain.strategy import simulate
 from app.domain.notifications import (
     DigestSchedule,
@@ -1397,6 +1398,34 @@ async def paper_portfolio_analytics(
     if view is None:
         raise HTTPException(status_code=404, detail="paper portfolio not found")
     a = view.analytics
+
+    # Buy-and-hold of the same symbol over the portfolio's window, bounded to
+    # the last 2,000 candles. It is supplementary: a query-service failure
+    # leaves the portfolio's own analytics intact.
+    benchmark = None
+    to_ms = int(time.time() * 1000)
+    interval_ms = INTERVAL_MS.get(view.interval, 60_000)
+    from_ms = max(view.created_at_ms, to_ms - 2_000 * interval_ms)
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            closes = await fetch_closes(
+                client,
+                request.app.state.settings,
+                tenant_id=tenant.id,
+                symbol=view.symbol,
+                interval=view.interval,
+                from_ms=from_ms,
+                to_ms=to_ms,
+            )
+        benchmark = compute_benchmark(
+            initial_equity=a.initial_equity,
+            closes=closes,
+            equity_curve=a.equity_curve,
+            equity=a.equity,
+        )
+    except (httpx.HTTPError, ValueError):
+        benchmark = None
+
     return PaperAnalyticsOut(
         portfolio_id=view.portfolio_id,
         initial_equity=a.initial_equity,
@@ -1417,6 +1446,13 @@ async def paper_portfolio_analytics(
         sharpe=a.sharpe,
         fees_paid=a.fees_paid,
         slippage_paid=a.slippage_paid,
+        benchmark_return_pct=benchmark.return_pct if benchmark else None,
+        alpha_pct=benchmark.alpha_pct if benchmark else None,
+        benchmark_excess_return=benchmark.excess_return if benchmark else None,
+        benchmark_curve=[
+            PaperEquityPointOut(time_ms=point.time_ms, equity=point.equity)
+            for point in (benchmark.curve if benchmark else [])
+        ],
         equity_curve=[
             PaperEquityPointOut(time_ms=point.time_ms, equity=point.equity)
             for point in a.equity_curve

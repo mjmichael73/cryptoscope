@@ -6,7 +6,12 @@ import statistics
 
 import pytest
 
-from app.domain.paper_analytics import ClosedTrade, compute_analytics
+from app.domain.paper_analytics import (
+    ClosedTrade,
+    EquityPoint,
+    compute_analytics,
+    compute_benchmark,
+)
 
 
 def trade(
@@ -131,3 +136,54 @@ class TestCosts:
 
         assert result.fees_paid == 0.0
         assert result.slippage_paid == 0.0
+
+
+class TestBenchmark:
+    def test_hold_curve_is_sampled_at_the_equity_times(self) -> None:
+        closes = [(0, 100.0), (60_000, 110.0), (120_000, 90.0)]
+        curve = [
+            EquityPoint(0, 10_000.0),
+            EquityPoint(90_000, 10_500.0),
+            EquityPoint(120_000, 9_800.0),
+        ]
+
+        result = compute_benchmark(
+            initial_equity=10_000.0,
+            closes=closes,
+            equity_curve=curve,
+            equity=9_800.0,
+        )
+
+        assert result is not None
+        assert result.return_pct == pytest.approx(-10.0)
+        # The 90_000 sample uses the newest close at or before it (110).
+        assert [point.equity for point in result.curve] == pytest.approx(
+            [10_000.0, 11_000.0, 9_000.0]
+        )
+        assert [point.time_ms for point in result.curve] == [0, 90_000, 120_000]
+        # Strategy return is -2%, so alpha is 8 points over holding.
+        assert result.alpha_pct == pytest.approx(8.0)
+        assert result.excess_return == pytest.approx(800.0)
+
+    def test_no_closes_means_no_benchmark(self) -> None:
+        assert (
+            compute_benchmark(
+                initial_equity=1_000.0,
+                closes=[],
+                equity_curve=[],
+                equity=1_000.0,
+            )
+            is None
+        )
+
+    def test_unusable_closes_are_ignored(self) -> None:
+        result = compute_benchmark(
+            initial_equity=1_000.0,
+            closes=[(0, 0.0), (60_000, 100.0)],
+            equity_curve=[EquityPoint(60_000, 1_000.0)],
+            equity=1_000.0,
+        )
+
+        assert result is not None
+        assert result.return_pct == 0.0
+        assert result.alpha_pct == 0.0

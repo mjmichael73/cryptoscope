@@ -83,6 +83,10 @@ class PaperPortfolioView:
 class PaperAnalyticsView:
     portfolio_id: str
     analytics: PaperAnalytics
+    # The series and start of the window, so the route can price a benchmark.
+    symbol: str = ""
+    interval: str = "1m"
+    created_at_ms: int = 0
 
 
 def _position_view(position: PaperPositionModel) -> PaperPositionView:
@@ -607,6 +611,13 @@ class PaperTrader:
             )
             return PaperAnalyticsView(
                 portfolio_id=portfolio.id,
+                symbol=portfolio.symbol,
+                interval=portfolio.interval,
+                created_at_ms=(
+                    int(portfolio.created_at.timestamp() * 1000)
+                    if getattr(portfolio, "created_at", None) is not None
+                    else 0
+                ),
                 analytics=compute_analytics(
                     initial_equity=portfolio.initial_equity,
                     equity=equity,
