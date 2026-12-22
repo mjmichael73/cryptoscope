@@ -143,3 +143,26 @@ type DepthUpdatedEvent struct {
 	Data        DepthImbalance `json:"data"`
 	Timestamp   int64          `json:"timestamp"`
 }
+
+// LargePrintEventData is one stored print announced on the domain-events
+// topic: the print itself plus the symbol it belongs to.
+type LargePrintEventData struct {
+	Symbol   string  `json:"symbol"`
+	TsMillis int64   `json:"ts_millis"`
+	Price    float64 `json:"price"`
+	Size     float64 `json:"size"`
+	Buy      bool    `json:"buy"`
+	Notional float64 `json:"notional"`
+}
+
+// LargePrintUpdatedEvent is the domain event published to Kafka when a large
+// print is persisted, so the alert service can evaluate large-print
+// comparators. The wire format must match cryptoscope_shared.events.DomainEvent
+// so the Python alert-service can deserialize it.
+type LargePrintUpdatedEvent struct {
+	EventType   string              `json:"event_type"`
+	AggregateID string              `json:"aggregate_id"`
+	TenantID    string              `json:"tenant_id"`
+	Data        LargePrintEventData `json:"data"`
+	Timestamp   int64               `json:"timestamp"`
+}

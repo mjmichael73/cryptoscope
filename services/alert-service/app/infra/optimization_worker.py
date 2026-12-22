@@ -19,6 +19,7 @@ from app.domain.strategy import simulate
 from app.infra.backfill import fetch_closes
 from app.infra.backtest_worker import (
     load_imbalance_series,
+    load_large_print_series,
     load_liquidation_series,
     load_rule_series,
     replay_loaded,
@@ -170,6 +171,15 @@ async def optimize_rule(
             comparator=run.comparator,
         ),
         imbalances=await load_imbalance_series(
+            session_factory,
+            settings=settings,
+            tenant_id=run.tenant_id,
+            symbol=run.symbol,
+            from_ms=run.from_ms,
+            to_ms=run.to_ms,
+            comparator=run.comparator,
+        ),
+        large_prints=await load_large_print_series(
             session_factory,
             settings=settings,
             tenant_id=run.tenant_id,

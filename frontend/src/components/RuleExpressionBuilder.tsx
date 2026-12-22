@@ -22,6 +22,8 @@ export const COMPARATORS: { value: Comparator; label: string }[] = [
   { value: "liquidation_below", label: "Liquidation net below (quote)" },
   { value: "book_imbalance_above", label: "Book imbalance above (−1…1)" },
   { value: "book_imbalance_below", label: "Book imbalance below (−1…1)" },
+  { value: "large_print_above", label: "Large-print net above (quote)" },
+  { value: "large_print_below", label: "Large-print net below (quote)" },
 ];
 
 const MAX_DEPTH = 3;
@@ -34,9 +36,13 @@ function isPctChange(comparator: Comparator): boolean {
   return comparator.startsWith("pct_change");
 }
 
-// Percent-change and liquidation rules both read a rolling time window.
+// Percent-change, liquidation, and large-print rules read a rolling time window.
 function needsWindow(comparator: Comparator): boolean {
-  return isPctChange(comparator) || comparator.startsWith("liquidation_");
+  return (
+    isPctChange(comparator) ||
+    comparator.startsWith("liquidation_") ||
+    comparator.startsWith("large_print_")
+  );
 }
 
 export function newCondition(symbols: string[]): RuleCondition {

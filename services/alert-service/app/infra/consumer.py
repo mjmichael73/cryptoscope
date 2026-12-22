@@ -7,6 +7,7 @@ from typing import Any
 from cryptoscope_shared.comparators import (
     BOOK_IMBALANCE_COMPARATORS,
     FUNDING_COMPARATORS,
+    LARGE_PRINT_COMPARATORS,
     LIQUIDATION_COMPARATORS,
     Comparator,
 )
@@ -14,6 +15,7 @@ from cryptoscope_shared.events import (
     ALERT_RULE_DELETED,
     CANDLE_UPDATED,
     DEPTH_UPDATED,
+    LARGE_PRINT_UPDATED,
     LIQUIDATION_UPDATED,
     DomainEvent,
 )
@@ -29,6 +31,7 @@ from app.domain.evaluation import (
     spread_symbols,
 )
 from app.domain.imbalance import evaluate_imbalance
+from app.domain.large_prints import evaluate_large_print
 from app.domain.liquidations import evaluate_liquidation
 from app.domain.models import AlertRule, AlertRuleStatus
 from app.infra.db import AlertRuleModel, AlertTriggerModel
@@ -36,6 +39,8 @@ from app.infra.history import PriceHistory
 from app.infra.history_store import record_close
 from app.infra.imbalance_history import ImbalanceHistory
 from app.infra.imbalance_store import record_imbalance
+from app.infra.large_print_history import LargePrintHistory
+from app.infra.large_print_store import record_large_print
 from app.infra.liquidation_history import LiquidationHistory
 from app.infra.liquidation_store import record_liquidation
 from app.infra.notification_store import enqueue_for_trigger
@@ -64,6 +69,7 @@ class AlertEngine:
         history: PriceHistory | None = None,
         liquidations: LiquidationHistory | None = None,
         imbalances: ImbalanceHistory | None = None,
+        large_prints: LargePrintHistory | None = None,
         paper_trader: PaperTrader | None = None,
     ):
         self._consumer = consumer
@@ -75,6 +81,7 @@ class AlertEngine:
         self._history = history or PriceHistory()
         self._liquidations = liquidations or LiquidationHistory()
         self._imbalances = imbalances or ImbalanceHistory()
+        self._large_prints = large_prints or LargePrintHistory()
         self._paper_trader = paper_trader
 
     async def run(self) -> None:
@@ -100,6 +107,8 @@ class AlertEngine:
             await self._evaluate_liquidation_event(event)
         elif event.event_type == DEPTH_UPDATED:
             await self._evaluate_depth_event(event)
+        elif event.event_type == LARGE_PRINT_UPDATED:
+            await self._evaluate_large_print_event(event)
         elif event.event_type == ALERT_RULE_DELETED:
             await self._mark_rule_deleted(event)
         elif event.event_type in ("watchlist_created", "alert_rule_created"):
@@ -335,6 +344,68 @@ class AlertEngine:
                 select(AlertRuleModel).where(
                     AlertRuleModel.symbol == symbol,
                     AlertRuleModel.comparator.in_(sorted(LIQUIDATION_COMPARATORS)),
+                    AlertRuleModel.status == "active",
+                )
+            )
+            return [self._to_rule(m) for m in result.scalars().all()]
+
+    async def _evaluate_large_print_event(self, event: DomainEvent) -> None:
+        """Fold one large print into history and evaluate large-print rules.
+
+        Large-print rules are matched by symbol and comparator across tenants
+        like liquidation rules: the trade feed is market-wide, and each
+        tenant's rule evaluates the same window while its trigger is written
+        under its own tenant. The event carries no candle, so a rule's paper
+        action does not run here.
+        """
+        symbol = str(event.data.get("symbol", ""))
+        ts_ms = int(event.data.get("ts_millis") or event.timestamp or 0)
+        price = float(event.data.get("price", 0.0) or 0.0)
+        size = float(event.data.get("size", 0.0) or 0.0)
+        buy = bool(event.data.get("buy", False))
+        tenant_id = event.tenant_id
+        if not symbol or ts_ms <= 0 or price <= 0 or size <= 0:
+            return
+
+        self._large_prints.append(tenant_id, symbol, ts_ms, buy, price, size)
+        # Persist so a restart keeps the window; a database error must not
+        # stop evaluation for the event that just arrived.
+        if tenant_id:
+            try:
+                await record_large_print(
+                    self._session_factory,
+                    tenant_id=tenant_id,
+                    symbol=symbol,
+                    ts_ms=ts_ms,
+                    buy=buy,
+                    price=price,
+                    size=size,
+                    maxlen=self._large_prints.maxlen,
+                )
+            except Exception:
+                self._logger.exception("failed to persist large print", symbol=symbol)
+
+        points = self._large_prints.points(tenant_id, symbol)
+        for rule in await self._fetch_large_print_rules(symbol):
+            if await self._cooldown_active(rule):
+                self._log_cooldown(rule)
+                continue
+            triggered, current_value = evaluate_large_print(
+                rule.comparator.value,
+                rule.threshold,
+                rule.window_seconds or 0,
+                points,
+                ts_ms,
+            )
+            if triggered:
+                await self._fire_trigger(rule, current_value, rule.tenant_id)
+
+    async def _fetch_large_print_rules(self, symbol: str) -> list[AlertRule]:
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(AlertRuleModel).where(
+                    AlertRuleModel.symbol == symbol,
+                    AlertRuleModel.comparator.in_(sorted(LARGE_PRINT_COMPARATORS)),
                     AlertRuleModel.status == "active",
                 )
             )

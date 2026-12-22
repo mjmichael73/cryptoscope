@@ -121,7 +121,9 @@ async def test_create_alert_rule_accepts_every_shared_comparator(repo, publisher
     service = CommandService(repo, publisher)
     window = (
         3600
-        if comparator.startswith("pct_change") or comparator.startswith("liquidation")
+        if comparator.startswith("pct_change")
+        or comparator.startswith("liquidation")
+        or comparator.startswith("large_print")
         else None
     )
     pair = {"symbol_b": "BTCUSD"} if comparator.startswith("spread_") else {}

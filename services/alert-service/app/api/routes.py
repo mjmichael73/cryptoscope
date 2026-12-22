@@ -86,6 +86,7 @@ from app.infra.backtest_store import cancel_run, create_run, get_run, list_runs,
 from app.infra.backtest_worker import (
     evaluate_rule,
     load_imbalance_series,
+    load_large_print_series,
     load_liquidation_series,
 )
 from app.infra.db import (
@@ -465,6 +466,15 @@ async def replay_rule_triggers(
             to_ms=payload.to_ms,
             comparator=rule.comparator,
         )
+        large_prints = await load_large_print_series(
+            session_factory,
+            settings=request.app.state.settings,
+            tenant_id=tenant.id,
+            symbol=rule.symbol,
+            from_ms=payload.from_ms,
+            to_ms=payload.to_ms,
+            comparator=rule.comparator,
+        )
         evaluation = await evaluate_rule(
             client=client,
             settings=request.app.state.settings,
@@ -481,6 +491,7 @@ async def replay_rule_triggers(
             symbol_b=rule.symbol_b,
             liquidations=liquidations,
             imbalances=imbalances,
+            large_prints=large_prints,
         )
     return ReplayTriggersOut(
         rule_id=rule.id,

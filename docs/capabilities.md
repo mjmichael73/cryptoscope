@@ -69,7 +69,7 @@ The Market Data page renders the candle chart with overlays and panes, depth lad
 | --- | --- | --- |
 | Alert rule management | `POST/DELETE /v1/alert-rules`, `GET /v1/alert-rules` (+ `/{id}`) | Tenant-owned in PostgreSQL |
 | Rule templates | `GET /v1/alert-templates` | Offered in the Alert Rules builder |
-| Comparator families | in the rule payload | Price (`above`, `below`, crossings, percent change), momentum (`rsi_*`), order flow (`delta_divergence`, `absorption`), cross-venue spread (`spread_*`), funding (`funding_above/below`), liquidations (`liquidation_above/below`, net forced-order notional over a rolling window), book imbalance (`book_imbalance_above/below`, `[-1, 1]` depth pressure) |
+| Comparator families | in the rule payload | Price (`above`, `below`, crossings, percent change), momentum (`rsi_*`), order flow (`delta_divergence`, `absorption`), cross-venue spread (`spread_*`), funding (`funding_above/below`), liquidations (`liquidation_above/below`, net forced-order notional over a rolling window), book imbalance (`book_imbalance_above/below`, `[-1, 1]` depth pressure), large prints (`large_print_above/below`, net large-print notional over a rolling window) |
 | Composite rules | rule `expression` | AND/OR/NOT tree, bounded (10 nodes, depth 3, 5 symbols) |
 | Trigger history | `GET /v1/triggers`, `POST /v1/triggers/{id}/ack`, `DELETE /v1/triggers`, `GET /v1/alert-insights` | Alert Triggers page |
 | Per-rule notification routing | `/v1/notification-channels`, `/v1/alert-rules/{id}/channels` | Email, Slack, Telegram, Discord, webhook; secrets encrypted |

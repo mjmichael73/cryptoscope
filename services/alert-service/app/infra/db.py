@@ -129,6 +129,25 @@ class ImbalanceHistoryModel(Base):
     imbalance: Mapped[float] = mapped_column(Float, nullable=False)
 
 
+class LargePrintHistoryModel(Base):
+    """Persisted large prints the large-print comparators replay.
+
+    The alert service only reads and writes this table; its schema is created
+    by the command service's migration chain, like ``liquidation_history``.
+    The key is the print's identity, so a redelivered Kafka record converges
+    instead of counting twice.
+    """
+
+    __tablename__ = "large_print_history"
+
+    tenant_id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    ts_ms: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    buy: Mapped[bool] = mapped_column(Boolean, primary_key=True)
+    price: Mapped[float] = mapped_column(Float, primary_key=True)
+    size: Mapped[float] = mapped_column(Float, primary_key=True)
+
+
 class BackfillJobModel(Base):
     """A queued admin price-history backfill and its progress."""
 

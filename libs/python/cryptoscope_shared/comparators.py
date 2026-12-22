@@ -41,6 +41,10 @@ Semantics (evaluated by the alert service over a rolling series of closes):
   snapshot's resting-size imbalance in ``[-1, 1]`` (positive is bids
   dominating the book) vs threshold. Evaluated on depth snapshots, not the
   candle stream.
+- ``large_print_above`` / ``large_print_below`` — net large-print notional in
+  the last ``window_seconds`` (taker buys minus sells: positive is aggressive
+  buying) vs threshold. Evaluated on large-print events, not the candle
+  stream.
 
 Spread comparators need a second symbol (``symbol_b``) and never take a
 ``window_seconds`` baseline; the baseline is the aligned history both series
@@ -83,6 +87,8 @@ class Comparator(str, Enum):
     LIQUIDATION_BELOW = "liquidation_below"
     BOOK_IMBALANCE_ABOVE = "book_imbalance_above"
     BOOK_IMBALANCE_BELOW = "book_imbalance_below"
+    LARGE_PRINT_ABOVE = "large_print_above"
+    LARGE_PRINT_BELOW = "large_print_below"
 
 
 SPREAD_COMPARATORS = {
@@ -128,6 +134,13 @@ BOOK_IMBALANCE_COMPARATORS = {
     Comparator.BOOK_IMBALANCE_BELOW.value,
 }
 
+# Large-print comparators read the trade feed over a rolling window, so they
+# are evaluated when a print event arrives, not on candle events.
+LARGE_PRINT_COMPARATORS = {
+    Comparator.LARGE_PRINT_ABOVE.value,
+    Comparator.LARGE_PRINT_BELOW.value,
+}
+
 
 def orderflow_required(comparator: str) -> bool:
     """Whether the comparator needs volume and taker-split history."""
@@ -146,6 +159,8 @@ def window_required(comparator: str) -> bool:
         Comparator.PCT_CHANGE_BELOW.value,
         Comparator.LIQUIDATION_ABOVE.value,
         Comparator.LIQUIDATION_BELOW.value,
+        Comparator.LARGE_PRINT_ABOVE.value,
+        Comparator.LARGE_PRINT_BELOW.value,
     )
 
 

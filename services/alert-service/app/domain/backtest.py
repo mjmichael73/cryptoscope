@@ -19,6 +19,7 @@ from typing import Any
 
 from cryptoscope_shared.comparators import (
     BOOK_IMBALANCE_COMPARATORS,
+    LARGE_PRINT_COMPARATORS,
     LIQUIDATION_COMPARATORS,
 )
 from cryptoscope_shared.expressions import expression_symbols
@@ -35,6 +36,7 @@ from app.domain.evaluation import (
     evaluate_spread,
 )
 from app.domain.imbalance import ImbalancePoint, evaluate_imbalance
+from app.domain.large_prints import LargePrintPoint, evaluate_large_print
 from app.domain.liquidations import LiquidationPoint, evaluate_liquidation
 
 INTERVAL_MS = {
@@ -78,6 +80,11 @@ IMBALANCE_NOTE = (
     "candle close; the candle supplies the clock and forward returns only."
 )
 
+LARGE_PRINT_NOTE = (
+    "Large-print conditions are evaluated on the stored trade feed at each "
+    "candle close; the candle supplies the clock and forward returns only."
+)
+
 
 def bar_count(days: int, interval: str) -> int:
     """Candle count a ``days`` lookback covers at ``interval``."""
@@ -117,6 +124,10 @@ def _required_bars(
     if comparator in BOOK_IMBALANCE_COMPARATORS:
         # Imbalance rules read the depth feed; one prior bar is enough for the
         # trigger record and forward returns.
+        return 2
+    if comparator in LARGE_PRINT_COMPARATORS:
+        # Large-print rules read the trade feed over a time window; one prior
+        # bar is enough for the trigger record and forward returns.
         return 2
     if comparator in ("pct_change_above", "pct_change_below"):
         window_ms = max(window_seconds or 0, 0) * 1000
@@ -162,6 +173,7 @@ def run_backtest(
     bar_series: dict[str, list[Bar]] | None = None,
     liquidations: list[LiquidationPoint] | None = None,
     imbalances: list[ImbalancePoint] | None = None,
+    large_prints: list[LargePrintPoint] | None = None,
 ) -> dict[str, Any]:
     """Replay one rule over ``closes`` (oldest first) and return its metrics.
 
@@ -215,6 +227,8 @@ def run_backtest(
     liquidation_times = [point[0] for point in liquidation_points]
     imbalance_points = imbalances or []
     imbalance_times = [point[0] for point in imbalance_points]
+    print_points = large_prints or []
+    print_times = [point[0] for point in print_points]
 
     for index, (open_time_ms, close) in enumerate(closes):
         if expression is not None:
@@ -270,6 +284,18 @@ def run_backtest(
                     open_time_ms,
                 )
                 matched_symbol = None
+            elif comparator in LARGE_PRINT_COMPARATORS:
+                window_ms = max(window_seconds or 0, 0) * 1000
+                start_index = bisect.bisect_left(print_times, open_time_ms - window_ms)
+                end_index = bisect.bisect_right(print_times, open_time_ms)
+                triggered, value = evaluate_large_print(
+                    comparator,
+                    threshold,
+                    window_seconds or 0,
+                    print_points[start_index:end_index],
+                    open_time_ms,
+                )
+                matched_symbol = None
             else:
                 start = max(0, index - history_maxlen + 1)
                 bar_slice = bars[start : index + 1] if bars else None
@@ -304,6 +330,8 @@ def run_backtest(
         evaluation, note = "liquidation_based", LIQUIDATION_NOTE
     elif imbalance_based:
         evaluation, note = "imbalance_based", IMBALANCE_NOTE
+    elif comparator in LARGE_PRINT_COMPARATORS:
+        evaluation, note = "large_print_based", LARGE_PRINT_NOTE
     elif carries_orderflow:
         evaluation, note = "close_and_orderflow", ORDERFLOW_NOTE
     else:

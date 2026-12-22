@@ -80,6 +80,12 @@ class Settings(BaseServiceSettings):
         default=5000, alias="IMBALANCE_HISTORY_MAXLEN"
     )
 
+    # Large prints retained per (tenant, symbol) for the large-print
+    # comparators, in memory and in PostgreSQL.
+    large_print_history_maxlen: int = Field(
+        default=10000, alias="LARGE_PRINT_HISTORY_MAXLEN"
+    )
+
     @model_validator(mode="after")
     def _retention_covers_evaluation_window(self) -> Settings:
         if self.price_history_retention_maxlen < self.price_history_maxlen:

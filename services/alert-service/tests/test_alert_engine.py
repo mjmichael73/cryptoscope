@@ -339,6 +339,29 @@ def depth_payload(
     ).to_message()
 
 
+def large_print_payload(
+    symbol: str = "BTCUSDT",
+    buy: bool = True,
+    price: float = 50_000.0,
+    size: float = 2.0,
+    ts_ms: int = 1_710_000_000_000,
+    tenant_id: str = "tenant-1",
+) -> dict[str, Any]:
+    return DomainEvent(
+        event_type="large_print_updated",
+        aggregate_id=f"{symbol}:{ts_ms}",
+        tenant_id=tenant_id,
+        data={
+            "symbol": symbol,
+            "ts_millis": ts_ms,
+            "price": price,
+            "size": size,
+            "buy": buy,
+            "notional": price * size,
+        },
+    ).to_message()
+
+
 # ---------------------------------------------------------------------------
 # Engine flow
 # ---------------------------------------------------------------------------
@@ -1159,6 +1182,143 @@ class TestLiquidationRules:
 
         assert len(producer.published) == 1
         assert trader.calls == [], "a liquidation trigger has no candle price to fill at"
+
+
+class TestLargePrintRules:
+    async def test_aggressive_buying_fires_above_rule(self) -> None:
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[
+                rule_dict(
+                    comparator="large_print_above",
+                    threshold=80_000.0,
+                    window_seconds=300,
+                )
+            ],
+            producer=producer,
+        )
+
+        await engine._process(large_print_payload(buy=True, price=50_000.0, size=2.0))
+
+        assert len(producer.published) == 1
+        _, key, trigger = producer.published[0]
+        assert key == "BTCUSDT"
+        assert trigger["comparator"] == "large_print_above"
+        assert trigger["current_value"] == pytest.approx(100_000.0)
+
+    async def test_aggressive_selling_fires_below_rule(self) -> None:
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[
+                rule_dict(
+                    comparator="large_print_below",
+                    threshold=-80_000.0,
+                    window_seconds=300,
+                )
+            ],
+            producer=producer,
+        )
+
+        await engine._process(large_print_payload(buy=False, price=50_000.0, size=2.0))
+
+        assert len(producer.published) == 1
+        assert producer.published[0][2]["current_value"] == pytest.approx(-100_000.0)
+
+    async def test_small_print_stays_quiet(self) -> None:
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[
+                rule_dict(
+                    comparator="large_print_above",
+                    threshold=80_000.0,
+                    window_seconds=300,
+                )
+            ],
+            producer=producer,
+        )
+
+        await engine._process(large_print_payload(buy=True, price=50_000.0, size=0.5))
+
+        assert producer.published == []
+
+    async def test_candle_rule_is_not_evaluated_on_the_large_print_path(self) -> None:
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[rule_dict(comparator="above", threshold=0.0)], producer=producer
+        )
+
+        await engine._process(large_print_payload())
+
+        assert producer.published == []
+
+    async def test_large_print_event_persists_print(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        recorded: list[dict[str, Any]] = []
+
+        async def fake_record(*args: Any, **kwargs: Any) -> None:
+            recorded.append(kwargs)
+
+        monkeypatch.setattr("app.infra.consumer.record_large_print", fake_record)
+        engine = make_engine()
+
+        await engine._process(large_print_payload())
+
+        assert recorded == [
+            {
+                "tenant_id": "tenant-1",
+                "symbol": "BTCUSDT",
+                "ts_ms": 1_710_000_000_000,
+                "buy": True,
+                "price": 50_000.0,
+                "size": 2.0,
+                "maxlen": engine._large_prints.maxlen,
+            }
+        ]
+
+    async def test_persistence_failure_does_not_stop_evaluation(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def boom(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("database down")
+
+        monkeypatch.setattr("app.infra.consumer.record_large_print", boom)
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[
+                rule_dict(
+                    comparator="large_print_below",
+                    threshold=-80_000.0,
+                    window_seconds=300,
+                )
+            ],
+            producer=producer,
+        )
+
+        await engine._process(large_print_payload(buy=False))
+
+        assert len(producer.published) == 1
+
+    async def test_redelivered_print_does_not_double_count(self) -> None:
+        producer = FakeProducer()
+        engine = make_engine(
+            rules=[
+                rule_dict(
+                    comparator="large_print_above",
+                    threshold=150_000.0,
+                    window_seconds=300,
+                )
+            ],
+            producer=producer,
+        )
+
+        await engine._process(large_print_payload(buy=True, price=50_000.0, size=2.0))
+        # Same Kafka record delivered again: the history dedupes by identity, so
+        # the window stays at 100k and the 150k rule still does not fire. A
+        # double count would reach 200k and publish.
+        await engine._process(large_print_payload(buy=True, price=50_000.0, size=2.0))
+
+        assert producer.published == []
 
 
 class TestRulePaperActions:

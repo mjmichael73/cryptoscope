@@ -92,6 +92,17 @@ def test_liquidation_condition_is_rejected_in_expressions() -> None:
         validate_expression(condition(comparator="pct_change_above", window_seconds=10))
 
 
+def test_large_print_condition_is_rejected_in_expressions() -> None:
+    # A composite expression is evaluated on candle events, which carry no
+    # large-print feed, so accepting one would create a rule that never fires.
+    with pytest.raises(ExpressionError, match="cannot be part of a composite expression"):
+        validate_expression(
+            condition(
+                comparator="large_print_above", threshold=1000, window_seconds=300
+            )
+        )
+
+
 def test_unknown_comparator_is_rejected() -> None:
     with pytest.raises(ExpressionError, match="unknown comparator"):
         validate_expression(condition(comparator="moon"))

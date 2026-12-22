@@ -25,6 +25,8 @@ from app.infra.imbalance_history import ImbalanceHistory
 from app.infra.imbalance_store import load_recent as load_recent_imbalances
 from app.infra.liquidation_history import LiquidationHistory
 from app.infra.liquidation_store import load_recent as load_recent_liquidations
+from app.infra.large_print_history import LargePrintHistory
+from app.infra.large_print_store import load_recent as load_recent_large_prints
 from app.infra.market_digest_store import MarketDigestWorker
 from app.infra.notification_worker import NotificationWorker
 from app.infra.notify import (
@@ -108,6 +110,19 @@ async def lifespan(app: FastAPI) -> Any:
         logger.exception("failed to restore imbalance history, starting warm")
     app.state.imbalance_history = imbalances
 
+    # Large prints behind the large-print comparators, restored the same way
+    # so a restart keeps the rolling window instead of starting empty.
+    large_prints = LargePrintHistory(maxlen=settings.large_print_history_maxlen)
+    try:
+        large_print_rows = await load_recent_large_prints(
+            app.state.session_factory, settings.large_print_history_maxlen
+        )
+        large_prints.restore(large_print_rows)
+        logger.info("large-print history restored", prints=len(large_print_rows))
+    except Exception:
+        logger.exception("failed to restore large-print history, starting warm")
+    app.state.large_print_history = large_prints
+
     # Paper portfolios follow saved strategies on the same candle stream; the
     # loop persists positions and fills so an open trade survives a restart.
     paper_trader = PaperTrader(
@@ -126,6 +141,7 @@ async def lifespan(app: FastAPI) -> Any:
         history=history,
         liquidations=liquidations,
         imbalances=imbalances,
+        large_prints=large_prints,
         paper_trader=paper_trader,
     )
     engine_task = asyncio.create_task(alert_engine.run())

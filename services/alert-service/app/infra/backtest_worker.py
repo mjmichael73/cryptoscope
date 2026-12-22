@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 from cryptoscope_shared.comparators import (
     BOOK_IMBALANCE_COMPARATORS,
+    LARGE_PRINT_COMPARATORS,
     LIQUIDATION_COMPARATORS,
     orderflow_required,
 )
@@ -32,6 +33,7 @@ from app.infra.backtest_store import (
 )
 from app.infra.db import BacktestRunModel
 from app.infra.imbalance_store import load_range as load_imbalance_range
+from app.infra.large_print_store import load_range as load_large_print_range
 from app.infra.liquidation_store import load_range
 from app.settings import Settings
 
@@ -107,6 +109,15 @@ class BacktestWorker:
                 to_ms=run.to_ms,
                 comparator=run.comparator,
             )
+            large_prints = await load_large_print_series(
+                self._session_factory,
+                settings=self._settings,
+                tenant_id=run.tenant_id,
+                symbol=run.symbol,
+                from_ms=run.from_ms,
+                to_ms=run.to_ms,
+                comparator=run.comparator,
+            )
             result = await evaluate_rule(
                 client=client,
                 settings=self._settings,
@@ -165,6 +176,7 @@ async def evaluate_rule(
     symbol_b: str | None,
     liquidations: list[LiquidationPoint] | None = None,
     imbalances: list[ImbalancePoint] | None = None,
+    large_prints: list[LargePrintPoint] | None = None,
 ) -> dict[str, Any]:
     """Fetch a rule's series and replay it over the window.
 
@@ -185,6 +197,7 @@ async def evaluate_rule(
         symbol_b=symbol_b,
         liquidations=liquidations,
         imbalances=imbalances,
+        large_prints=large_prints,
     )
     return replay_loaded(
         loaded,
@@ -212,6 +225,7 @@ async def load_rule_series(
     symbol_b: str | None,
     liquidations: list[LiquidationPoint] | None = None,
     imbalances: list[ImbalancePoint] | None = None,
+    large_prints: list[LargePrintPoint] | None = None,
 ) -> dict[str, Any]:
     """Fetch every series a rule reads over the window, exactly once.
 
@@ -282,6 +296,7 @@ async def load_rule_series(
         "expression": expression,
         "liquidations": liquidations,
         "imbalances": imbalances,
+        "large_prints": large_prints,
     }
 
 
@@ -341,6 +356,34 @@ async def load_imbalance_series(
     )
 
 
+async def load_large_print_series(
+    session_factory: SessionFactory,
+    *,
+    settings: Settings,
+    tenant_id: str,
+    symbol: str,
+    from_ms: int,
+    to_ms: int,
+    comparator: str,
+) -> list[LargePrintPoint] | None:
+    """Load the large prints a replay reads, or None when it reads none.
+
+    Large-print rules replay against the same stored feed the live engine
+    evaluates, bounded like the in-memory window. Other rules return None so
+    their replay payload is unchanged.
+    """
+    if comparator not in LARGE_PRINT_COMPARATORS:
+        return None
+    return await load_large_print_range(
+        session_factory,
+        tenant_id=tenant_id,
+        symbol=symbol,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        limit=settings.large_print_history_maxlen,
+    )
+
+
 def _open_time(row: Any) -> int:
     if isinstance(row, tuple):
         return int(row[0])
@@ -360,7 +403,7 @@ def slice_loaded(
         return [row for row in rows if from_ms <= _open_time(row) <= to_ms]
 
     sliced = dict(loaded)
-    for key in ("closes", "bars", "closes_b", "liquidations", "imbalances"):
+    for key in ("closes", "bars", "closes_b", "liquidations", "imbalances", "large_prints"):
         if sliced.get(key) is not None:
             sliced[key] = keep(sliced[key])
     for key in ("series", "bar_series"):

@@ -37,6 +37,8 @@ def test_comparator_covers_every_kind() -> None:
         "liquidation_below",
         "book_imbalance_above",
         "book_imbalance_below",
+        "large_print_above",
+        "large_print_below",
     }
 
 
@@ -89,6 +91,8 @@ def test_spread_comparator_takes_no_window() -> None:
         ("rsi_below", False),
         ("liquidation_above", True),
         ("liquidation_below", True),
+        ("large_print_above", True),
+        ("large_print_below", True),
     ],
 )
 def test_window_required_by_comparator(comparator: str, expected: bool) -> None:
@@ -103,6 +107,16 @@ def test_validate_accepts_liquidation_comparators_with_window() -> None:
 def test_validate_rejects_liquidation_comparator_without_window() -> None:
     with pytest.raises(ValueError):
         validate_rule_params("liquidation_above", None)
+
+
+def test_validate_accepts_large_print_comparators_with_window() -> None:
+    validate_rule_params("large_print_above", 300)
+    validate_rule_params("large_print_below", 300)
+
+
+def test_validate_rejects_large_print_comparator_without_window() -> None:
+    with pytest.raises(ValueError):
+        validate_rule_params("large_print_above", None)
 
 
 def test_validate_accepts_pct_change_with_window() -> None:

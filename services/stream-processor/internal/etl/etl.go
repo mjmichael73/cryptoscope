@@ -23,6 +23,8 @@ import (
 
 const eventTypeCandleUpdated = "candle_updated"
 
+const eventTypeLargePrintUpdated = "large_print_updated"
+
 // Processor folds ticks into candles and persists both sides.
 type Processor struct {
 	aggregator  *aggregate.Aggregator
@@ -86,6 +88,9 @@ func (p *Processor) Handle(ctx context.Context, msg domain.Message) error {
 	// trade's own time, which a bar cannot reconstruct.
 	if len(tick.LargePrints) > 0 {
 		if err := p.prints.SaveLargePrints(ctx, p.tenantID, tick.Symbol, tick.LargePrints); err != nil {
+			return err
+		}
+		if err := p.publishPrintEvents(ctx, tick.Symbol, tick.LargePrints); err != nil {
 			return err
 		}
 	}
@@ -164,6 +169,33 @@ func (p *Processor) publishEvents(ctx context.Context, candles []domain.Candle) 
 			Timestamp:   c.OpenTimeMs + aggregate.IntervalMs[c.Interval],
 		}
 		if err := p.publisher.Publish(ctx, c.Symbol, event); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// publishPrintEvents announces each stored print so the alert service can
+// evaluate large-print comparators. The ClickHouse write is idempotent for a
+// redelivered tick and the alert service dedupes by print identity, so a
+// publish failure can return an error and let Kafka retry both steps.
+func (p *Processor) publishPrintEvents(ctx context.Context, symbol string, prints []domain.LargePrint) error {
+	for _, print := range prints {
+		event := domain.LargePrintUpdatedEvent{
+			EventType:   eventTypeLargePrintUpdated,
+			AggregateID: fmt.Sprintf("%s:%d", symbol, print.TsMillis),
+			TenantID:    p.tenantID,
+			Data: domain.LargePrintEventData{
+				Symbol:   symbol,
+				TsMillis: print.TsMillis,
+				Price:    print.Price,
+				Size:     print.Size,
+				Buy:      print.Buy,
+				Notional: print.Notional,
+			},
+			Timestamp: print.TsMillis,
+		}
+		if err := p.publisher.Publish(ctx, symbol, event); err != nil {
 			return err
 		}
 	}

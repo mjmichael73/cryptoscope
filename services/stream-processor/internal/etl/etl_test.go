@@ -84,8 +84,9 @@ func (f *fakeDeadLetters) Publish(_ context.Context, key string, value any) erro
 }
 
 type fakePublisher struct {
-	published []domain.CandleUpdatedEvent
-	err       error
+	published      []domain.CandleUpdatedEvent
+	printPublished []domain.LargePrintUpdatedEvent
+	err            error
 }
 
 func (f *fakePublisher) Publish(_ context.Context, _ string, value any) error {
@@ -95,6 +96,10 @@ func (f *fakePublisher) Publish(_ context.Context, _ string, value any) error {
 	event, ok := value.(domain.CandleUpdatedEvent)
 	if ok {
 		f.published = append(f.published, event)
+	}
+	printEvent, ok := value.(domain.LargePrintUpdatedEvent)
+	if ok {
+		f.printPublished = append(f.printPublished, printEvent)
 	}
 	return nil
 }
@@ -354,6 +359,96 @@ func TestHandleReturnsErrorWhenPublisherFails(t *testing.T) {
 	last := candles.saved[len(candles.saved)-1]
 	if last.OpenTimeMs != 60_000 || last.Volume != 3 {
 		t.Fatalf("rollover tick was lost or counted more than once: %+v", last)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Large-print domain events
+// ---------------------------------------------------------------------------
+
+func TestHandlePublishesLargePrintEvent(t *testing.T) {
+	archive := &fakeArchive{}
+	candles := &fakeCandles{}
+	publisher := &fakePublisher{}
+	proc := newProcessor(archive, candles, publisher)
+
+	tick := domain.Tick{
+		Symbol:   "BTCUSDT",
+		Price:    100,
+		Volume:   5,
+		TsMillis: 1_000,
+		LargePrints: []domain.LargePrint{
+			{TsMillis: 900, Price: 100, Size: 5, Buy: true, Notional: 500},
+		},
+	}
+	if err := proc.Handle(context.Background(), payload(t, tick)); err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	if len(publisher.printPublished) != 1 {
+		t.Fatalf("expected one large-print event, got %d", len(publisher.printPublished))
+	}
+	event := publisher.printPublished[0]
+	if event.EventType != "large_print_updated" || event.TenantID != "tenant-1" {
+		t.Fatalf("unexpected event envelope: %+v", event)
+	}
+	if event.AggregateID != "BTCUSDT:900" {
+		t.Fatalf("unexpected aggregate id: %s", event.AggregateID)
+	}
+	if event.Data.Symbol != "BTCUSDT" || event.Data.Notional != 500 || !event.Data.Buy {
+		t.Fatalf("unexpected event data: %+v", event.Data)
+	}
+	if event.Timestamp != 900 {
+		t.Fatalf("unexpected timestamp: %d", event.Timestamp)
+	}
+}
+
+func TestHandlePublishesOneEventPerLargePrint(t *testing.T) {
+	publisher := &fakePublisher{}
+	proc := newProcessor(&fakeArchive{}, &fakeCandles{}, publisher)
+
+	tick := domain.Tick{
+		Symbol:   "BTCUSDT",
+		Price:    100,
+		Volume:   3,
+		TsMillis: 1_000,
+		LargePrints: []domain.LargePrint{
+			{TsMillis: 800, Price: 100, Size: 1, Buy: true, Notional: 100},
+			{TsMillis: 900, Price: 100, Size: 2, Buy: false, Notional: 200},
+		},
+	}
+	if err := proc.Handle(context.Background(), payload(t, tick)); err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	if len(publisher.printPublished) != 2 {
+		t.Fatalf("expected two large-print events, got %d", len(publisher.printPublished))
+	}
+}
+
+func TestHandlePublishesNoLargePrintEventWithoutPrints(t *testing.T) {
+	publisher := &fakePublisher{}
+	proc := newProcessor(&fakeArchive{}, &fakeCandles{}, publisher)
+
+	if err := proc.Handle(context.Background(), payload(t, domain.Tick{Symbol: "BTCUSDT", Price: 100, Volume: 1, TsMillis: 1_000})); err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	if len(publisher.printPublished) != 0 {
+		t.Fatalf("expected no large-print events, got %d", len(publisher.printPublished))
+	}
+}
+
+func TestHandleReturnsErrorWhenLargePrintPublishFails(t *testing.T) {
+	publisher := &fakePublisher{err: errors.New("kafka down")}
+	proc := newProcessor(&fakeArchive{}, &fakeCandles{}, publisher)
+
+	tick := domain.Tick{
+		Symbol:      "BTCUSDT",
+		Price:       100,
+		Volume:      1,
+		TsMillis:    1_000,
+		LargePrints: []domain.LargePrint{{TsMillis: 900, Price: 100, Size: 1, Buy: true, Notional: 100}},
+	}
+	if err := proc.Handle(context.Background(), payload(t, tick)); err == nil {
+		t.Fatal("expected error when large-print event publish fails")
 	}
 }
 
