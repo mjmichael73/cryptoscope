@@ -47,6 +47,18 @@ Five more features were approved on 2026-12-21, continuing the series above with
 | P9 Strategy walk-forward optimizer | Delivered | Grid-sweep strategy parameters with an in-sample/out-of-sample split and an overfit delta, mirroring the alert-rule optimizer. | A queued optimization run returns ranked parameter sets with the overfit delta, and Strategy Lab shows them. |
 | P10 Saved screener screens | Delivered | Named, tenant-owned screener filter sets: save, list, load, delete. | Screens persist per tenant through the gateway, with cross-tenant route tests and screener UI to save and load them. |
 
+#### Paper-trading research loop (P11–P15, approved 2026-12-22)
+
+Five features that make paper trading an honest research loop: realistic costs, a benchmark to beat, strategy comparison, portfolio risk, and one more notification channel. Same conventions as above: shipped independently, in order, each with tests, docs, and its own commit. The design is in `docs/superpowers/specs/2026-12-22-paper-trading-research-loop-design.md`.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P11 Trading cost model | Planned | Configurable fee and slippage (bps) on paper portfolios, applied to every paper fill: strategy fills, rule paper actions, and replay orders. Analytics report the costs paid. | Fills book net of fee and slippage with the raw price retained, analytics expose total costs, and tests cover the buy/sell math plus the route. |
+| P12 Paper portfolio benchmark | Planned | The analytics read also returns a buy-and-hold benchmark curve for the same symbol over the portfolio's lifetime, with alpha and excess return. | The benchmark curve and alpha are computed from stored candles, tenant-scoped, and charted beside the equity curve in Strategy Lab. |
+| P13 Strategy comparison | Planned | Run several saved strategies over the same window in one request and rank them by return, max drawdown, and Sharpe. | A comparison read returns ranked results per strategy, and Strategy Lab can select strategies, run the comparison, and show the ranking. |
+| P14 Portfolio risk analytics | Planned | Risk reads for a manual portfolio: concentration (top-holding weight, HHI), historical VaR, and beta against a benchmark symbol. | The risk endpoint is tenant-scoped, computed from stored closes, rendered on the Portfolio page, and covered by tests. |
+| P15 Discord notification channel | Planned | Deliver alert and digest notifications to Discord webhooks beside email, Slack, Telegram, and generic webhooks. | A Discord channel can be created, tested, and used for delivery, with the notifier unit-tested and the frontend offering the channel kind. |
+
 ## Delivered milestones
 
 A condensed timeline. The [capability inventory](capabilities.md) is the current feature map; this section is history.
