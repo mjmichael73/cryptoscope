@@ -35,6 +35,12 @@ class CreateAlertRule:
     paper_action: str | None = None
     paper_portfolio_id: str | None = None
 
+@dataclass(frozen=True)
+class UpdateAlertRuleStatus:
+    tenant_id: str
+    rule_id: str
+    status: str  # "active" or "paused"
+
 
 @dataclass(frozen=True)
 class UpdateWatchlist:

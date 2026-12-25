@@ -76,6 +76,15 @@ class CreatedResponse(BaseModel):
     id: str
 
 
+class UpdateAlertRuleStatusRequest(BaseModel):
+    status: Literal["active", "paused"]
+
+
+class AlertRuleStatusOut(BaseModel):
+    id: str
+    status: str
+
+
 class WatchlistOut(BaseModel):
     id: str
     tenant_id: str

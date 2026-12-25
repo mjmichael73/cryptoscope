@@ -76,6 +76,7 @@ export default function AlertRules() {
   const [previewing, setPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [backtestDays, setBacktestDays] = useState("7");
@@ -306,6 +307,22 @@ export default function AlertRules() {
       setError(reason instanceof Error ? reason.message : 'Rule could not be deleted');
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const toggleRule = async (rule: AlertRule) => {
+    const next = rule.status === 'active' ? 'paused' : 'active';
+    setTogglingId(rule.id);
+    setError(null);
+    setSuccess(null);
+    try {
+      await client.updateAlertRuleStatus(rule.id, next);
+      setSuccess(`Alert rule for ${rule.symbol} ${next === 'paused' ? 'paused' : 'resumed'}`);
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Rule status could not be updated');
+    } finally {
+      setTogglingId(null);
     }
   };
 
@@ -759,6 +776,7 @@ export default function AlertRules() {
                     <td className="whitespace-nowrap px-4 py-3 text-gray-400">{new Date(rule.created_at).toLocaleDateString()}</td>
                     <td className="px-4 py-3">
                       <div className="flex gap-2">
+                        <button type="button" aria-label={`${rule.status === 'active' ? 'Pause' : 'Resume'} rule for ${rule.symbol}`} disabled={togglingId === rule.id || rule.status === 'deleted'} onClick={() => void toggleRule(rule)} className="min-h-10 rounded-lg border border-amber-900/60 px-3 text-xs font-medium text-amber-200 hover:bg-amber-950/40 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">{togglingId === rule.id ? 'Saving…' : rule.status === 'active' ? 'Pause' : 'Resume'}</button>
                         <button type="button" aria-label={`Backtest rule for ${rule.symbol}`} disabled={backtestingId === rule.id} onClick={() => void runBacktest(rule)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400">{backtestingId === rule.id ? 'Queueing…' : 'Test'}</button>
                         <button type="button" aria-label={`Optimize rule for ${rule.symbol}`} onClick={() => setOptimizingRule(rule)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400">Optimize</button>
                         <button type="button" aria-label={`Notify rule for ${rule.symbol}`} onClick={() => void openRouting(rule)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400">Notify</button>

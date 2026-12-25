@@ -68,7 +68,7 @@ The Market Data page renders the candle chart with overlays and panes, depth lad
 
 | Capability | Endpoint(s) | Notes |
 | --- | --- | --- |
-| Alert rule management | `POST/DELETE /v1/alert-rules`, `GET /v1/alert-rules` (+ `/{id}`) | Tenant-owned in PostgreSQL |
+| Alert rule management | `POST/PATCH/DELETE /v1/alert-rules`, `GET /v1/alert-rules` (+ `/{id}`) | Tenant-owned in PostgreSQL; rules can be paused and resumed without deleting |
 | Rule templates | `GET /v1/alert-templates` | Offered in the Alert Rules builder |
 | Comparator families | in the rule payload | Price (`above`, `below`, crossings, percent change), momentum (`rsi_*`), order flow (`delta_divergence`, `absorption`), cross-venue spread (`spread_*`), funding (`funding_above/below`), liquidations (`liquidation_above/below`, net forced-order notional over a rolling window), book imbalance (`book_imbalance_above/below`, `[-1, 1]` depth pressure), large prints (`large_print_above/below`, net large-print notional over a rolling window) |
 | Composite rules | rule `expression` | AND/OR/NOT tree, bounded (10 nodes, depth 3, 5 symbols) |

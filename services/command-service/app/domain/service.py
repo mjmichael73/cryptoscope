@@ -36,6 +36,7 @@ from app.domain.commands import (
     ClosePortfolioPosition,
     CloseReplaySession,
     CreateAlertRule,
+    UpdateAlertRuleStatus,
     CreateChartNote,
     CreateChartWorkspace,
     CreatePaperPortfolio,
@@ -223,6 +224,19 @@ class CommandService:
         await self._publisher.publish(
             events.alert_rule_deleted(tenant_id, rule.id, rule.symbol)
         )
+
+    async def set_alert_rule_status(
+        self, cmd: UpdateAlertRuleStatus
+    ) -> AlertRule:
+        if cmd.status not in {"active", "paused"}:
+            raise ValidationError("status must be 'active' or 'paused'")
+        rule = await self._repo.get_alert_rule(cmd.tenant_id, cmd.rule_id)
+        if rule is None or rule.status == "deleted":
+            raise NotFoundError("alert rule not found")
+        rule.status = cmd.status
+        rule.updated_at = datetime.now(UTC)
+        await self._repo.commit()
+        return rule
 
     async def create_strategy(self, cmd: CreateStrategy) -> str:
         existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)

@@ -59,6 +59,18 @@ Five features that make paper trading an honest research loop: realistic costs, 
 | P14 Portfolio risk analytics | Delivered | Risk reads for a manual portfolio: concentration (top-holding weight, HHI), historical VaR, and beta against a benchmark symbol. | The risk endpoint is tenant-scoped, computed from stored closes, rendered on the Portfolio page, and covered by tests. |
 | P15 Discord notification channel | Delivered | Deliver alert and digest notifications to Discord webhooks beside email, Slack, Telegram, and generic webhooks. | A Discord channel can be created, tested, and used for delivery, with the notifier unit-tested and the frontend offering the channel kind. |
 
+#### Workspace productivity (P21–P25, approved 2026-12-25)
+
+Five workflow features that reduce friction in daily use: quieter rule management, portable screener/funding data, fast rule iteration, and portfolio value history. Same conventions as above: shipped independently, in order, each with tests, docs, and its own commit.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P21 Alert rule pause & resume | Delivered | Pause a noisy rule without deleting it and resume it later. | `PATCH /v1/alert-rules/{id}` toggles status active/paused in command-service, the alert engine ignores paused rules, and the Alert Rules page shows a Pause/Resume control with tests. |
+| P22 Screener export | Planned | Download the current screener snapshot as CSV or JSON. | `GET /v1/screener/export` returns the same snapshot as CSV/JSON (tenant-scoped), and the Screener page has a download control, with tests. |
+| P23 Funding arbitrage export | Planned | Download the funding-arbitrage ranking as CSV or JSON. | `GET /v1/funding-arbitrage/export` returns the ranking as CSV/JSON, and the Funding arbitrage panel has a download control, with tests. |
+| P24 Alert rule duplicate | Planned | Clone an existing rule's configuration into a new active rule. | `POST /v1/alert-rules/{id}/duplicate` copies the rule config for the same tenant, and the Alert Rules page has a Duplicate action, with tests. |
+| P25 Portfolio valuation snapshots | Planned | Save point-in-time portfolio valuations and chart value over time. | Snapshot create/list endpoints persist valuations per portfolio (tenant-owned), and the Portfolio page charts value history, with tests. |
+
 #### Trading workspace polish (P16–P20, approved 2026-12-22)
 
 Five features that connect the existing alert, screener, and paper-trading surfaces. Same conventions as above: shipped independently, in order, each with tests, docs, and its own commit. The design is in `docs/superpowers/specs/2026-12-22-trading-workspace-polish-design.md`.
@@ -109,7 +121,9 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-22.** Funding arbitrage screener (phase P17): `GET /v1/funding-arbitrage` returns the newest derivatives sample per perpetual ranked by absolute annualized funding, with open interest, long/short ratio, mark price, and the funding sign; the Screener page renders it as a Funding arbitrage panel.
 - **2026-12-22.** Multi-portfolio comparison (phase P18): `GET /v1/paper-portfolios/comparison?ids=` returns 2–10 tenant-owned portfolios' analytics ranked by total return, reusing the single-portfolio analytics read; one unknown or foreign id fails the read with 404 instead of being skipped, and Strategy Lab has a selection panel with the ranking table.
 - **2026-12-22.** Alert dry-run preview (phase P19): `POST /v1/alert-rules/preview` validates an unsaved flat or composite rule with the shared vocabulary and replays it through the backtest machinery over a bounded window (2–2,000 bars, default 500) ending now, returning trigger markers, warmup, and whether the window fits retained history. Nothing is persisted; the Alert Rules builder shows the result beside the form.
-- **2026-12-22.** Paper fills on the chart (phase P20): `GET /v1/paper-fills?symbol=` returns the tenant's recent paper fills oldest first, filtered on the fills' own tenant so another tenant's portfolio can never contribute a marker. The Market Data chart draws them as star markers per side behind a "Paper fills" toggle that defaults off and refreshes only while shown.
+- **2026-12-22.** Paper fills on the chart (phase P20):
+
+- **2026-12-25.** Alert rule pause & resume (phase P21): command-service exposes `PATCH /v1/alert-rules/{id}` to toggle a rule between `active` and `paused` (deleted rules cannot be resumed). The alert engine already evaluates only active rules, and the Alert Rules page now has a Pause/Resume control. `GET /v1/paper-fills?symbol=` returns the tenant's recent paper fills oldest first, filtered on the fills' own tenant so another tenant's portfolio can never contribute a marker. The Market Data chart draws them as star markers per side behind a "Paper fills" toggle that defaults off and refreshes only while shown.
 
 ## Conventions
 

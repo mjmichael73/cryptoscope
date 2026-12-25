@@ -1138,6 +1138,13 @@ export const client = {
     return alertApi(`/v1/alert-rules/${encodeURIComponent(ruleId)}`, { method: 'DELETE' });
   },
 
+  updateAlertRuleStatus(ruleId: string, status: 'active' | 'paused'): Promise<{ id: string; status: string }> {
+    return api(`/v1/alert-rules/${encodeURIComponent(ruleId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+  },
+
   createBacktestRun(ruleId: string, days: number): Promise<BacktestRun> {
     return alertApi(`/v1/alert-rules/${encodeURIComponent(ruleId)}/backtests`, {
       method: 'POST',

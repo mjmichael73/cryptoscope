@@ -79,3 +79,50 @@ async def test_alert_rule_routes_require_tenant(client: AsyncClient) -> None:
 
     assert resp.status_code == 401
     assert resp.json() == {"detail": "missing tenant identity"}
+
+async def test_pause_and_resume_alert_rule(client, db) -> None:
+    created = await client.post("/v1/alert-rules", headers=_headers("pause-1"), json=RULE)
+    rule_id = created.json()["id"]
+
+    paused = await client.patch(f"/v1/alert-rules/{rule_id}", headers=HEADERS, json={"status": "paused"})
+    assert paused.status_code == 200
+    assert paused.json() == {"id": rule_id, "status": "paused"}
+
+    async with db[0]() as session:
+        rule = await session.get(AlertRule, rule_id)
+        assert rule is not None
+        assert rule.status == "paused"
+
+    resumed = await client.patch(f"/v1/alert-rules/{rule_id}", headers=HEADERS, json={"status": "active"})
+    assert resumed.status_code == 200
+    assert resumed.json()["status"] == "active"
+
+
+async def test_pause_rejects_invalid_status(client) -> None:
+    created = await client.post("/v1/alert-rules", headers=_headers("pause-bad"), json=RULE)
+    rule_id = created.json()["id"]
+
+    resp = await client.patch(f"/v1/alert-rules/{rule_id}", headers=HEADERS, json={"status": "deleted"})
+    assert resp.status_code == 422
+
+
+async def test_pause_requires_tenant_and_ownership(client) -> None:
+    created = await client.post("/v1/alert-rules", headers=_headers("pause-own"), json=RULE)
+    rule_id = created.json()["id"]
+
+    no_tenant = await client.patch(f"/v1/alert-rules/{rule_id}", json={"status": "paused"})
+    assert no_tenant.status_code == 401
+
+    other = {**HEADERS, "X-Tenant-Id": "99999999-2222-3333-4444-555555555555"}
+    missing = await client.patch(f"/v1/alert-rules/{rule_id}", headers=other, json={"status": "paused"})
+    assert missing.status_code == 404
+
+
+async def test_cannot_resume_deleted_rule(client) -> None:
+    created = await client.post("/v1/alert-rules", headers=_headers("pause-del"), json=RULE)
+    rule_id = created.json()["id"]
+    deleted = await client.delete(f"/v1/alert-rules/{rule_id}", headers=HEADERS)
+    assert deleted.status_code == 204
+
+    resp = await client.patch(f"/v1/alert-rules/{rule_id}", headers=HEADERS, json={"status": "active"})
+    assert resp.status_code == 404

@@ -41,6 +41,8 @@ from app.api.schemas import (
     CreateAlertRuleRequest,
     CreateCopilotConversationRequest,
     CreatedResponse,
+    AlertRuleStatusOut,
+    UpdateAlertRuleStatusRequest,
     CreatePaperPortfolioRequest,
     CreatePortfolioRequest,
     CreateReplaySessionRequest,
@@ -74,6 +76,7 @@ from app.domain.commands import (
     ClosePortfolioPosition,
     CloseReplaySession,
     CreateAlertRule,
+    UpdateAlertRuleStatus,
     CreateChartNote,
     CreateChartWorkspace,
     CreatePaperPortfolio,
@@ -335,6 +338,19 @@ async def delete_alert_rule(
     service: Annotated[CommandService, Depends(get_service)],
 ) -> None:
     await service.delete_alert_rule(tenant.id, rule_id)
+
+
+@router.patch("/alert-rules/{rule_id}", response_model=AlertRuleStatusOut)
+async def update_alert_rule_status(
+    rule_id: str,
+    body: UpdateAlertRuleStatusRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> AlertRuleStatusOut:
+    rule = await service.set_alert_rule_status(
+        UpdateAlertRuleStatus(tenant_id=tenant.id, rule_id=rule_id, status=body.status)
+    )
+    return AlertRuleStatusOut(id=rule.id, status=rule.status)
 
 
 def _strategy_out(strategy: Strategy) -> StrategyOut:
