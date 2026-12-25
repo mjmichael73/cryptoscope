@@ -163,6 +163,21 @@ export default function Screener() {
     return () => window.clearInterval(timer);
   }, [load]);
 
+  const exportSnapshot = async (format: 'csv' | 'json') => {
+    setError(null);
+    try {
+      const blob = await client.exportScreener(interval_, WINDOW_DAYS, sigma, format);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `screener_${interval_}_${WINDOW_DAYS}d.${format}`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'export failed');
+    }
+  };
+
   const rows = useMemo(() => {
     const needle = query.trim().toUpperCase();
     const filtered = (snapshot?.rows ?? []).filter((row) =>
@@ -295,6 +310,24 @@ export default function Screener() {
             onChange={(e) => setQuery(e.target.value)}
             className="w-40 rounded border border-gray-700 bg-gray-800 px-3 py-1.5 text-sm"
           />
+        </div>
+        <div className="flex items-end gap-2">
+          <button
+            type="button"
+            aria-label="Export screener CSV"
+            onClick={() => void exportSnapshot('csv')}
+            className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-gray-300 hover:bg-gray-700"
+          >
+            Export CSV
+          </button>
+          <button
+            type="button"
+            aria-label="Export screener JSON"
+            onClick={() => void exportSnapshot('json')}
+            className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-gray-300 hover:bg-gray-700"
+          >
+            Export JSON
+          </button>
         </div>
         <div>
           <label className="block text-xs text-gray-500 mb-1" htmlFor="screener-sort">

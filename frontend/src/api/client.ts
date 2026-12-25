@@ -931,6 +931,22 @@ export const client = {
     return api(`/v1/screener?${p}`);
   },
 
+  exportScreener(
+    interval: string,
+    days: number,
+    sigma: number,
+    format: 'csv' | 'json',
+  ): Promise<Blob> {
+    const p = new URLSearchParams({ interval, days: String(days), sigma: String(sigma), format });
+    const headers = new Headers();
+    const session = loadSession();
+    if (session) headers.set('Authorization', `Bearer ${session.accessToken}`);
+    return fetch(`${GATEWAY}/v1/screener/export?${p}`, { headers }).then((res) => {
+      if (!res.ok) throw new Error(`Export failed: ${res.status}`);
+      return res.blob();
+    });
+  },
+
   getCorrelation(
     interval = '1h',
     days = 7,

@@ -42,7 +42,7 @@ All reads are tenant-scoped through `query-service` (REST, some over gRPC) and p
 | Indicators, single and batched | `GET /v1/indicators`, `GET /v1/indicators/batch` — `sma`, `ema`, `rsi`, `macd` (+signal/histogram), Bollinger bands, `vwap`, `atr`, `volatility`, `stoch_k/d`, `williams_r`, `cci`, `obv`, `roc`, `cvd`, `taker_buy_ratio` |
 | Live candle streaming | `POST /v1/candles/stream-token`, `GET /v1/candles/stream` (SSE, up to 20 series per token) |
 | Historical replay | `GET /v1/replay` (paced SSE, optional trigger markers) |
-| Screener and anomalies | `GET /v1/screener`, `GET /v1/anomalies`, `GET /v1/anomalies/stream` |
+| Screener and anomalies | `GET /v1/screener`, `GET /v1/screener/export`, `GET /v1/anomalies`, `GET /v1/anomalies/stream` |
 | Correlation and relative strength | `GET /v1/correlation` (matrix, clusters, benchmark excess) |
 | Derivatives history | `GET /v1/derivatives` (funding, open interest, long/short samples; charted in the Funding & derivatives panel) |
 | Funding arbitrage ranking | `GET /v1/funding-arbitrage` (newest sample per perpetual ranked by absolute annualized funding; shown as a Screener panel) |

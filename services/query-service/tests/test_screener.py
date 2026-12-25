@@ -224,3 +224,46 @@ async def test_service_rejects_days_outside_the_documented_range() -> None:
         assert "days" in str(exc)
     else:  # pragma: no cover - the call above must raise
         raise AssertionError("expected a ValidationError")
+
+async def test_screener_export_csv_and_json() -> None:
+    end_ms = _now_ms()
+    repo = FakeReadRepository(screener_series={"AAA": _candles(_rising(), end_ms)})
+
+    async with AsyncClient(
+        transport=ASGITransport(app=_app(repo)), base_url="http://test"
+    ) as client:
+        csv_resp = await client.get(
+            "/v1/screener/export",
+            params={"interval": "1h", "days": 7, "sigma": 2.0, "format": "csv"},
+            headers={"X-Tenant-Id": TENANT_ID},
+        )
+        assert csv_resp.status_code == 200
+        assert "text/csv" in csv_resp.headers["content-type"]
+        assert "attachment;" in csv_resp.headers["content-disposition"]
+        lines = csv_resp.text.strip().splitlines()
+        assert lines[0].startswith("symbol,close,return_1h_pct")
+        assert any(line.startswith("AAA,") for line in lines[1:])
+
+        json_resp = await client.get(
+            "/v1/screener/export",
+            params={"interval": "1h", "days": 7, "sigma": 2.0, "format": "json"},
+            headers={"X-Tenant-Id": TENANT_ID},
+        )
+        assert json_resp.status_code == 200
+        payload = json_resp.json()
+        assert payload["interval"] == "1h"
+        assert payload["rows"][0]["symbol"] == "AAA"
+        assert "anomalies" in payload["rows"][0]
+
+
+async def test_screener_export_requires_tenant() -> None:
+    end_ms = _now_ms()
+    repo = FakeReadRepository(screener_series={"AAA": _candles(_rising(), end_ms)})
+    async with AsyncClient(
+        transport=ASGITransport(app=_app(repo)), base_url="http://test"
+    ) as client:
+        resp = await client.get(
+            "/v1/screener/export",
+            params={"interval": "1h", "days": 7, "sigma": 2.0, "format": "csv"},
+        )
+    assert resp.status_code == 401

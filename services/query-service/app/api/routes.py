@@ -302,6 +302,61 @@ async def get_screener(
     )
 
 
+@router.get("/screener/export")
+async def export_screener(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    interval: IntervalParam = "1h",
+    days: int = Query(default=7, ge=1, le=screening.MAX_DAYS),
+    sigma: float = Query(default=screening.DEFAULT_SIGMA),
+    fmt: str = Query(default="csv", alias="format"),
+) -> Response:
+    """Download the screener snapshot as CSV or JSON."""
+    result = await _service(request).screener(tenant.id, interval, days, sigma)
+    rows = [
+        {
+            "symbol": row.symbol,
+            "close": row.close,
+            "return_1h_pct": row.return_1h_pct,
+            "return_24h_pct": row.return_24h_pct,
+            "return_7d_pct": row.return_7d_pct,
+            "rsi": row.rsi,
+            "atr_pct": row.atr_pct,
+            "volume_zscore": row.volume_zscore,
+            "return_24h_zscore": row.return_24h_zscore,
+            "anomalies": "|".join(row.anomalies),
+        }
+        for row in result.rows
+    ]
+    if fmt == "json":
+        payload = {
+            "interval": result.interval,
+            "sigma": result.sigma,
+            "from_ms": result.from_ms,
+            "to_ms": result.to_ms,
+            "rows": rows,
+        }
+        return Response(
+            content=json.dumps(payload, indent=2),
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="screener_{interval}_{days}d.json"'},
+        )
+
+    buf = io.StringIO()
+    fieldnames = [
+        "symbol", "close", "return_1h_pct", "return_24h_pct", "return_7d_pct",
+        "rsi", "atr_pct", "volume_zscore", "return_24h_zscore", "anomalies",
+    ]
+    writer = csv.DictWriter(buf, fieldnames=fieldnames)
+    writer.writeheader()
+    writer.writerows(rows)
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="screener_{interval}_{days}d.csv"'},
+    )
+
+
 @router.get("/correlation", response_model=CorrelationOut)
 async def get_correlation(
     request: Request,
