@@ -373,6 +373,7 @@ class PaperPortfolio(Base):
     strategy_id: Mapped[str] = mapped_column(
         UUIDType(), ForeignKey("strategies.id", ondelete="CASCADE"), nullable=False
     )
+    name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     symbol: Mapped[str] = mapped_column(String(32), nullable=False)
     interval: Mapped[str] = mapped_column(String(8), nullable=False, default="1m")
     initial_equity: Mapped[float] = mapped_column(Float, nullable=False)

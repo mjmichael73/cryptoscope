@@ -564,6 +564,7 @@ export interface PaperPortfolio {
   id: string;
   tenant_id: string;
   strategy_id: string;
+  name?: string | null;
   symbol: string;
   interval: string;
   initial_equity: number;

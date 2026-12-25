@@ -244,6 +244,7 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	// Paper portfolios: command-service owns creation and stopping, while
 	// alert-service serves the marked-to-market readout.
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/paper-portfolios", g.proxyToCommand)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Patch("/v1/paper-portfolios/*", g.proxyToCommand)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/paper-portfolios", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/paper-portfolios/*", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/paper-fills", g.proxyToAlert)

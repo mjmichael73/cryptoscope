@@ -233,6 +233,26 @@ export default function StrategyLab() {
     }
   };
 
+  const renamePaper = async (portfolio: PaperPortfolio) => {
+    const next = window.prompt("Rename paper portfolio", portfolio.name ?? `${portfolio.symbol} ${portfolio.interval}`);
+    if (next === null) return;
+    const trimmed = next.trim();
+    if (!trimmed) {
+      setError("name must not be empty");
+      return;
+    }
+    setPaperBusy(portfolio.id);
+    setError("");
+    try {
+      await client.renamePaperPortfolio(portfolio.id, trimmed);
+      await refreshPaper();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not rename paper portfolio");
+    } finally {
+      setPaperBusy("");
+    }
+  };
+
   const loadPaperDetail = async (id: string) => {
     setPaperBusy(id);
     setError("");
@@ -729,9 +749,9 @@ export default function StrategyLab() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h4 className="text-sm font-medium text-gray-200">
-                      {portfolio.symbol}{" "}
+                      {portfolio.name || portfolio.symbol}{" "}
                       <span className="text-xs text-gray-500">
-                        {portfolio.interval}
+                        {portfolio.symbol} {portfolio.interval}
                       </span>
                     </h4>
                     <p className="text-xs text-gray-500">
@@ -776,6 +796,14 @@ export default function StrategyLab() {
                         Export {fmt.toUpperCase()}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      onClick={() => void renamePaper(portfolio)}
+                      disabled={paperBusy === portfolio.id}
+                      className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50"
+                    >
+                      Rename
+                    </button>
                     {portfolio.status === "active" && (
                       <button
                         type="button"

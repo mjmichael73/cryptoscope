@@ -46,6 +46,7 @@ from app.api.schemas import (
     AlertRuleStatusOut,
     UpdateAlertRuleStatusRequest,
     CreatePaperPortfolioRequest,
+    UpdatePaperPortfolioRequest,
     CreatePortfolioRequest,
     CreateReplaySessionRequest,
     CreateScreenerScreenRequest,
@@ -505,6 +506,7 @@ def _paper_portfolio_out(portfolio: PaperPortfolio) -> PaperPortfolioOut:
         id=portfolio.id,
         tenant_id=portfolio.tenant_id,
         strategy_id=portfolio.strategy_id,
+        name=portfolio.name,
         symbol=portfolio.symbol,
         interval=portfolio.interval,
         initial_equity=portfolio.initial_equity,
@@ -547,6 +549,18 @@ async def create_paper_portfolio(
         )
     )
     return CreatedResponse(id=portfolio_id)
+
+
+@router.patch("/paper-portfolios/{portfolio_id}", response_model=PaperPortfolioOut)
+async def update_paper_portfolio(
+    portfolio_id: str,
+    body: UpdatePaperPortfolioRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> PaperPortfolioOut:
+    return _paper_portfolio_out(
+        await service.update_paper_portfolio(tenant.id, portfolio_id, body.name)
+    )
 
 
 @router.post("/paper-portfolios/{portfolio_id}/stop", response_model=PaperPortfolioOut)

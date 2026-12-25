@@ -1659,6 +1659,7 @@ def _paper_out(view: Any) -> PaperPortfolioOut:
         id=view.id,
         tenant_id=view.tenant_id,
         strategy_id=view.strategy_id,
+        name=view.name,
         symbol=view.symbol,
         interval=view.interval,
         initial_equity=view.initial_equity,

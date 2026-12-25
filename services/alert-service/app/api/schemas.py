@@ -518,6 +518,7 @@ class PaperPortfolioOut(BaseModel):
     id: str
     tenant_id: str
     strategy_id: str
+    name: str | None = None
     symbol: str
     interval: str
     initial_equity: float

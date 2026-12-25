@@ -77,6 +77,7 @@ class PaperPortfolioView:
     trailing_stop_pct: float | None = None
     fee_bps: float = 0.0
     slippage_bps: float = 0.0
+    name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -148,6 +149,7 @@ def _portfolio_view(
         trailing_stop_pct=portfolio.trailing_stop_pct,
         fee_bps=portfolio.fee_bps or 0.0,
         slippage_bps=portfolio.slippage_bps or 0.0,
+        name=portfolio.name,
     )
 
 

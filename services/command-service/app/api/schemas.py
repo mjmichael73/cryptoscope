@@ -149,10 +149,15 @@ class CreatePaperPortfolioRequest(BaseModel):
     slippage_bps: float = Field(default=0.0, ge=0, le=1_000)
 
 
+class UpdatePaperPortfolioRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
 class PaperPortfolioOut(BaseModel):
     id: str
     tenant_id: str
     strategy_id: str
+    name: str | None = None
     symbol: str
     interval: str
     initial_equity: float

@@ -441,6 +441,20 @@ class CommandService:
             raise NotFoundError("paper portfolio not found")
         return portfolio
 
+    async def update_paper_portfolio(
+        self, tenant_id: str, portfolio_id: str, name: str
+    ) -> PaperPortfolio:
+        portfolio = await self.get_paper_portfolio(tenant_id, portfolio_id)
+        cleaned = name.strip()
+        if not cleaned:
+            raise ValidationError("paper portfolio name must not be empty")
+        if len(cleaned) > 120:
+            raise ValidationError("paper portfolio name must be at most 120 characters")
+        portfolio.name = cleaned
+        await self._repo.update_paper_portfolio(portfolio)
+        await self._repo.commit()
+        return portfolio
+
     async def stop_paper_portfolio(
         self, tenant_id: str, portfolio_id: str
     ) -> PaperPortfolio:

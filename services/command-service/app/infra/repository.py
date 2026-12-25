@@ -346,6 +346,9 @@ class SqlAlchemyWriteRepository:
         )
         return result.scalar_one_or_none()
 
+    async def update_paper_portfolio(self, portfolio: PaperPortfolio) -> None:
+        await self._session.flush()
+
     async def add_replay_session(self, session: ReplaySession) -> None:
         self._session.add(session)
         await self._session.flush()
