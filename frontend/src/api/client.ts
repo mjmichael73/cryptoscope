@@ -938,6 +938,11 @@ export const client = {
     return api(`/v1/compare?${p}`);
   },
 
+  getBasis(symbolA: string, symbolB: string, interval: string, fromMs: number, toMs: number): Promise<import('../types').BasisResponse> {
+    const p = new URLSearchParams({ symbol_a: symbolA, symbol_b: symbolB, interval, from_ms: String(fromMs), to_ms: String(toMs) });
+    return api(`/v1/basis?${p}`);
+  },
+
   getScreener(
     interval = '1h',
     days = 7,

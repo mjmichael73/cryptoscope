@@ -485,6 +485,33 @@ export interface Strategy {
 }
 
 /** One ranked strategy in a side-by-side comparison. */
+export interface BasisPoint {
+  time_ms: number;
+  bps: number;
+  ratio: number;
+  close_a: number;
+  close_b: number;
+}
+
+export interface BasisSummary {
+  current_bps: number | null;
+  mean_bps: number | null;
+  std_bps: number | null;
+  min_bps: number | null;
+  max_bps: number | null;
+  current_ratio: number | null;
+}
+
+export interface BasisResponse {
+  symbol_a: string;
+  symbol_b: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  points: BasisPoint[];
+  summary: BasisSummary;
+}
+
 export interface StrategyComparisonRow {
   strategy_id: string;
   name: string;

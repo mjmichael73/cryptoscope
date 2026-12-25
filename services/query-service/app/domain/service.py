@@ -14,6 +14,7 @@ from app.domain import compare
 from app.domain import (
     anchored_vwap,
     anomaly,
+    basis,
     book_imbalance,
     cascades,
     chart_types,
@@ -1685,6 +1686,31 @@ class QueryService:
             candles = await self._repo.candles(tenant_id, sym, interval, from_ms, to_ms)
             out.append(compare.normalize(sym, candles))
         return out
+
+    async def basis(
+        self,
+        tenant_id: str,
+        symbol_a: str,
+        symbol_b: str,
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+    ) -> basis.BasisResult:
+        """Aligned basis (bps) and ratio series between two symbols."""
+        self._check_interval(interval)
+        a = symbol_a.strip().upper()
+        b = symbol_b.strip().upper()
+        if not a or not b:
+            raise ValidationError("symbol_a and symbol_b are required")
+        if a == b:
+            raise ValidationError("symbol_a and symbol_b must be different")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+        candles_a = await self._repo.candles(tenant_id, a, interval, from_ms, to_ms)
+        candles_b = await self._repo.candles(tenant_id, b, interval, from_ms, to_ms)
+        return basis.compute(a, candles_a, b, candles_b)
 
     async def list_symbols(self, tenant_id: str) -> list[str]:
         return await self._repo.symbols(tenant_id)

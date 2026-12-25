@@ -29,6 +29,9 @@ from app.api.schemas import (
     BookImbalanceOut,
     CandleOut,
     CompareOut,
+    BasisOut,
+    BasisPointOut,
+    BasisSummaryOut,
     ComparePointOut,
     CompareSeriesOut,
     CandlePatternOut,
@@ -1859,6 +1862,47 @@ async def compare_symbols(
             )
             for s in result
         ],
+    )
+
+
+@router.get("/basis", response_model=BasisOut)
+async def get_basis(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbol_a: str = Query(..., min_length=1),
+    symbol_b: str = Query(..., min_length=1),
+    interval: IntervalParam = "1h",
+    from_ms: FromMsParam = ...,
+    to_ms: ToMsParam = ...,
+) -> BasisOut:
+    """Aligned basis (bps) and ratio series between two symbols."""
+    result = await _service(request).basis(
+        tenant.id, symbol_a, symbol_b, interval, from_ms, to_ms
+    )
+    return BasisOut(
+        symbol_a=result.symbol_a,
+        symbol_b=result.symbol_b,
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        points=[
+            BasisPointOut(
+                time_ms=p.time_ms,
+                bps=p.bps,
+                ratio=p.ratio,
+                close_a=p.close_a,
+                close_b=p.close_b,
+            )
+            for p in result.points
+        ],
+        summary=BasisSummaryOut(
+            current_bps=result.summary.current_bps,
+            mean_bps=result.summary.mean_bps,
+            std_bps=result.summary.std_bps,
+            min_bps=result.summary.min_bps,
+            max_bps=result.summary.max_bps,
+            current_ratio=result.summary.current_ratio,
+        ),
     )
 
 

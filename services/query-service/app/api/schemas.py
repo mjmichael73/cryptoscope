@@ -199,6 +199,32 @@ class CompareOut(BaseModel):
     to_ms: int
     series: list[CompareSeriesOut]
 
+class BasisPointOut(BaseModel):
+    time_ms: int
+    bps: float
+    ratio: float
+    close_a: float
+    close_b: float
+
+
+class BasisSummaryOut(BaseModel):
+    current_bps: float | None
+    mean_bps: float | None
+    std_bps: float | None
+    min_bps: float | None
+    max_bps: float | None
+    current_ratio: float | None
+
+
+class BasisOut(BaseModel):
+    symbol_a: str
+    symbol_b: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    points: list[BasisPointOut]
+    summary: BasisSummaryOut
+
 
 class ScreenerOut(BaseModel):
     """A screener snapshot; rows are ranked by 24-hour return, strongest first."""
