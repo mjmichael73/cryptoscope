@@ -44,6 +44,7 @@ export default function SymbolComparePanel({ defaultSymbols, interval }: { defau
   const [series, setSeries] = useState<CompareSeries[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastQuery, setLastQuery] = useState<{ symbols: string[]; interval: string; fromMs: number; toMs: number } | null>(null);
 
   const run = async () => {
     const symbols = input.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
@@ -52,11 +53,27 @@ export default function SymbolComparePanel({ defaultSymbols, interval }: { defau
     try {
       const toMs = Date.now();
       const fromMs = toMs - 7 * 24 * 3600 * 1000;
-      const res = await client.compareSymbols(symbols, interval || '1h', fromMs, toMs);
+      const iv = interval || '1h';
+      const res = await client.compareSymbols(symbols, iv, fromMs, toMs);
       setSeries(res.series);
+      setLastQuery({ symbols, interval: iv, fromMs, toMs });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Compare failed');
     } finally { setLoading(false); }
+  };
+
+  const exportCompare = async (format: 'csv' | 'json') => {
+    if (!lastQuery) return;
+    setError(null);
+    try {
+      const blob = await client.exportCompare(lastQuery.symbols, lastQuery.interval, lastQuery.fromMs, lastQuery.toMs, format);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `compare.${format}`; a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Export failed');
+    }
   };
 
   return (
@@ -73,6 +90,11 @@ export default function SymbolComparePanel({ defaultSymbols, interval }: { defau
         <button type="button" onClick={() => void run()} disabled={loading} className="min-h-9 rounded bg-violet-600 px-4 text-sm font-medium text-white hover:bg-violet-500 disabled:opacity-50">
           {loading ? 'Loading…' : 'Compare'}
         </button>
+        {series.length > 0 && (['csv','json'] as const).map((fmt) => (
+          <button key={fmt} type="button" onClick={() => void exportCompare(fmt)} className="min-h-9 rounded border border-gray-700 px-3 text-sm text-gray-300 hover:bg-gray-800">
+            Export {fmt.toUpperCase()}
+          </button>
+        ))}
       </div>
       {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
       {series.length > 0 && (

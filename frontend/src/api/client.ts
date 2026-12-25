@@ -958,6 +958,17 @@ export const client = {
     return api(`/v1/compare?${p}`);
   },
 
+  exportCompare(symbols: string[], interval: string, fromMs: number, toMs: number, format: 'csv' | 'json'): Promise<Blob> {
+    const p = new URLSearchParams({ symbols: symbols.join(','), interval, from_ms: String(fromMs), to_ms: String(toMs), format });
+    const headers = new Headers();
+    const session = loadSession();
+    if (session) headers.set('Authorization', `Bearer ${session.accessToken}`);
+    return fetch(`${GATEWAY}/v1/compare/export?${p}`, { headers }).then(async (res) => {
+      if (!res.ok) throw new Error(await res.text() || 'export failed');
+      return res.blob();
+    });
+  },
+
   getBasis(symbolA: string, symbolB: string, interval: string, fromMs: number, toMs: number): Promise<import('../types').BasisResponse> {
     const p = new URLSearchParams({ symbol_a: symbolA, symbol_b: symbolB, interval, from_ms: String(fromMs), to_ms: String(toMs) });
     return api(`/v1/basis?${p}`);

@@ -1868,6 +1868,53 @@ async def compare_symbols(
     )
 
 
+@router.get("/compare/export")
+async def export_compare(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbols: str = Query(..., description="Comma-separated symbols (2-10)"),
+    interval: IntervalParam = "1h",
+    from_ms: FromMsParam = ...,
+    to_ms: ToMsParam = ...,
+    fmt: str = Query(default="csv", alias="format"),
+) -> Response:
+    """Download percent-normalized comparison series as CSV or JSON."""
+    parts = _parse_symbols(symbols) or []
+    result = await _service(request).compare(tenant.id, parts, interval, from_ms, to_ms)
+    rows = [
+        {"symbol": s.symbol, "time_ms": p.time_ms, "value": p.value}
+        for s in result
+        for p in s.points
+    ]
+    if fmt == "json":
+        payload = {
+            "interval": interval,
+            "from_ms": from_ms,
+            "to_ms": to_ms,
+            "series": [
+                {
+                    "symbol": s.symbol,
+                    "points": [{"time_ms": p.time_ms, "value": p.value} for p in s.points],
+                }
+                for s in result
+            ],
+        }
+        return Response(
+            content=json.dumps(payload, indent=2),
+            media_type="application/json",
+            headers={"Content-Disposition": 'attachment; filename="compare.json"'},
+        )
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=["symbol", "time_ms", "value"])
+    writer.writeheader()
+    writer.writerows(rows)
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="compare.csv"'},
+    )
+
+
 @router.get("/basis", response_model=BasisOut)
 async def get_basis(
     request: Request,
