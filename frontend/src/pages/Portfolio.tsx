@@ -7,6 +7,7 @@ import type {
   PortfolioDetail,
   PortfolioRisk,
   PortfolioSide,
+  PortfolioSnapshot,
   PortfolioValuation,
 } from '../types';
 

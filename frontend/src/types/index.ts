@@ -512,6 +512,26 @@ export interface BasisResponse {
   summary: BasisSummary;
 }
 
+export interface MomentumRow {
+  symbol: string;
+  return_1h_pct: number | null;
+  return_24h_pct: number | null;
+  return_7d_pct: number | null;
+  score: number | null;
+  rank: number | null;
+  horizons: string[];
+  bars: number;
+  latest_close: number;
+  latest_time_ms: number;
+}
+
+export interface MomentumRotationResponse {
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  rows: MomentumRow[];
+}
+
 export interface StrategyComparisonRow {
   strategy_id: string;
   name: string;

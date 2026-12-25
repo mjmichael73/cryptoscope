@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class CandleOut(BaseModel):
@@ -224,6 +224,26 @@ class BasisOut(BaseModel):
     to_ms: int
     points: list[BasisPointOut]
     summary: BasisSummaryOut
+
+
+class MomentumRowOut(BaseModel):
+    symbol: str
+    return_1h_pct: float | None
+    return_24h_pct: float | None
+    return_7d_pct: float | None
+    score: float | None
+    rank: int | None
+    horizons: list[str]
+    bars: int
+    latest_close: float
+    latest_time_ms: int
+
+
+class MomentumRotationOut(BaseModel):
+    interval: str
+    from_ms: int
+    to_ms: int
+    rows: list[MomentumRowOut]
 
 
 class ScreenerOut(BaseModel):

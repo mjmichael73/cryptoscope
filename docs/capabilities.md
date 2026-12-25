@@ -43,7 +43,7 @@ All reads are tenant-scoped through `query-service` (REST, some over gRPC) and p
 | Live candle streaming | `POST /v1/candles/stream-token`, `GET /v1/candles/stream` (SSE, up to 20 series per token) |
 | Historical replay | `GET /v1/replay` (paced SSE, optional trigger markers) |
 | Screener and anomalies | `GET /v1/screener`, `GET /v1/screener/export`, `GET /v1/anomalies`, `GET /v1/anomalies/stream` | Screener supports an optional `symbols` filter (and export respects it) for watchlist-scoped snapshots |
-| Correlation and relative strength | `GET /v1/correlation` (matrix, clusters, benchmark excess), `GET /v1/compare` / `GET /v1/compare/export` (percent-normalized multi-symbol comparison, CSV/JSON export), `GET /v1/basis` (pair bps/ratio basis series + summary) |
+| Correlation and relative strength | `GET /v1/correlation` (matrix, clusters, benchmark excess), `GET /v1/compare` / `GET /v1/compare/export` (percent-normalized multi-symbol comparison, CSV/JSON export), `GET /v1/basis` (pair bps/ratio basis series + summary), `GET /v1/momentum-rotation` (multi-horizon return heatmap and recency-weighted momentum rank) |
 | Derivatives history | `GET /v1/derivatives` (funding, open interest, long/short samples; charted in the Funding & derivatives panel) |
 | Funding arbitrage ranking | `GET /v1/funding-arbitrage`, `GET /v1/funding-arbitrage/export` (newest sample per perpetual ranked by absolute annualized funding; CSV/JSON export; shown as a Screener panel) |
 | Regime, quality, divergence reads | `GET /v1/regime`, `GET /v1/data-quality`, `GET /v1/divergences` |
@@ -123,7 +123,7 @@ Tenant-owned conversations over the market-data tools, served by `command-servic
 | --- | --- | --- |
 | `/` | Dashboard | Watchlist grid with live prices, top movers |
 | `/market-data` | Market Data | Charts, indicators, studies, depth, liquidations, notes, workspaces |
-| `/screener` | Screener | Ranked rows, correlation/clusters, divergence radar, data quality, pattern stats, saved screens |
+| `/screener` | Screener | Ranked rows, correlation/clusters, divergence radar, data quality, momentum rotation heatmap, funding arbitrage, pattern stats, saved screens |
 | `/radar` | Radar | Live anomaly feed, turn a hit into an alert rule |
 | `/replay` | Replay | Paced historical playback with optional rule triggers |
 | `/strategy-lab` | Strategy Lab | Strategies, backtests, paper portfolios |

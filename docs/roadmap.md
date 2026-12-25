@@ -77,7 +77,7 @@ Five new features that add multi-horizon momentum, risk-based sizing, funding ca
 
 | Phase | Status | Scope | Done when |
 | --- | --- | --- | --- |
-| P46 Momentum rotation heatmap | Planned | Rank tracked symbols by 1h/24h/7d returns and momentum acceleration in one bounded read. | `GET /v1/momentum-rotation` returns tenant-scoped multi-horizon returns, score, and rank for up to 30 symbols with explicit coverage, and the Screener page renders a heatmap table, with tests. |
+| P46 Momentum rotation heatmap | Delivered | Rank tracked symbols by 1h/24h/7d returns and momentum acceleration in one bounded read. | `GET /v1/momentum-rotation` returns tenant-scoped multi-horizon returns, score, and rank for up to 30 symbols with explicit coverage, and the Screener page renders a heatmap table, with tests. |
 | P47 Volatility-aware position sizing | Planned | Size a paper position from account equity, risk budget, and ATR-derived stop distance. | `POST /v1/position-sizing` returns stop distance, quantity, notional, risk amount, and R-multiple targets (bounded, tenant-scoped), and Strategy Lab offers a sizing calculator panel, with tests. |
 | P48 Funding carry simulator | Planned | Project carry PnL and break-even price move from stored funding samples. | `GET /v1/funding-carry` returns annualized funding, projected carry, break-even move, and sample consistency over a bounded horizon (tenant-scoped), and the Funding arbitrage panel offers a simulator, with tests. |
 | P49 Watchlist import | Planned | Create a watchlist from a pasted CSV or JSON symbol list. | `POST /v1/watchlists/import` validates and dedupes symbols into a new tenant-owned watchlist, the gateway proxies it, and the Watchlists page offers an Import control, with tests. |
@@ -237,6 +237,8 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-25.** Paper portfolio rename (phase P44): `PATCH /v1/paper-portfolios/{id}` renames a tenant-owned paper portfolio (migration `0036_paper_portfolio_name`), and Strategy Lab exposes a rename control.
 
 - **2026-12-25.** Trigger bulk acknowledge (phase P45): `POST /v1/triggers/ack-all` acknowledges the tenant's unacknowledged triggers (optional `rule_id`/`symbol` filters) and returns the acknowledged count, and the Alert Triggers page exposes an Acknowledge all action.
+
+- **2026-12-25.** Momentum rotation heatmap (phase P46): `GET /v1/momentum-rotation` ranks up to 30 tenant-scoped symbols by 1h/24h/7d close-to-close returns and a recency-weighted hourly score with explicit horizon coverage, and the Screener page renders a heatmap table. Also fixed the missing `Field` import in `services/query-service/app/api/schemas.py` and the missing frontend `apiBlob`/`PortfolioSnapshot` references so the full test suites run clean.
 ## Conventions
 
 - Record completed work in the delivered-milestones section above, condensed, not as a new essay. Keep the capability inventory current in the same change that ships a feature.

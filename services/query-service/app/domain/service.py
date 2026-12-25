@@ -36,6 +36,7 @@ from app.domain import (
     liquidation_heatmap,
     liquidity,
     markov_regime,
+    momentum,
     monte_carlo,
     mtf,
     orderflow,
@@ -1711,6 +1712,41 @@ class QueryService:
         candles_a = await self._repo.candles(tenant_id, a, interval, from_ms, to_ms)
         candles_b = await self._repo.candles(tenant_id, b, interval, from_ms, to_ms)
         return basis.compute(a, candles_a, b, candles_b)
+
+    async def momentum_rotation(
+        self,
+        tenant_id: str,
+        symbols: list[str] | None = None,
+        interval: str = "1h",
+        to_ms: int | None = None,
+    ) -> momentum.MomentumReport:
+        """Rank tracked (or explicitly named) symbols by multi-horizon momentum.
+
+        Every symbol's read shares the same tenant and window, and the symbol
+        set is bounded so one call cannot fan out unbounded ClickHouse queries.
+        """
+        self._check_interval(interval)
+        end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
+        if end_ms < 0:
+            raise ValidationError("to_ms must not be negative")
+        raw = await self._repo.symbols(tenant_id) if symbols is None else symbols
+        normalized = list(
+            dict.fromkeys(s.strip().upper() for s in raw if s.strip())
+        )
+        if len(normalized) > momentum.MAX_SYMBOLS:
+            raise ValidationError(f"at most {momentum.MAX_SYMBOLS} symbols are supported")
+        from_ms = momentum.bounded_from_ms(end_ms, interval)
+        candles_by_symbol: dict[str, list[Candle]] = {}
+        for symbol in normalized:
+            candles_by_symbol[symbol] = await self._repo.candles(
+                tenant_id, symbol, interval, from_ms, to_ms
+            )
+        return momentum.MomentumReport(
+            interval=interval,
+            from_ms=from_ms,
+            to_ms=end_ms,
+            rows=momentum.build(normalized, candles_by_symbol, interval),
+        )
 
     async def list_symbols(self, tenant_id: str) -> list[str]:
         return await self._repo.symbols(tenant_id)

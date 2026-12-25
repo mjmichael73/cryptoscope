@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenerRow } from "../types";
 import Screener from "./Screener";
 
-const { getScreener, getCorrelation, getDivergences, getDataQuality, getPatternStats, getFundingArbitrage } =
+const { getScreener, getCorrelation, getDivergences, getDataQuality, getPatternStats, getFundingArbitrage, getMomentumRotation } =
   vi.hoisted(() => ({
     getScreener: vi.fn(),
     getCorrelation: vi.fn(),
@@ -12,6 +12,7 @@ const { getScreener, getCorrelation, getDivergences, getDataQuality, getPatternS
     getDataQuality: vi.fn(),
     getPatternStats: vi.fn(),
     getFundingArbitrage: vi.fn(),
+    getMomentumRotation: vi.fn(),
   }));
 
 vi.mock("../api/client", () => ({
@@ -22,6 +23,7 @@ vi.mock("../api/client", () => ({
     getDataQuality,
     getPatternStats,
     getFundingArbitrage,
+    getMomentumRotation,
   },
 }));
 
@@ -106,6 +108,25 @@ beforeEach(() => {
     rows: [],
   });
   getFundingArbitrage.mockReset().mockResolvedValue([]);
+  getMomentumRotation.mockReset().mockResolvedValue({
+    interval: "1h",
+    from_ms: 0,
+    to_ms: 1,
+    rows: [
+      {
+        symbol: "SOLUSDT",
+        return_1h_pct: 1.2,
+        return_24h_pct: 3.75,
+        return_7d_pct: null,
+        score: 0.6,
+        rank: 1,
+        horizons: ["1h", "24h"],
+        bars: 25,
+        latest_close: 100,
+        latest_time_ms: 1,
+      },
+    ],
+  });
 });
 
 describe("Screener page", () => {
@@ -171,5 +192,13 @@ describe("Screener page", () => {
     expect(
       await screen.findByText("No symbols match this filter in the current window."),
     ).toBeInTheDocument();
+  });
+
+  it("renders the momentum rotation heatmap", async () => {
+    render(<Screener />);
+    expect(await screen.findByText("Momentum rotation")).toBeInTheDocument();
+    expect(getMomentumRotation).toHaveBeenCalledWith("1h");
+    expect(screen.getByText("Score (%/h)")).toBeInTheDocument();
+    expect(screen.getByText("0.6000")).toBeInTheDocument();
   });
 });

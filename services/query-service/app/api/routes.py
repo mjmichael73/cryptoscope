@@ -77,6 +77,8 @@ from app.api.schemas import (
     LiquidationsOut,
     LiquidityOut,
     MarketPairSearchOut,
+    MomentumRowOut,
+    MomentumRotationOut,
     MonteCarloOut,
     MonteCarloStepOut,
     MonteCarloTerrminalOut,
@@ -1953,6 +1955,41 @@ async def get_basis(
             max_bps=result.summary.max_bps,
             current_ratio=result.summary.current_ratio,
         ),
+    )
+
+
+@router.get("/momentum-rotation", response_model=MomentumRotationOut)
+async def get_momentum_rotation(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbols: str | None = None,
+    interval: IntervalParam = "1h",
+    to_ms: int | None = Query(default=None),
+) -> MomentumRotationOut:
+    """Multi-horizon returns and momentum rank for tracked or named symbols."""
+    names = _parse_symbols(symbols) if symbols is not None else None
+    result = await _service(request).momentum_rotation(
+        tenant.id, names, interval, to_ms
+    )
+    return MomentumRotationOut(
+        interval=result.interval,
+        from_ms=result.from_ms,
+        to_ms=result.to_ms,
+        rows=[
+            MomentumRowOut(
+                symbol=r.symbol,
+                return_1h_pct=r.return_1h_pct,
+                return_24h_pct=r.return_24h_pct,
+                return_7d_pct=r.return_7d_pct,
+                score=r.score,
+                rank=r.rank,
+                horizons=r.horizons,
+                bars=r.bars,
+                latest_close=r.latest_close,
+                latest_time_ms=r.latest_time_ms,
+            )
+            for r in result.rows
+        ],
     )
 
 

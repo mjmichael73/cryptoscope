@@ -54,6 +54,7 @@ import type {
   MarketDigest,
   MarketDigestDetail,
   MarketDigestSettings,
+  MomentumRotationResponse,
   MonteCarloReport,
   MtfAlignmentReport,
   NotificationChannel,
@@ -147,6 +148,17 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
+}
+
+async function apiBlob(path: string): Promise<Blob> {
+  const headers = new Headers();
+  const session = loadSession();
+  if (session) headers.set('Authorization', `Bearer ${session.accessToken}`);
+  const response = await fetch(`${GATEWAY}${path}`, { headers });
+  if (!response.ok) {
+    throw new Error((await response.text()) || `HTTP ${response.status}`);
+  }
+  return response.blob();
 }
 
 function alertApi<T>(path: string, init?: RequestInit): Promise<T> {
@@ -974,6 +986,12 @@ export const client = {
       if (!res.ok) throw new Error(await res.text() || 'export failed');
       return res.blob();
     });
+  },
+
+  getMomentumRotation(interval = '1h', symbols?: string[]): Promise<MomentumRotationResponse> {
+    const p = new URLSearchParams({ interval });
+    if (symbols && symbols.length > 0) p.set('symbols', symbols.join(','));
+    return api(`/v1/momentum-rotation?${p}`);
   },
 
   getBasis(symbolA: string, symbolB: string, interval: string, fromMs: number, toMs: number): Promise<import('../types').BasisResponse> {
