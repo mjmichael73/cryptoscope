@@ -1482,6 +1482,34 @@ class RebalanceOut(BaseModel):
     total_value: float
     rows: list[RebalanceRowOut]
 
+class PortfolioDriftPositionIn(BaseModel):
+    symbol: str = Field(min_length=1)
+    side: str = Field(default="long")
+    quantity: float = Field(gt=0)
+    price: float = Field(gt=0)
+
+class PortfolioDriftTargetIn(BaseModel):
+    symbol: str = Field(min_length=1)
+    weight: float = Field(ge=0)
+
+class PortfolioDriftIn(BaseModel):
+    positions: list[PortfolioDriftPositionIn] = Field(min_length=1, max_length=100)
+    targets: list[PortfolioDriftTargetIn] | None = None
+    mode: str = Field(default="equal_weight")
+
+class PortfolioDriftRowOut(BaseModel):
+    symbol: str
+    side: str
+    value: float
+    current_weight: float
+    target_weight: float
+    drift_pct: float
+
+class PortfolioDriftOut(BaseModel):
+    total_value: float
+    max_abs_drift_pct: float
+    rows: list[PortfolioDriftRowOut]
+
 
 class PortfolioRiskOut(BaseModel):
     as_of_ms: int

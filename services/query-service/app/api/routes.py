@@ -2896,6 +2896,27 @@ async def portfolio_rebalance(
         rows=[RebalanceRowOut(**r.__dict__) for r in result.rows],
     )
 
+@router.post("/portfolio-drift", response_model=PortfolioDriftOut)
+async def portfolio_drift(
+    body: PortfolioDriftIn,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+) -> PortfolioDriftOut:
+    """Stateless drift report: current vs target weights and max absolute drift."""
+    from app.domain import portfolio_drift as drift_domain
+    try:
+        result = drift_domain.compute(
+            [drift_domain.HoldingInput(p.symbol, p.side, p.quantity, p.price) for p in body.positions],
+            [drift_domain.TargetInput(t.symbol, t.weight) for t in (body.targets or [])] if body.targets is not None else None,
+            body.mode,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return PortfolioDriftOut(
+        total_value=result.total_value,
+        max_abs_drift_pct=result.max_abs_drift_pct,
+        rows=[PortfolioDriftRowOut(**r.__dict__) for r in result.rows],
+    )
+
 
 @router.post("/portfolio-risk", response_model=PortfolioRiskOut)
 async def portfolio_risk(

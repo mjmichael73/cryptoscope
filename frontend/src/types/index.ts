@@ -2079,6 +2079,21 @@ export interface RebalanceResult {
   rows: RebalanceRow[];
 }
 
+export interface PortfolioDriftRow {
+  symbol: string;
+  side: string;
+  value: number;
+  current_weight: number;
+  target_weight: number;
+  drift_pct: number;
+}
+
+export interface PortfolioDriftResult {
+  total_value: number;
+  max_abs_drift_pct: number;
+  rows: PortfolioDriftRow[];
+}
+
 export interface PortfolioRisk {
   as_of_ms: number;
   bars: number;

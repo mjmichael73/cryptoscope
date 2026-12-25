@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { client } from '../api/client';
 import RebalancePanel from '../components/RebalancePanel';
+import DriftPanel from '../components/DriftPanel';
 import StressTestPanel from '../components/StressTestPanel';
 import { buildEquitySeries, type CandlePoint } from '../lib/portfolioSeries';
 import type {

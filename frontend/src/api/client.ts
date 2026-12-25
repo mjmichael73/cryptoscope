@@ -1675,6 +1675,17 @@ export const client = {
     });
   },
 
+  getPortfolioDrift(
+    positions: { symbol: string; side: 'long' | 'short'; quantity: number; price: number }[],
+    mode: 'equal_weight' | 'targets' = 'equal_weight',
+    targets?: { symbol: string; weight: number }[],
+  ): Promise<import('../types').PortfolioDriftResult> {
+    return api('/v1/portfolio-drift', {
+      method: 'POST',
+      body: JSON.stringify({ positions, mode, targets }),
+    });
+  },
+
   valuePortfolioRisk(
     positions: { symbol: string; side: PortfolioSide; quantity: number; average_cost: number }[],
     options: { benchmark?: string; interval?: string; lookback?: number } = {},
