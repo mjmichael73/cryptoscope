@@ -1437,6 +1437,13 @@ export const client = {
     });
   },
 
+  deletePortfolioSnapshot(portfolioId: string, snapshotId: string): Promise<void> {
+    return api(
+      `/v1/portfolios/${encodeURIComponent(portfolioId)}/snapshots/${encodeURIComponent(snapshotId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
   exportPortfolioPositions(portfolioId: string, format: 'csv' | 'json'): Promise<Blob> {
     const p = new URLSearchParams({ format });
     const headers = new Headers();

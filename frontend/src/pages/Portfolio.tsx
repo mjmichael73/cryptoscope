@@ -248,6 +248,19 @@ export default function PortfolioPage() {
     }
   };
 
+  const deleteSnapshot = async (snapshotId: string) => {
+    if (!selectedId) return;
+    if (!window.confirm('Delete this snapshot?')) return;
+    setError(null);
+    try {
+      await client.deletePortfolioSnapshot(selectedId, snapshotId);
+      setSnapshots((prev) => prev.filter((s) => s.id !== snapshotId));
+      setSuccess('Snapshot deleted');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Snapshot could not be deleted');
+    }
+  };
+
   const handleAdd = async (event: FormEvent) => {
     event.preventDefault();
     if (!selectedId) return;
@@ -520,7 +533,8 @@ export default function PortfolioPage() {
                         <th className="py-1 pr-3 font-medium">Time</th>
                         <th className="py-1 pr-3 font-medium">Market value</th>
                         <th className="py-1 pr-3 font-medium">Cost basis</th>
-                        <th className="py-1 font-medium">Unrealized</th>
+                        <th className="py-1 pr-3 font-medium">Unrealized</th>
+                        <th className="py-1 font-medium">Action</th>
                       </tr>
                     </thead>
                     <tbody className="text-gray-300">
@@ -529,7 +543,16 @@ export default function PortfolioPage() {
                           <td className="py-1 pr-3 text-gray-400">{new Date(snapshot.as_of_ms).toLocaleString()}</td>
                           <td className="py-1 pr-3">{money(snapshot.total_market_value)}</td>
                           <td className="py-1 pr-3">{money(snapshot.total_cost_basis)}</td>
-                          <td className={`py-1 ${tone(snapshot.total_unrealized_pnl)}`}>{money(snapshot.total_unrealized_pnl)}</td>
+                          <td className={`py-1 pr-3 ${tone(snapshot.total_unrealized_pnl)}`}>{money(snapshot.total_unrealized_pnl)}</td>
+                          <td className="py-1">
+                            <button
+                              type="button"
+                              onClick={() => void deleteSnapshot(snapshot.id)}
+                              className="rounded border border-rose-900/60 px-2 py-0.5 text-[11px] text-rose-300 hover:bg-rose-950/40"
+                            >
+                              Delete
+                            </button>
+                          </td>
                         </tr>
                       ))}
                     </tbody>

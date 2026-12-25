@@ -1593,6 +1593,19 @@ async def list_portfolio_snapshots(
     return [_portfolio_snapshot_out(snapshot) for snapshot in snapshots]
 
 
+@router.delete(
+    "/portfolios/{portfolio_id}/snapshots/{snapshot_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_portfolio_snapshot(
+    portfolio_id: str,
+    snapshot_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> None:
+    await service.delete_portfolio_snapshot(tenant.id, portfolio_id, snapshot_id)
+
+
 @router.get("/portfolios/{portfolio_id}/snapshots/export")
 async def export_portfolio_snapshots(
     portfolio_id: str,

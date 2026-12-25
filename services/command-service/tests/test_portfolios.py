@@ -485,3 +485,46 @@ async def test_export_portfolio_positions_csv_and_json(client: AsyncClient) -> N
         f"/v1/portfolios/{portfolio_id}/positions/export?format=csv", headers=other
     )
     assert forbidden.status_code == 404
+
+
+async def test_portfolio_snapshot_delete_and_tenant_scope(client: AsyncClient) -> None:
+    created = await client.post(
+        "/v1/portfolios",
+        headers={**HEADERS, "Idempotency-Key": "snap-del-portfolio"},
+        json={"name": "Snapshots"},
+    )
+    portfolio_id = created.json()["id"]
+    snap = await client.post(
+        f"/v1/portfolios/{portfolio_id}/snapshots",
+        headers={**HEADERS, "Idempotency-Key": "snap-del-1"},
+        json={
+            "total_market_value": 100.0,
+            "total_cost_basis": 80.0,
+            "total_unrealized_pnl": 20.0,
+            "as_of_ms": 1717200000000,
+        },
+    )
+    snapshot_id = snap.json()["id"]
+
+    other = {"X-Tenant-Id": OTHER_TENANT, "X-Tenant-Slug": "other"}
+    forbidden = await client.delete(
+        f"/v1/portfolios/{portfolio_id}/snapshots/{snapshot_id}",
+        headers=other,
+    )
+    assert forbidden.status_code == 404
+
+    deleted = await client.delete(
+        f"/v1/portfolios/{portfolio_id}/snapshots/{snapshot_id}",
+        headers=HEADERS,
+    )
+    assert deleted.status_code == 204
+
+    listed = await client.get(f"/v1/portfolios/{portfolio_id}/snapshots", headers=HEADERS)
+    assert listed.status_code == 200
+    assert listed.json() == []
+
+    missing = await client.delete(
+        f"/v1/portfolios/{portfolio_id}/snapshots/{snapshot_id}",
+        headers=HEADERS,
+    )
+    assert missing.status_code == 404

@@ -762,6 +762,18 @@ class CommandService:
         limit = max(1, min(limit, 1000))
         return await self._repo.list_portfolio_snapshots(tenant_id, portfolio_id, limit)
 
+    async def delete_portfolio_snapshot(
+        self, tenant_id: str, portfolio_id: str, snapshot_id: str
+    ) -> None:
+        await self.get_portfolio(tenant_id, portfolio_id)
+        snapshot = await self._repo.get_portfolio_snapshot(
+            tenant_id, portfolio_id, snapshot_id
+        )
+        if snapshot is None:
+            raise NotFoundError("portfolio snapshot not found")
+        await self._repo.delete_portfolio_snapshot(snapshot)
+        await self._repo.commit()
+
     async def get_portfolio_position(
         self, tenant_id: str, portfolio_id: str, position_id: str
     ) -> PortfolioPosition:

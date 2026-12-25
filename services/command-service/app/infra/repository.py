@@ -450,6 +450,10 @@ class SqlAlchemyWriteRepository:
         )
         return result.scalar_one_or_none()
 
+    async def delete_portfolio_snapshot(self, snapshot: PortfolioSnapshot) -> None:
+        await self._session.delete(snapshot)
+        await self._session.flush()
+
     async def get_portfolio(self, tenant_id: str, portfolio_id: str) -> Portfolio | None:
         result = await self._session.execute(
             select(Portfolio).where(
