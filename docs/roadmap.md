@@ -35,6 +35,18 @@ Five more workflow and analytics features, shipped independently in order with t
 | P29 Portfolio snapshot export | Delivered | Download a manual portfolio's saved valuation snapshots as CSV or JSON. | `GET /v1/portfolios/{id}/snapshots/export` returns snapshots as CSV/JSON (tenant-owned), and the Portfolio page has an export control, with tests. |
 | P30 Normalized symbol comparison | Delivered | Compare 2–10 symbols on a percent-normalized basis over a window. | `GET /v1/compare` returns tenant-scoped normalized close series (bounded, capped), and the Market Data page renders a comparison chart, with tests. |
 
+#### Risk & workflow tooling (P31–P35, approved 2026-12-25)
+
+Five features that add risk signals, pair analytics, portfolio planning, and export workflows. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P31 Drawdown alert comparators | Planned | Alert when drawdown from a rolling peak exceeds a threshold (%). | `drawdown_pct_above` / `drawdown_pct_below` comparators evaluate over price history (windowed), work in live engine/preview/backtest/optimizer, pass command-service validation, and the Alert Rules builder offers them, with tests. |
+| P32 Pair basis study | Planned | Chart the basis/spread between two symbols over a window. | `GET /v1/basis` returns tenant-scoped aligned bps-spread and ratio series plus summary stats (bounded), and the Market Data page renders a basis panel, with tests. |
+| P33 Portfolio rebalance planner | Planned | Compute buy/sell deltas to reach target weights. | `POST /v1/portfolio-rebalance` returns current weights, targets, and suggested trades for equal-weight or supplied targets (stateless), and the Portfolio page shows a rebalance plan panel, with tests. |
+| P34 Chart journal export & tag filter | Planned | Export chart notes and filter them by tag. | `GET /v1/chart-notes/export` returns tenant-owned notes as CSV/JSON with `symbol`/`interval`/`tag` filters, list supports `tag`, and the notes UI has export controls, with tests. |
+| P35 Alert triggers export | Planned | Download trigger history as CSV or JSON. | `GET /v1/triggers/export` returns tenant-scoped triggers as CSV/JSON with the existing filters, and the Alert Triggers page has export controls, with tests. |
+
 #### New feature phases (approved 2026-12-21)
 
 Five features were approved on 2026-12-21. Each is shipped independently, in order, with its own tests, docs, and commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
