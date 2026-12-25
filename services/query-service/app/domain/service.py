@@ -10,6 +10,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, replace
 
+from app.domain import compare
 from app.domain import (
     anchored_vwap,
     anomaly,
@@ -1649,6 +1650,41 @@ class QueryService:
             tenant_id, symbol.strip().upper(), interval, from_ms, to_ms
         )
         return monte_carlo.build(candles, checked_horizon, checked_paths, seed)
+
+    async def compare(
+        self,
+        tenant_id: str,
+        symbols: list[str],
+        interval: str,
+        from_ms: int,
+        to_ms: int,
+    ) -> list[compare.CompareSeries]:
+        """Percent-normalized close series for several symbols over one window."""
+        self._check_interval(interval)
+        if not symbols:
+            raise ValidationError("symbols is required")
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for s in symbols:
+            sym = s.strip().upper()
+            if not sym or sym in seen:
+                continue
+            seen.add(sym)
+            cleaned.append(sym)
+        if len(cleaned) < 2:
+            raise ValidationError("at least two symbols are required")
+        if len(cleaned) > compare.MAX_SYMBOLS:
+            raise ValidationError(f"at most {compare.MAX_SYMBOLS} symbols are allowed")
+        if from_ms < 0 or to_ms < 0:
+            raise ValidationError("from_ms and to_ms must not be negative")
+        if from_ms > to_ms:
+            raise ValidationError("from_ms must not be after to_ms")
+
+        out: list[compare.CompareSeries] = []
+        for sym in cleaned:
+            candles = await self._repo.candles(tenant_id, sym, interval, from_ms, to_ms)
+            out.append(compare.normalize(sym, candles))
+        return out
 
     async def list_symbols(self, tenant_id: str) -> list[str]:
         return await self._repo.symbols(tenant_id)

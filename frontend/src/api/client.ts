@@ -930,6 +930,14 @@ export const client = {
     return api(`/v1/chart-analyses?${p}`);
   },
 
+  compareSymbols(symbols: string[], interval: string, fromMs: number, toMs: number): Promise<{
+    interval: string; from_ms: number; to_ms: number;
+    series: { symbol: string; points: { time_ms: number; value: number }[] }[];
+  }> {
+    const p = new URLSearchParams({ symbols: symbols.join(','), interval, from_ms: String(fromMs), to_ms: String(toMs) });
+    return api(`/v1/compare?${p}`);
+  },
+
   getScreener(
     interval = '1h',
     days = 7,

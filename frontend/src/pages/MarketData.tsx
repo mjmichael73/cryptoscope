@@ -36,6 +36,7 @@ import CointegrationPanel from "../components/CointegrationPanel";
 import LeadLagPanel from "../components/LeadLagPanel";
 import BookImbalancePanel from "../components/BookImbalancePanel";
 import VolumeProfilePanel from "../components/VolumeProfilePanel";
+import SymbolComparePanel from "../components/SymbolComparePanel";
 import IndicatorChart, {
   type IndicatorChartSeries,
 } from "../components/IndicatorChart";
@@ -824,6 +825,7 @@ export default function MarketData() {
       <LiquidationTape symbol={symbol} />
       <LiquidationHeatmap symbol={symbol} />
       <VolumeProfilePanel symbol={symbol} interval={interval_} />
+      <SymbolComparePanel defaultSymbols={[symbol, symbol === 'BTCUSDT' ? 'ETHUSDT' : 'BTCUSDT']} interval={interval_} />
       <OrderFlowPanel symbol={symbol} interval={interval_} />
       <RiskPanel symbol={symbol} interval={interval_} />
       <SeasonalityPanel symbol={symbol} interval={interval_} />

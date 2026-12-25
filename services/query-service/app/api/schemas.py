@@ -183,6 +183,23 @@ class ScreenerRowOut(BaseModel):
     sparkline: list[float]
 
 
+class ComparePointOut(BaseModel):
+    time_ms: int
+    value: float
+
+
+class CompareSeriesOut(BaseModel):
+    symbol: str
+    points: list[ComparePointOut]
+
+
+class CompareOut(BaseModel):
+    interval: str
+    from_ms: int
+    to_ms: int
+    series: list[CompareSeriesOut]
+
+
 class ScreenerOut(BaseModel):
     """A screener snapshot; rows are ranked by 24-hour return, strongest first."""
 

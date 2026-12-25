@@ -28,6 +28,9 @@ from app.api.schemas import (
     AssetSearchOut,
     BookImbalanceOut,
     CandleOut,
+    CompareOut,
+    ComparePointOut,
+    CompareSeriesOut,
     CandlePatternOut,
     CascadeEventOut,
     CascadesOut,
@@ -1830,6 +1833,32 @@ def _quality_row(row: data_quality.SeriesAudit) -> DataQualityRowOut:
         stale=row.stale,
         stale_after_ms=row.stale_after_ms,
         status=row.status,
+    )
+
+
+@router.get("/compare", response_model=CompareOut)
+async def compare_symbols(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbols: str = Query(..., description="Comma-separated symbols (2-10)"),
+    interval: IntervalParam = "1h",
+    from_ms: FromMsParam = ...,
+    to_ms: ToMsParam = ...,
+) -> CompareOut:
+    """Percent-normalized close series for 2–10 symbols over one window."""
+    parts = _parse_symbols(symbols) or []
+    result = await _service(request).compare(tenant.id, parts, interval, from_ms, to_ms)
+    return CompareOut(
+        interval=interval,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        series=[
+            CompareSeriesOut(
+                symbol=s.symbol,
+                points=[ComparePointOut(time_ms=p.time_ms, value=p.value) for p in s.points],
+            )
+            for s in result
+        ],
     )
 
 
