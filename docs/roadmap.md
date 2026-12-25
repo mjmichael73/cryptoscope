@@ -23,6 +23,18 @@ This page lists only what is open. What is already delivered is inventoried in t
 
 Open phases are tracked in the tables below; each is independently shippable and ships with its own tests, docs, and commit.
 
+#### Stress, markers, layouts, import & execution quality (P51–P55, approved 2026-12-25)
+
+Five new features that add forward-looking portfolio stress testing, alert context on the chart, reusable dashboard layouts, portable alert-rule configs, and paper execution quality. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below. The design is in `docs/superpowers/specs/2026-12-25-cool-features-p51-p55-design.md`.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P51 Portfolio stress-test simulator | Planned | Apply a benchmark shock or per-symbol shocks to a manual portfolio's holdings and rank the PnL impact. | `POST /v1/portfolio-stress` returns stressed values, PnL, before/after weights, and top contributors (tenant-scoped, stateless, bounded), and the Portfolio page offers a stress panel, with tests. |
+| P52 Alert trigger markers on the chart | Planned | Draw recent tenant alert triggers on the Market Data candle chart. | `GET /v1/trigger-markers?symbol=` returns bounded tenant-scoped trigger time/price/rule markers, the gateway proxies it, and the chart draws them behind an off-by-default toggle, with tests. |
+| P53 Saved dashboard layouts | Planned | Save, load, and delete named tenant-owned dashboard widget layouts. | `GET/POST /v1/dashboards` and `GET/PATCH/DELETE /v1/dashboards/{id}` persist tenant-owned layouts in PostgreSQL (new migration), the gateway proxies them, and the Dashboard page offers save/load/delete controls, with tests. |
+| P54 Alert rule import | Planned | Create tenant-owned alert rules from pasted JSON matching the export shape. | `POST /v1/alert-rules/import` validates, dedupes by name, and creates up to 25 rules idempotently, the gateway proxies it, and the Alert Rules page offers an Import control, with tests. |
+| P55 Paper execution quality scorecard | Planned | Grade recorded paper fills by slippage and fee cost drag. | `GET /v1/paper-portfolios/{id}/execution-quality` derives slippage/fee bps, cost drag, and a quality grade from tenant-owned fills, the gateway proxies it, and Strategy Lab renders a scorecard, with tests. |
+
 #### Workspace productivity II (P26–P30, approved 2026-12-25)
 
 Five more workflow and analytics features, shipped independently in order with the same conventions (tests, docs, own commit). Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
