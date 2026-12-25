@@ -331,6 +331,7 @@ def _setup() -> tuple[PriceHistory, FakeSession, PaperTrader]:
         trailing_stop_pct=None,
         fee_bps=0.0,
         slippage_bps=0.0,
+        name=None,
         created_at=datetime(2023, 11, 14, 22, 13, 20, tzinfo=UTC),
         updated_at=None,
     )

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { client } from '../api/client';
 import type { DerivativeSample } from '../types';
+import FundingCarryPanel from './FundingCarryPanel';
 
 function pct(value: number): string {
   const sign = value >= 0 ? '+' : '';
@@ -116,6 +117,7 @@ export default function FundingArbitragePanel() {
           </tbody>
         </table>
       )}
+      <FundingCarryPanel />
     </section>
   );
 }

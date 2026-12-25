@@ -2072,6 +2072,21 @@ export interface DerivativeSample {
   source: string;
 }
 
+export interface FundingCarryResponse {
+  symbol: string;
+  position: string;
+  hours: number;
+  periods: number;
+  notional: number;
+  samples_used: number;
+  mean_rate: number;
+  latest_rate: number;
+  annualized_funding_pct: number;
+  projected_carry: number;
+  break_even_move_pct: number;
+  consistency_pct: number;
+}
+
 export interface ShareLink {
   id: string;
   target_type: string;

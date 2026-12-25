@@ -32,6 +32,7 @@ from app.api.schemas import (
     DeliveryAttemptOut,
     DeliveryOut,
     DerivativeSampleOut,
+    FundingCarryOut,
     DigestOut,
     HealthResponse,
     MarketDigestDetailOut,
@@ -2249,6 +2250,33 @@ async def list_funding_arbitrage(
         samples = await latest_samples(session)
     ranked = rank_funding(samples)[:limit]
     return [DerivativeSampleOut(**row) for row in _funding_rows(ranked)]
+
+
+@router.get("/v1/funding-carry", response_model=FundingCarryOut)
+async def get_funding_carry(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    symbol: str = Query(..., min_length=1, max_length=32),
+    hours: int = Query(default=24, ge=1, le=720),
+    notional: float = Query(default=10_000.0, gt=0),
+    position: str = Query(default="short_perp"),
+) -> FundingCarryOut:
+    """Project funding carry over a bounded horizon from stored samples.
+
+    Samples are exchange-level market data shared across tenants, but the
+    tenant header is still required. Rates are averaged over the newest bounded
+    history; no order is placed or simulated beyond the funding payments.
+    """
+    from app.domain.funding_carry import project
+    from app.infra.derivatives_store import list_samples
+
+    async with session_factory() as session:
+        samples = await list_samples(session, symbol.strip().upper(), 200)
+    try:
+        report = project(symbol, samples, hours, notional, position)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return FundingCarryOut(**report.__dict__)
 
 
 @router.get("/v1/funding-arbitrage/export")

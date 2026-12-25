@@ -605,6 +605,21 @@ class DerivativeSampleOut(BaseModel):
     source: str
 
 
+class FundingCarryOut(BaseModel):
+    symbol: str
+    position: str
+    hours: int
+    periods: float
+    notional: float
+    samples_used: int
+    mean_rate: float
+    latest_rate: float
+    annualized_funding_pct: float
+    projected_carry: float
+    break_even_move_pct: float
+    consistency_pct: float
+
+
 class MarketDigestSettingsOut(BaseModel):
     enabled: bool
     hour: int

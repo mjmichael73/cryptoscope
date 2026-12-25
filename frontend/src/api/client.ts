@@ -32,6 +32,7 @@ import type {
   DeliveryAttempt,
   DepthBook,
   DerivativeSample,
+  FundingCarryResponse,
   DivergenceRadarReport,
   EntropyReport,
   FibonacciReport,
@@ -1573,6 +1574,21 @@ export const client = {
 
   getFundingArbitrage(limit = 50): Promise<DerivativeSample[]> {
     return api(`/v1/funding-arbitrage?limit=${limit}`);
+  },
+
+  getFundingCarry(
+    symbol: string,
+    hours = 24,
+    notional = 10_000,
+    position: 'short_perp' | 'long_perp' = 'short_perp',
+  ): Promise<FundingCarryResponse> {
+    const p = new URLSearchParams({
+      symbol,
+      hours: String(hours),
+      notional: String(notional),
+      position,
+    });
+    return api(`/v1/funding-carry?${p}`);
   },
 
   exportFundingArbitrage(limit: number, format: 'csv' | 'json'): Promise<Blob> {

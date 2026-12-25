@@ -228,6 +228,7 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	// alert-service's poller and read back from its PostgreSQL store.
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/derivatives", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/funding-arbitrage", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/funding-carry", g.proxyToAlert)
 
 	// Share links: management is tenant-authenticated, while the public read
 	// (proxied to command-service) is a capability URL - the signed token is

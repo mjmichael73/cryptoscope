@@ -2,10 +2,11 @@ import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FundingArbitragePanel from './FundingArbitragePanel';
 
-const { getFundingArbitrage } = vi.hoisted(() => ({
+const { getFundingArbitrage, getFundingCarry } = vi.hoisted(() => ({
   getFundingArbitrage: vi.fn(),
+  getFundingCarry: vi.fn(),
 }));
-vi.mock('../api/client', () => ({ client: { getFundingArbitrage } }));
+vi.mock('../api/client', () => ({ client: { getFundingArbitrage, getFundingCarry } }));
 
 const sample = (overrides: Partial<Record<string, unknown>> = {}) => ({
   symbol: 'BTCUSDT',
@@ -21,6 +22,12 @@ const sample = (overrides: Partial<Record<string, unknown>> = {}) => ({
 
 beforeEach(() => {
   getFundingArbitrage.mockReset().mockResolvedValue([]);
+  getFundingCarry.mockReset().mockResolvedValue({
+    symbol: 'BTCUSDT', position: 'short_perp', hours: 24, periods: 3, notional: 10_000,
+    samples_used: 2, mean_rate: 0.0002, latest_rate: 0.0003,
+    annualized_funding_pct: 21.9, projected_carry: 6, break_even_move_pct: 0.06,
+    consistency_pct: 100,
+  });
 });
 
 describe('FundingArbitragePanel', () => {
