@@ -134,6 +134,9 @@ from app.api.schemas import (
     PriceActionOut,
     PortfolioPositionValuationOut,
     PortfolioRiskOut,
+    RebalanceIn,
+    RebalanceOut,
+    RebalanceRowOut,
     PortfolioRiskRequest,
     PortfolioValuationOut,
     PortfolioValuationRequest,
@@ -2667,6 +2670,27 @@ async def value_portfolio(
         total_cost_basis=result.total_cost_basis,
         total_unrealized_pnl=result.total_unrealized_pnl,
         missing_symbols=list(result.missing_symbols),
+    )
+
+
+@router.post("/portfolio-rebalance", response_model=RebalanceOut)
+async def portfolio_rebalance(
+    body: RebalanceIn,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+) -> RebalanceOut:
+    """Stateless rebalance plan: current weights and buy/sell deltas to reach targets."""
+    from app.domain import rebalance as rebalance_domain
+    try:
+        result = rebalance_domain.plan(
+            [rebalance_domain.HoldingInput(p.symbol, p.side, p.quantity, p.price) for p in body.positions],
+            [rebalance_domain.TargetInput(t.symbol, t.weight) for t in (body.targets or [])] if body.targets is not None else None,
+            body.mode,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return RebalanceOut(
+        total_value=result.total_value,
+        rows=[RebalanceRowOut(**r.__dict__) for r in result.rows],
     )
 
 

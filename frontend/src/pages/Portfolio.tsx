@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { client } from '../api/client';
+import RebalancePanel from '../components/RebalancePanel';
 import { buildEquitySeries, type CandlePoint } from '../lib/portfolioSeries';
 import type {
   Portfolio,
@@ -459,6 +460,14 @@ export default function PortfolioPage() {
             </p>
             <Sparkline values={series.map((point) => point.equity)} />
           </div>
+
+          {valuation && valuation.positions.length > 0 && (
+            <RebalancePanel
+              positions={valuation.positions
+                .filter((p) => p.price > 0)
+                .map((p) => ({ symbol: p.symbol, side: p.side, quantity: p.quantity, price: p.price }))}
+            />
+          )}
 
           {valuation && valuation.missing_symbols.length > 0 && (
             <p role="status" className="text-sm text-amber-300">

@@ -1937,6 +1937,24 @@ export interface PortfolioValuation {
 }
 
 /** Risk read for a set of holdings: concentration, VaR, and benchmark beta. */
+export interface RebalanceRow {
+  symbol: string;
+  side: string;
+  quantity: number;
+  price: number;
+  value: number;
+  current_weight: number;
+  target_weight: number;
+  delta_value: number;
+  delta_quantity: number;
+  action: 'buy' | 'sell' | 'hold';
+}
+
+export interface RebalanceResult {
+  total_value: number;
+  rows: RebalanceRow[];
+}
+
 export interface PortfolioRisk {
   as_of_ms: number;
   bars: number;

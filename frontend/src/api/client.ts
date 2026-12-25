@@ -1417,6 +1417,17 @@ export const client = {
     });
   },
 
+  rebalancePortfolio(
+    positions: { symbol: string; side: 'long' | 'short'; quantity: number; price: number }[],
+    mode: 'equal_weight' | 'targets' = 'equal_weight',
+    targets?: { symbol: string; weight: number }[],
+  ): Promise<import('../types').RebalanceResult> {
+    return api('/v1/portfolio-rebalance', {
+      method: 'POST',
+      body: JSON.stringify({ positions, mode, targets }),
+    });
+  },
+
   valuePortfolioRisk(
     positions: { symbol: string; side: PortfolioSide; quantity: number; average_cost: number }[],
     options: { benchmark?: string; interval?: string; lookback?: number } = {},

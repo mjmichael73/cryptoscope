@@ -1349,6 +1349,42 @@ class PortfolioRiskRequest(BaseModel):
     lookback: int = 120
 
 
+class RebalancePositionIn(BaseModel):
+    symbol: str = Field(min_length=1)
+    side: str = Field(default="long")
+    quantity: float = Field(gt=0)
+    price: float = Field(gt=0)
+
+
+class RebalanceTargetIn(BaseModel):
+    symbol: str = Field(min_length=1)
+    weight: float = Field(ge=0)
+
+
+class RebalanceIn(BaseModel):
+    positions: list[RebalancePositionIn] = Field(min_length=1)
+    targets: list[RebalanceTargetIn] | None = None
+    mode: str = Field(default="equal_weight")
+
+
+class RebalanceRowOut(BaseModel):
+    symbol: str
+    side: str
+    quantity: float
+    price: float
+    value: float
+    current_weight: float
+    target_weight: float
+    delta_value: float
+    delta_quantity: float
+    action: str
+
+
+class RebalanceOut(BaseModel):
+    total_value: float
+    rows: list[RebalanceRowOut]
+
+
 class PortfolioRiskOut(BaseModel):
     as_of_ms: int
     bars: int
