@@ -35,6 +35,18 @@ Five new features that add forward-looking portfolio stress testing, alert conte
 | P54 Alert rule import | Delivered | Create tenant-owned alert rules from pasted JSON matching the export shape. | `POST /v1/alert-rules/import` validates, dedupes duplicate payloads, and creates up to 25 rules idempotently, the gateway proxies it, and the Alert Rules page offers an Import control, with tests. |
 | P55 Paper execution quality scorecard | Delivered | Grade recorded paper fills by slippage and fee cost drag. | `GET /v1/paper-portfolios/{id}/execution-quality` derives slippage/fee bps, cost drag, and a quality grade from tenant-owned fills, the gateway proxies it, and Strategy Lab renders a scorecard, with tests. |
 
+#### Operations & workflow insights (P56–P60, approved 2026-12-25)
+
+Five features that add trigger visibility, portfolio portability, faster watchlist/rule maintenance, and a breakout signal. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P56 Trigger summary report | Delivered | Aggregate alert trigger counts by day and symbol for a tenant over a bounded window. | `GET /v1/triggers/summary?days=&symbol=` returns tenant-scoped daily counts/totals (bounded), the gateway proxies it, and the Alert Triggers page shows a summary block, with tests. |
+| P57 Portfolio export | Planned | Download a manual portfolio's metadata and positions as CSV or JSON. | `GET /v1/portfolios/{id}/export` returns the tenant-owned portfolio (name, currency, positions) as CSV/JSON, the gateway proxies it, and the Portfolio page has export controls, with tests. |
+| P58 Watchlist symbol merge | Planned | Add symbols to an existing watchlist without replacing it. | `POST /v1/watchlists/{id}/symbols` merges/dedupes bounded symbols into a tenant-owned watchlist (idempotent), the gateway proxies it, and the Watchlists page offers an Add-symbols control, with tests. |
+| P59 Alert rules bulk status | Planned | Pause or resume multiple owned alert rules in one request. | `POST /v1/alert-rules/bulk-status` updates status for bounded tenant-owned rule IDs (skipping deleted/missing as reported), the gateway proxies it, and the Alert Rules page offers bulk Pause/Resume, with tests. |
+| P60 Breakout scanner | Planned | Rank symbols by N-bar high/low breakout magnitude. | `GET /v1/breakouts?symbols=&interval=&lookback=` returns tenant-scoped breakout direction/magnitude/level for bounded symbols, the gateway proxies it, and the Screener page renders a breakout panel, with tests. |
+
 #### Workspace productivity II (P26–P30, approved 2026-12-25)
 
 Five more workflow and analytics features, shipped independently in order with the same conventions (tests, docs, own commit). Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
@@ -291,6 +303,8 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-25.** Alert trigger markers on the chart (phase P52): `GET /v1/trigger-markers?symbol=` returns the tenant's recent alert triggers in a bounded time window, oldest first, for chart overlay use; the Market Data page draws them behind an off-by-default "Alert triggers" toggle.
 
 - **2026-12-25.** Portfolio stress-test simulator (phase P51): `POST /v1/portfolio-stress` reprices signed holdings under a benchmark-wide shock plus per-symbol overrides from the caller's tenant candles, reporting base/stressed values, PnL, absolute-value weights, contributors ranked by absolute PnL, and `missing_symbols`; the Portfolio page renders a stress panel.
+
+- **2026-12-25.** Trigger summary report (phase P56): `GET /v1/triggers/summary?days=&symbol=` aggregates tenant-owned alert triggers into UTC day buckets and top-symbol counts over a bounded window (default 7 days, max 90), and the Alert Triggers page shows a summary block.
 
 - **2026-12-25.** Momentum rotation heatmap (phase P46): `GET /v1/momentum-rotation` ranks up to 30 tenant-scoped symbols by 1h/24h/7d close-to-close returns and a recency-weighted hourly score with explicit horizon coverage, and the Screener page renders a heatmap table. Also fixed the missing `Field` import in `services/query-service/app/api/schemas.py` and the missing frontend `apiBlob`/`PortfolioSnapshot` references so the full test suites run clean.
 ## Conventions

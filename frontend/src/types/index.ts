@@ -2195,6 +2195,25 @@ export interface PortfolioStress {
 }
 
 /** A tenant's alert trigger aligned to a chart candle. */
+
+export interface TriggerSummaryDay {
+  day: string;
+  triggers: number;
+}
+
+export interface TriggerSummarySymbol {
+  symbol: string;
+  triggers: number;
+}
+
+export interface TriggerSummary {
+  days: number;
+  from_ms: number;
+  to_ms: number;
+  total: number;
+  by_day: TriggerSummaryDay[];
+  symbols: TriggerSummarySymbol[];
+}
 export interface AlertTriggerMarker {
   id: string;
   rule_id: string;

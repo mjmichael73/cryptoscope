@@ -77,6 +77,24 @@ class AlertInsightsOut(BaseModel):
     # 24 counts indexed by UTC hour.
     hours: list[int]
 
+class TriggerSummaryDayOut(BaseModel):
+    day: str
+    triggers: int
+
+class TriggerSummarySymbolOut(BaseModel):
+    symbol: str
+    triggers: int
+
+class TriggerSummaryOut(BaseModel):
+    """Tenant trigger counts over a bounded day window."""
+    days: int
+    from_ms: int
+    to_ms: int
+    total: int
+    by_day: list[TriggerSummaryDayOut]
+    symbols: list[TriggerSummarySymbolOut]
+
+
 
 class BackfillRequest(BaseModel):
     """An admin's request to rebuild one series' persisted closes."""

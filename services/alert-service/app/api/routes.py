@@ -26,6 +26,9 @@ from app.api.schemas import (
     AlertRuleOut,
     AlertTriggerMarkerOut,
     AlertTriggerOut,
+    TriggerSummaryDayOut,
+    TriggerSummaryOut,
+    TriggerSummarySymbolOut,
     BackfillJobOut,
     BackfillRequest,
     BacktestMetricsOut,
@@ -1496,6 +1499,65 @@ async def list_triggers(
         )
         result = await session.execute(query)
         return [_trigger_out(trigger) for trigger in result.scalars().all()]
+
+
+@router.get("/v1/triggers/summary", response_model=TriggerSummaryOut)
+async def get_trigger_summary(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    days: int = Query(default=7, ge=1, le=90),
+    symbol: str | None = Query(default=None, min_length=1, max_length=32),
+) -> TriggerSummaryOut:
+    """Tenant-scoped trigger counts rolled up by UTC day and symbol."""
+    now = datetime.now(UTC)
+    from_dt = now - timedelta(days=days)
+    from_ms = int(from_dt.timestamp() * 1000)
+    to_ms = int(now.timestamp() * 1000)
+    normalized = symbol.strip().upper() if symbol else None
+    async with session_factory() as session:
+        stmt = select(AlertTriggerModel).where(
+            AlertTriggerModel.tenant_id == tenant.id,
+            AlertTriggerModel.triggered_at >= from_dt,
+        )
+        if normalized:
+            stmt = stmt.where(AlertTriggerModel.symbol == normalized)
+        stmt = stmt.order_by(AlertTriggerModel.triggered_at.desc()).limit(10000)
+        result = await session.execute(stmt)
+        rows = list(result.scalars().all())
+
+    # Build day buckets for the full window (oldest first).
+    by_day_map: dict[str, int] = {}
+    start_day = from_dt.date()
+    end_day = now.date()
+    cur = start_day
+    while cur <= end_day:
+        by_day_map[cur.isoformat()] = 0
+        cur = cur + timedelta(days=1)
+
+    symbol_counts: dict[str, int] = {}
+    for row in rows:
+        day_key = row.triggered_at.date().isoformat()
+        if day_key in by_day_map:
+            by_day_map[day_key] += 1
+        else:
+            # triggered_at exactly on boundary; include
+            by_day_map[day_key] = by_day_map.get(day_key, 0) + 1
+        sym = row.symbol
+        symbol_counts[sym] = symbol_counts.get(sym, 0) + 1
+
+    by_day = [TriggerSummaryDayOut(day=k, triggers=v) for k, v in sorted(by_day_map.items())]
+    symbols = [
+        TriggerSummarySymbolOut(symbol=k, triggers=v)
+        for k, v in sorted(symbol_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    ][:20]
+    return TriggerSummaryOut(
+        days=days,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        total=len(rows),
+        by_day=by_day,
+        symbols=symbols,
+    )
 
 
 @router.get("/v1/trigger-markers", response_model=TriggerMarkerReportOut)

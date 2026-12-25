@@ -83,6 +83,7 @@ import type {
   PortfolioSnapshot,
   PortfolioStress,
   TriggerMarkerReport,
+  TriggerSummary,
   PortfolioSide,
   PortfolioValuation,
   PriceActionReport,
@@ -1446,6 +1447,12 @@ export const client = {
     if (filters?.symbol) p.set('symbol', filters.symbol);
     const q = p.toString();
     return alertApi(`/v1/triggers/ack-all${q ? `?${q}` : ''}`, { method: 'POST' });
+  },
+
+  getTriggerSummary(days = 7, symbol?: string): Promise<TriggerSummary> {
+    const p = new URLSearchParams({ days: String(days) });
+    if (symbol) p.set('symbol', symbol);
+    return alertApi(`/v1/triggers/summary?${p}`);
   },
 
   getAlertInsights(days = 30): Promise<AlertInsights> {

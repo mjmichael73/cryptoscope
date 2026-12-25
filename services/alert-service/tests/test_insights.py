@@ -240,3 +240,49 @@ async def test_route_requires_a_tenant() -> None:
         response = await client.get("/v1/alert-insights")
 
     assert response.status_code == 401
+
+
+async def test_trigger_summary_route_rolls_up_days_and_symbols() -> None:
+    now = datetime.now(UTC)
+    now_ms = int(now.timestamp() * 1000)
+    rows = [
+        _trigger("rule-a", "BTCUSDT", now_ms - 3600_000),
+        _trigger("rule-a", "BTCUSDT", now_ms - 3600_000),
+        _trigger("rule-b", "ETHUSDT", now_ms - 2 * 86_400_000),
+        _trigger("rule-x", "BTCUSDT", now_ms - 3600_000, tenant_id=TENANT_B),
+    ]
+    async with AsyncClient(
+        transport=ASGITransport(app=_app(rows)),
+        base_url="http://test",
+        headers={"X-Tenant-Id": TENANT_A},
+    ) as client:
+        response = await client.get("/v1/triggers/summary", params={"days": 7})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["days"] == 7
+    assert body["total"] == 3
+    assert len(body["by_day"]) >= 7
+    totals = sum(d["triggers"] for d in body["by_day"])
+    assert totals == 3
+    assert body["symbols"][0]["symbol"] == "BTCUSDT"
+    assert body["symbols"][0]["triggers"] == 2
+
+
+async def test_trigger_summary_route_filters_symbol() -> None:
+    now_ms = int(datetime.now(UTC).timestamp() * 1000)
+    rows = [
+        _trigger("rule-a", "BTCUSDT", now_ms - 3600_000),
+        _trigger("rule-b", "ETHUSDT", now_ms - 3600_000),
+    ]
+    async with AsyncClient(
+        transport=ASGITransport(app=_app(rows)),
+        base_url="http://test",
+        headers={"X-Tenant-Id": TENANT_A},
+    ) as client:
+        response = await client.get("/v1/triggers/summary", params={"days": 7, "symbol": "ethusdt"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert body["symbols"] == [{"symbol": "ETHUSDT", "triggers": 1}]
