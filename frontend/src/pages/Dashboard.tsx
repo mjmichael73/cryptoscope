@@ -2,10 +2,19 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { client } from "../api/client";
 import LiveWatchlist, { type LiveSeed } from "../components/LiveWatchlist";
 import Sparkline from "../components/Sparkline";
-import type { AlertRule, AlertTrigger, Candle, ScreenerRow } from "../types";
+import type { AlertRule, AlertTrigger, Candle, DashboardLayout, ScreenerRow } from "../types";
 
 // The screener already ranks by 24-hour return, so the dashboard only slices.
 const TOP_MOVERS = 5;
+const ALL_WIDGETS = ["stats", "latest_candle", "recent_trigger", "top_movers", "watchlist"] as const;
+type WidgetKey = (typeof ALL_WIDGETS)[number];
+const WIDGET_LABELS: Record<WidgetKey, string> = {
+  stats: "Stats",
+  latest_candle: "Latest candle",
+  recent_trigger: "Recent trigger",
+  top_movers: "Top movers",
+  watchlist: "Watchlist",
+};
 
 function StatCard({
   label,
@@ -33,19 +42,28 @@ export default function Dashboard() {
   const [btcCandle, setBtcCandle] = useState<Candle | null>(null);
   const [screenerRows, setScreenerRows] = useState<ScreenerRow[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [layouts, setLayouts] = useState<DashboardLayout[]>([]);
+  const [layoutName, setLayoutName] = useState("");
+  const [selectedLayoutId, setSelectedLayoutId] = useState("");
+  const [visibleWidgets, setVisibleWidgets] = useState<Set<WidgetKey>>(
+    () => new Set(ALL_WIDGETS),
+  );
+  const [layoutMessage, setLayoutMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [s, r, t, screener] = await Promise.all([
+      const [s, r, t, screener, savedLayouts] = await Promise.all([
         client.listSymbols(),
         client.listAlertRules(),
         client.listTriggers(),
         client.getScreener("1h", 7, 2),
+        client.listDashboardLayouts().catch(() => [] as DashboardLayout[]),
       ]);
       setSymbols(s.symbols);
       setRules(r);
       setTriggers(t);
       setScreenerRows(screener.rows);
+      setLayouts(savedLayouts);
 
       if (s.symbols.length > 0) {
         const sym = s.symbols[0];
@@ -62,6 +80,53 @@ export default function Dashboard() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const loadLayouts = useCallback(async () => {
+    try {
+      setLayouts(await client.listDashboardLayouts());
+    } catch {
+      // Keep the previous layouts on a transient failure.
+    }
+  }, []);
+
+  const applyLayout = (layout: DashboardLayout) => {
+    const next = new Set(
+      layout.widgets.filter((w): w is WidgetKey => (ALL_WIDGETS as readonly string[]).includes(w)),
+    );
+    setVisibleWidgets(next.size > 0 ? next : new Set(ALL_WIDGETS));
+    setSelectedLayoutId(layout.id);
+    setLayoutName(layout.name);
+    setLayoutMessage(`Applied layout "${layout.name}"`);
+  };
+
+  const saveLayout = async () => {
+    const name = layoutName.trim();
+    if (!name) return;
+    try {
+      await client.createDashboardLayout({
+        name,
+        symbol: symbols[0] ?? "BTCUSDT",
+        interval: "1h",
+        widgets: [...visibleWidgets],
+      });
+      setLayoutMessage(`Saved layout "${name}"`);
+      await loadLayouts();
+    } catch (e) {
+      setLayoutMessage(e instanceof Error ? e.message : "failed to save layout");
+    }
+  };
+
+  const deleteLayout = async () => {
+    if (!selectedLayoutId) return;
+    try {
+      await client.deleteDashboardLayout(selectedLayoutId);
+      setLayoutMessage("Layout deleted");
+      setSelectedLayoutId("");
+      await loadLayouts();
+    } catch (e) {
+      setLayoutMessage(e instanceof Error ? e.message : "failed to delete layout");
+    }
+  };
 
   // The screener's 1h closes seed each watchlist row, so the grid shows a trend
   // immediately and the stream only has to extend it.
@@ -95,19 +160,78 @@ export default function Dashboard() {
         </p>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="Tracked Symbols" value={String(symbols.length)} color="text-violet-400" />
-        <StatCard label="Alert Rules" value={String(rules.length)} color="text-amber-400" />
-        <StatCard label="Active Rules" value={String(activeRules)} color="text-green-400" />
-        <StatCard
-          label="Unacknowledged Triggers"
-          value={String(unacked)}
-          color={unacked > 0 ? "text-red-400" : "text-gray-400"}
-        />
+      <div className="rounded-lg border border-gray-800 bg-gray-900 p-4 space-y-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="min-w-0 flex-1">
+            <label htmlFor="dashboard-layout-name" className="mb-1 block text-xs text-gray-400">Layout name</label>
+            <input
+              id="dashboard-layout-name"
+              value={layoutName}
+              onChange={(e) => setLayoutName(e.target.value)}
+              placeholder="Morning view"
+              className="min-h-9 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 text-sm text-gray-100"
+            />
+          </div>
+          <button type="button" onClick={() => void saveLayout()} disabled={!layoutName.trim()} className="min-h-9 rounded-lg bg-violet-600 px-3 text-sm font-medium text-white disabled:opacity-50">Save layout</button>
+          <div>
+            <label htmlFor="dashboard-layout-select" className="mb-1 block text-xs text-gray-400">Saved layouts</label>
+            <select
+              id="dashboard-layout-select"
+              value={selectedLayoutId}
+              onChange={(e) => {
+                const id = e.target.value;
+                setSelectedLayoutId(id);
+                const layout = layouts.find((l) => l.id === id);
+                if (layout) applyLayout(layout);
+              }}
+              className="min-h-9 rounded-lg border border-gray-700 bg-gray-800 px-3 text-sm text-gray-100"
+            >
+              <option value="">Select layout</option>
+              {layouts.map((layout) => (
+                <option key={layout.id} value={layout.id}>{layout.name}</option>
+              ))}
+            </select>
+          </div>
+          <button type="button" onClick={() => void deleteLayout()} disabled={!selectedLayoutId} className="min-h-9 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 disabled:opacity-50">Delete layout</button>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          {ALL_WIDGETS.map((widget) => (
+            <label key={widget} className="flex items-center gap-2 text-xs text-gray-300">
+              <input
+                type="checkbox"
+                aria-label={`Show ${WIDGET_LABELS[widget]}`}
+                checked={visibleWidgets.has(widget)}
+                onChange={() =>
+                  setVisibleWidgets((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(widget)) next.delete(widget); else next.add(widget);
+                    return next.size > 0 ? next : prev;
+                  })
+                }
+                className="accent-violet-500"
+              />
+              {WIDGET_LABELS[widget]}
+            </label>
+          ))}
+        </div>
+        {layoutMessage && <p role="status" className="text-xs text-gray-400">{layoutMessage}</p>}
       </div>
 
+      {visibleWidgets.has("stats") && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <StatCard label="Tracked Symbols" value={String(symbols.length)} color="text-violet-400" />
+          <StatCard label="Alert Rules" value={String(rules.length)} color="text-amber-400" />
+          <StatCard label="Active Rules" value={String(activeRules)} color="text-green-400" />
+          <StatCard
+            label="Unacknowledged Triggers"
+            value={String(unacked)}
+            color={unacked > 0 ? "text-red-400" : "text-gray-400"}
+          />
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {btcCandle && (
+        {visibleWidgets.has("latest_candle") && btcCandle && (
           <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
             <h3 className="text-sm font-medium text-gray-300 mb-3">
               Latest Candle — {symbols[0]}
@@ -149,7 +273,7 @@ export default function Dashboard() {
           </div>
         )}
 
-        {lastTrigger && (
+        {visibleWidgets.has("recent_trigger") && lastTrigger && (
           <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
             <h3 className="text-sm font-medium text-gray-300 mb-3">
               Most Recent Trigger
@@ -184,6 +308,7 @@ export default function Dashboard() {
         )}
       </div>
 
+      {visibleWidgets.has("top_movers") && (
       <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
         <div className="mb-3 flex items-baseline justify-between gap-2">
           <h3 className="text-sm font-medium text-gray-300">Top Movers</h3>
@@ -237,8 +362,11 @@ export default function Dashboard() {
           </ul>
         )}
       </div>
+      )}
 
-      <LiveWatchlist symbols={symbols} seed={liveSeed} interval="1h" />
+      {visibleWidgets.has("watchlist") && (
+        <LiveWatchlist symbols={symbols} seed={liveSeed} interval="1h" />
+      )}
     </div>
   );
 }

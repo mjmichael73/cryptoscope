@@ -261,6 +261,30 @@ class ChartWorkspace(Base):
     )
 
 
+class DashboardLayout(Base):
+    """A saved Dashboard view: symbol, interval, and visible widgets."""
+
+    __tablename__ = "dashboard_layouts"
+
+    id: Mapped[str] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(
+        UUIDType(), ForeignKey("tenants.id"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(32), nullable=False)
+    interval: Mapped[str] = mapped_column(String(8), nullable=False, default="1h")
+    widgets: Mapped[list[str]] = mapped_column(StringArray(), default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "name", name="uq_dashboard_layout_tenant_name"),
+        Index("ix_dashboard_layout_tenant", "tenant_id"),
+    )
+
+
 class ChartNote(Base):
     """A trade-journal note anchored to a candle time and price.
 

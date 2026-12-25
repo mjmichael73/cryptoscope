@@ -22,6 +22,7 @@ from app.domain.models import (
     CopilotConversation,
     CopilotDraft,
     CopilotMessage,
+    DashboardLayout,
     LlmUsage,
     PaperPortfolio,
     Portfolio,
@@ -61,6 +62,7 @@ class FakeRepository:
         self.alert_rules: dict[str, AlertRule] = {}
         self.strategies: dict[str, Strategy] = {}
         self.chart_workspaces: dict[str, ChartWorkspace] = {}
+        self.dashboard_layouts: dict[str, DashboardLayout] = {}
         self.chart_notes: dict[str, ChartNote] = {}
         self.copilot_conversations: dict[str, CopilotConversation] = {}
         self.copilot_messages: list[CopilotMessage] = []
@@ -100,6 +102,8 @@ class FakeRepository:
                 self.strategies[item.id] = item
             elif isinstance(item, ChartWorkspace):
                 self.chart_workspaces[item.id] = item
+            elif isinstance(item, DashboardLayout):
+                self.dashboard_layouts[item.id] = item
             elif isinstance(item, ChartNote):
                 self.chart_notes[item.id] = item
             elif isinstance(item, CopilotConversation):
@@ -276,6 +280,27 @@ class FakeRepository:
 
     async def delete_chart_workspace(self, workspace: ChartWorkspace) -> None:
         self.chart_workspaces.pop(workspace.id, None)
+
+    async def add_dashboard_layout(self, layout: DashboardLayout) -> None:
+        self._pending.append(layout)
+
+    async def list_dashboard_layouts(self, tenant_id: str) -> list[DashboardLayout]:
+        mine = [layout for layout in self.dashboard_layouts.values() if layout.tenant_id == tenant_id]
+        return sorted(mine, key=lambda layout: layout.name)
+
+    async def get_dashboard_layout(
+        self, tenant_id: str, layout_id: str
+    ) -> DashboardLayout | None:
+        layout = self.dashboard_layouts.get(layout_id)
+        if layout is not None and layout.tenant_id == tenant_id:
+            return layout
+        return None
+
+    async def update_dashboard_layout(self, layout: DashboardLayout) -> None:
+        self.dashboard_layouts[layout.id] = layout
+
+    async def delete_dashboard_layout(self, layout: DashboardLayout) -> None:
+        self.dashboard_layouts.pop(layout.id, None)
 
     async def add_chart_note(self, note: ChartNote) -> None:
         self._pending.append(note)

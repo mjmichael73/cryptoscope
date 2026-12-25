@@ -17,6 +17,7 @@ from app.domain.models import (
     CopilotConversation,
     CopilotDraft,
     CopilotMessage,
+    DashboardLayout,
     LlmUsage,
     PaperPortfolio,
     Portfolio,
@@ -78,6 +79,18 @@ class WriteRepository(Protocol):
     async def update_chart_workspace(self, workspace: ChartWorkspace) -> None: ...
 
     async def delete_chart_workspace(self, workspace: ChartWorkspace) -> None: ...
+
+    async def add_dashboard_layout(self, layout: DashboardLayout) -> None: ...
+
+    async def list_dashboard_layouts(self, tenant_id: str) -> list[DashboardLayout]: ...
+
+    async def get_dashboard_layout(
+        self, tenant_id: str, layout_id: str
+    ) -> DashboardLayout | None: ...
+
+    async def update_dashboard_layout(self, layout: DashboardLayout) -> None: ...
+
+    async def delete_dashboard_layout(self, layout: DashboardLayout) -> None: ...
 
     async def add_chart_note(self, note: ChartNote) -> None: ...
 

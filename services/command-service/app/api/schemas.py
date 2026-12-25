@@ -301,6 +301,26 @@ class ChartWorkspaceOut(BaseModel):
     updated_at: datetime
 
 
+class DashboardLayoutRequest(BaseModel):
+    """A saved Dashboard view. ``widgets`` are visible section keys."""
+
+    name: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=32)
+    interval: str = Field(default="1h", max_length=8)
+    widgets: list[str] = Field(default_factory=list, max_length=10)
+
+
+class DashboardLayoutOut(BaseModel):
+    id: str
+    tenant_id: str
+    name: str
+    symbol: str
+    interval: str
+    widgets: list[str]
+    created_at: datetime
+    updated_at: datetime
+
+
 class ChartNoteRequest(BaseModel):
     """A note anchored to one candle of a chart series."""
 

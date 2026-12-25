@@ -448,6 +448,18 @@ export interface ChartWorkspace {
   updated_at: string;
 }
 
+/** A saved Dashboard view: symbol, interval, and visible widget keys. */
+export interface DashboardLayout {
+  id: string;
+  tenant_id: string;
+  name: string;
+  symbol: string;
+  interval: string;
+  widgets: string[];
+  created_at: string;
+  updated_at: string;
+}
+
 /** One bar of the order-flow view with its taker split and divergence mark. */
 export interface OrderFlowRow {
   open_time_ms: number;

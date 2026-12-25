@@ -39,6 +39,7 @@ from app.domain.commands import (
     UpdateAlertRuleStatus,
     CreateChartNote,
     CreateChartWorkspace,
+    CreateDashboardLayout,
     CreatePaperPortfolio,
     CreatePortfolio,
     CreateReplaySession,
@@ -49,6 +50,7 @@ from app.domain.commands import (
     PlaceReplayOrder,
     UpdateChartNote,
     UpdateChartWorkspace,
+    UpdateDashboardLayout,
     UpdatePortfolio,
     UpdatePortfolioPosition,
     UpdateWatchlist,
@@ -61,6 +63,7 @@ from app.domain.models import (
     CopilotConversation,
     CopilotDraft,
     CopilotMessage,
+    DashboardLayout,
     LlmUsage,
     PaperPortfolio,
     Portfolio,
@@ -1044,6 +1047,68 @@ class CommandService:
             if workspace.name == name and workspace.id != exclude_id:
                 raise ValidationError("a workspace with that name already exists")
 
+    async def create_dashboard_layout(self, cmd: CreateDashboardLayout) -> str:
+        """Save a Dashboard view, returning the original id on a retried key."""
+        existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)
+        if existing is not None:
+            return existing
+
+        name, symbol, interval, widgets = _validated_dashboard_layout(
+            cmd.name, cmd.symbol, cmd.interval, cmd.widgets
+        )
+        await self._reject_duplicate_dashboard_layout(cmd.tenant_id, name)
+        layout = DashboardLayout(
+            id=str(uuid.uuid4()),
+            tenant_id=cmd.tenant_id,
+            name=name,
+            symbol=symbol,
+            interval=interval,
+            widgets=widgets,
+        )
+        await self._repo.add_dashboard_layout(layout)
+        await self._repo.record_command(cmd.tenant_id, cmd.idempotency_key, layout.id)
+        await self._repo.commit()
+        return layout.id
+
+    async def list_dashboard_layouts(self, tenant_id: str) -> list[DashboardLayout]:
+        return await self._repo.list_dashboard_layouts(tenant_id)
+
+    async def get_dashboard_layout(
+        self, tenant_id: str, layout_id: str
+    ) -> DashboardLayout:
+        layout = await self._repo.get_dashboard_layout(tenant_id, layout_id)
+        if layout is None:
+            raise NotFoundError("dashboard layout not found")
+        return layout
+
+    async def update_dashboard_layout(self, cmd: UpdateDashboardLayout) -> DashboardLayout:
+        layout = await self.get_dashboard_layout(cmd.tenant_id, cmd.layout_id)
+        name, symbol, interval, widgets = _validated_dashboard_layout(
+            cmd.name, cmd.symbol, cmd.interval, cmd.widgets
+        )
+        await self._reject_duplicate_dashboard_layout(
+            cmd.tenant_id, name, exclude_id=layout.id
+        )
+        layout.name = name
+        layout.symbol = symbol
+        layout.interval = interval
+        layout.widgets = widgets
+        await self._repo.update_dashboard_layout(layout)
+        await self._repo.commit()
+        return layout
+
+    async def delete_dashboard_layout(self, tenant_id: str, layout_id: str) -> None:
+        layout = await self.get_dashboard_layout(tenant_id, layout_id)
+        await self._repo.delete_dashboard_layout(layout)
+        await self._repo.commit()
+
+    async def _reject_duplicate_dashboard_layout(
+        self, tenant_id: str, name: str, exclude_id: str | None = None
+    ) -> None:
+        for layout in await self._repo.list_dashboard_layouts(tenant_id):
+            if layout.name == name and layout.id != exclude_id:
+                raise ValidationError("a dashboard layout with that name already exists")
+
     async def create_chart_note(self, cmd: CreateChartNote) -> str:
         """Record a note at a candle anchor, returning the original id on retry."""
         existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)
@@ -1456,6 +1521,51 @@ def _validated_workspace(
         raise ValidationError(
             f"at most {MAX_WORKSPACE_INDICATORS} indicators per workspace"
         )
+    return clean_name, clean_symbol, interval, cleaned
+
+
+DASHBOARD_WIDGETS = {
+    "stats",
+    "latest_candle",
+    "recent_trigger",
+    "top_movers",
+    "watchlist",
+}
+MAX_DASHBOARD_WIDGETS = 10
+
+
+def _validated_dashboard_layout(
+    name: str, symbol: str, interval: str, widgets: list[str]
+) -> tuple[str, str, str, list[str]]:
+    clean_name = name.strip()
+    if not clean_name:
+        raise ValidationError("dashboard layout name must not be empty")
+    if len(clean_name) > 64:
+        raise ValidationError("dashboard layout name must be at most 64 characters")
+    clean_symbol = symbol.strip().upper()
+    if not clean_symbol:
+        raise ValidationError("symbol is required")
+    if len(clean_symbol) > 32:
+        raise ValidationError("symbol must be at most 32 characters")
+    if interval not in ALLOWED_INTERVALS:
+        raise ValidationError(
+            f"interval must be one of: {', '.join(sorted(ALLOWED_INTERVALS))}"
+        )
+    cleaned: list[str] = []
+    for widget in widgets:
+        key = widget.strip().lower()
+        if not key:
+            raise ValidationError("widget names must not be empty")
+        if key not in DASHBOARD_WIDGETS:
+            raise ValidationError(
+                "widget must be one of: " + ", ".join(sorted(DASHBOARD_WIDGETS))
+            )
+        if key not in cleaned:
+            cleaned.append(key)
+    if not cleaned:
+        cleaned = sorted(DASHBOARD_WIDGETS)
+    if len(cleaned) > MAX_DASHBOARD_WIDGETS:
+        raise ValidationError(f"at most {MAX_DASHBOARD_WIDGETS} widgets per layout")
     return clean_name, clean_symbol, interval, cleaned
 
 

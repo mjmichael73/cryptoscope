@@ -74,6 +74,28 @@ class UpdateChartWorkspace:
 
 
 @dataclass(frozen=True)
+class CreateDashboardLayout:
+    """A saved dashboard view: symbol, interval, and visible widgets."""
+
+    tenant_id: str
+    idempotency_key: str
+    name: str
+    symbol: str
+    interval: str
+    widgets: list[str]
+
+
+@dataclass(frozen=True)
+class UpdateDashboardLayout:
+    tenant_id: str
+    layout_id: str
+    name: str
+    symbol: str
+    interval: str
+    widgets: list[str]
+
+
+@dataclass(frozen=True)
 class CreateChartNote:
     """A trade-journal note anchored to one candle."""
 

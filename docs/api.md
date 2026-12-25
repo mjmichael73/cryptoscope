@@ -140,6 +140,11 @@ Command-service routes are proxied by the gateway. The Admin page searches activ
 | `GET /v1/chart-workspaces/{workspace_id}` | Fetch one; another tenant's view is `404` |
 | `PUT /v1/chart-workspaces/{workspace_id}` | Replace the view's name, symbol, interval, and indicators |
 | `DELETE /v1/chart-workspaces/{workspace_id}` | Delete one of the caller's views; `204` on success |
+| `POST /v1/dashboards` | Save a Dashboard layout; requires `Idempotency-Key`; body `{ "name": string, "symbol": string, "interval": string, "widgets": string[] }` (widgets from `stats`, `latest_candle`, `recent_trigger`, `top_movers`, `watchlist`); returns `201 {"id": string}` |
+| `GET /v1/dashboards` | List the caller's saved dashboard layouts, most recently updated first |
+| `GET /v1/dashboards/{layout_id}` | Fetch one; another tenant's layout is `404` |
+| `PUT /v1/dashboards/{layout_id}` | Replace the layout's name, symbol, interval, and widgets |
+| `DELETE /v1/dashboards/{layout_id}` | Delete one of the caller's layouts; `204` on success |
 | `GET /v1/journal-insights` | Aggregate of the caller's chart notes: `{"total","tagged","untagged","tags":[{"key","count"}],"symbols":[{"key","count"}],"hours":[24],"weekdays":[7],"avg_note_length","shortest_note_length","longest_note_length","first_anchor_ms","last_anchor_ms"}`; tags and symbols rank by count then name, a blank tag counts as untagged, the histograms bucket `created_at` in UTC (a naive timestamp is read as UTC), the anchor span is the first and last annotated candle (`open_time_ms`, not when the note was written), and an empty journal returns zeroed counters and `null` spans |
 | `POST /v1/chart-notes` | Create a trade-journal note; requires `Idempotency-Key`; body `{ "symbol", "interval", "open_time_ms", "price", "note", "tag"? }`; returns `201 {"id": string}` |
 | `GET /v1/chart-notes` | List the caller's notes, oldest anchor first; optional `symbol` and `interval` filters |

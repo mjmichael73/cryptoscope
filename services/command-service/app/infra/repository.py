@@ -19,6 +19,7 @@ from app.domain.models import (
     CopilotConversation,
     CopilotDraft,
     CopilotMessage,
+    DashboardLayout,
     LlmUsage,
     PaperPortfolio,
     Portfolio,
@@ -154,6 +155,36 @@ class SqlAlchemyWriteRepository:
 
     async def delete_chart_workspace(self, workspace: ChartWorkspace) -> None:
         await self._session.delete(workspace)
+        await self._session.flush()
+
+    async def add_dashboard_layout(self, layout: DashboardLayout) -> None:
+        self._session.add(layout)
+        await self._session.flush()
+
+    async def list_dashboard_layouts(self, tenant_id: str) -> list[DashboardLayout]:
+        result = await self._session.execute(
+            select(DashboardLayout)
+            .where(DashboardLayout.tenant_id == tenant_id)
+            .order_by(DashboardLayout.updated_at.desc())
+        )
+        return list(result.scalars().all())
+
+    async def get_dashboard_layout(
+        self, tenant_id: str, layout_id: str
+    ) -> DashboardLayout | None:
+        result = await self._session.execute(
+            select(DashboardLayout).where(
+                DashboardLayout.id == layout_id,
+                DashboardLayout.tenant_id == tenant_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def update_dashboard_layout(self, layout: DashboardLayout) -> None:
+        await self._session.flush()
+
+    async def delete_dashboard_layout(self, layout: DashboardLayout) -> None:
+        await self._session.delete(layout)
         await self._session.flush()
 
     async def add_chart_note(self, note: ChartNote) -> None:

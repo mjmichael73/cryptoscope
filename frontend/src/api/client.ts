@@ -21,6 +21,7 @@ import type {
   ChartNote,
   ChartTypesReport,
   ChartWorkspace,
+  DashboardLayout,
   CopilotConversation,
   CopilotDraft,
   CopilotDraftResolution,
@@ -1148,6 +1149,36 @@ export const client = {
 
   deleteChartWorkspace(id: string): Promise<void> {
     return api(`/v1/chart-workspaces/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  listDashboardLayouts(): Promise<DashboardLayout[]> {
+    return api('/v1/dashboards');
+  },
+
+  createDashboardLayout(input: {
+    name: string;
+    symbol: string;
+    interval: string;
+    widgets: string[];
+  }): Promise<{ id: string }> {
+    return api('/v1/dashboards', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateDashboardLayout(
+    id: string,
+    input: { name: string; symbol: string; interval: string; widgets: string[] },
+  ): Promise<DashboardLayout> {
+    return api(`/v1/dashboards/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteDashboardLayout(id: string): Promise<void> {
+    return api(`/v1/dashboards/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
   createAlertRule(input: {

@@ -1,4 +1,5 @@
 import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenerRow } from "../types";
 import Dashboard from "./Dashboard";
@@ -10,6 +11,9 @@ const {
   getScreener,
   getCandles,
   createStreamToken,
+  listDashboardLayouts,
+  createDashboardLayout,
+  deleteDashboardLayout,
 } = vi.hoisted(() => ({
   listSymbols: vi.fn(),
   listAlertRules: vi.fn(),
@@ -17,6 +21,9 @@ const {
   getScreener: vi.fn(),
   getCandles: vi.fn(),
   createStreamToken: vi.fn(),
+  listDashboardLayouts: vi.fn(),
+  createDashboardLayout: vi.fn(),
+  deleteDashboardLayout: vi.fn(),
 }));
 
 vi.mock("../api/client", () => ({
@@ -27,6 +34,9 @@ vi.mock("../api/client", () => ({
     getScreener,
     getCandles,
     createStreamToken,
+    listDashboardLayouts,
+    createDashboardLayout,
+    deleteDashboardLayout,
   },
 }));
 
@@ -85,6 +95,9 @@ beforeEach(() => {
   listTriggers.mockResolvedValue([]);
   getCandles.mockResolvedValue({ candles: [] });
   createStreamToken.mockResolvedValue({ token: "stream-token", expires_in: 60 });
+  listDashboardLayouts.mockResolvedValue([]);
+  createDashboardLayout.mockResolvedValue({ id: "layout-1" });
+  deleteDashboardLayout.mockResolvedValue(undefined);
   getScreener.mockResolvedValue({
     interval: "1h",
     sigma: 2,
@@ -127,5 +140,15 @@ describe("Dashboard live watchlist", () => {
 
     const grid = within(screen.getByRole("table"));
     expect(grid.getByText("121.00")).toBeInTheDocument();
+  });
+
+  it("saves a dashboard layout", async () => {
+    const user = userEvent.setup();
+    render(<Dashboard />);
+    await screen.findByText("Live Watchlist");
+    await user.type(screen.getByLabelText("Layout name"), "Morning");
+    await user.click(screen.getByRole("button", { name: "Save layout" }));
+    expect(createDashboardLayout).toHaveBeenCalled();
+    expect(createDashboardLayout.mock.calls[0][0]).toMatchObject({ name: "Morning", interval: "1h" });
   });
 });

@@ -32,6 +32,8 @@ from app.api.schemas import (
     ChartNoteUpdateRequest,
     ChartWorkspaceOut,
     ChartWorkspaceRequest,
+    DashboardLayoutOut,
+    DashboardLayoutRequest,
     ClosePortfolioPositionRequest,
     CloseReplaySessionRequest,
     CopilotConversationOut,
@@ -85,6 +87,7 @@ from app.domain.commands import (
     UpdateAlertRuleStatus,
     CreateChartNote,
     CreateChartWorkspace,
+    CreateDashboardLayout,
     CreatePaperPortfolio,
     CreatePortfolio,
     CreateReplaySession,
@@ -95,6 +98,7 @@ from app.domain.commands import (
     PlaceReplayOrder,
     UpdateChartNote,
     UpdateChartWorkspace,
+    UpdateDashboardLayout,
     UpdatePortfolio,
     UpdatePortfolioPosition,
     UpdateWatchlist,
@@ -106,6 +110,7 @@ from app.domain.models import (
     ChartWorkspace,
     CopilotDraft,
     CopilotMessage,
+    DashboardLayout,
     PaperPortfolio,
     Portfolio,
     PortfolioPosition,
@@ -892,6 +897,90 @@ async def delete_chart_workspace(
     service: Annotated[CommandService, Depends(get_service)],
 ) -> None:
     await service.delete_chart_workspace(tenant.id, workspace_id)
+
+
+def _dashboard_layout_out(layout: DashboardLayout) -> DashboardLayoutOut:
+    return DashboardLayoutOut(
+        id=layout.id,
+        tenant_id=layout.tenant_id,
+        name=layout.name,
+        symbol=layout.symbol,
+        interval=layout.interval,
+        widgets=list(layout.widgets),
+        created_at=layout.created_at,
+        updated_at=layout.updated_at,
+    )
+
+
+@router.post(
+    "/dashboards",
+    response_model=CreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_dashboard_layout(
+    body: DashboardLayoutRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CreatedResponse:
+    layout_id = await service.create_dashboard_layout(
+        CreateDashboardLayout(
+            tenant_id=tenant.id,
+            idempotency_key=idempotency_key,
+            name=body.name,
+            symbol=body.symbol,
+            interval=body.interval,
+            widgets=body.widgets,
+        )
+    )
+    return CreatedResponse(id=layout_id)
+
+
+@router.get("/dashboards", response_model=list[DashboardLayoutOut])
+async def list_dashboard_layouts(
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> list[DashboardLayoutOut]:
+    layouts = await service.list_dashboard_layouts(tenant.id)
+    return [_dashboard_layout_out(layout) for layout in layouts]
+
+
+@router.get("/dashboards/{layout_id}", response_model=DashboardLayoutOut)
+async def get_dashboard_layout(
+    layout_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> DashboardLayoutOut:
+    return _dashboard_layout_out(await service.get_dashboard_layout(tenant.id, layout_id))
+
+
+@router.put("/dashboards/{layout_id}", response_model=DashboardLayoutOut)
+async def update_dashboard_layout(
+    layout_id: str,
+    body: DashboardLayoutRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> DashboardLayoutOut:
+    layout = await service.update_dashboard_layout(
+        UpdateDashboardLayout(
+            tenant_id=tenant.id,
+            layout_id=layout_id,
+            name=body.name,
+            symbol=body.symbol,
+            interval=body.interval,
+            widgets=body.widgets,
+        )
+    )
+    return _dashboard_layout_out(layout)
+
+
+@router.delete("/dashboards/{layout_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_dashboard_layout(
+    layout_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> None:
+    await service.delete_dashboard_layout(tenant.id, layout_id)
 
 
 def _note_out(note: ChartNote) -> ChartNoteOut:

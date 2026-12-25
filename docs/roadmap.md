@@ -31,7 +31,7 @@ Five new features that add forward-looking portfolio stress testing, alert conte
 | --- | --- | --- | --- |
 | P51 Portfolio stress-test simulator | Delivered | Apply a benchmark shock or per-symbol shocks to a manual portfolio's holdings and rank the PnL impact. | `POST /v1/portfolio-stress` returns stressed values, PnL, before/after weights, and top contributors (tenant-scoped, stateless, bounded), and the Portfolio page offers a stress panel, with tests. |
 | P52 Alert trigger markers on the chart | Delivered | Draw recent tenant alert triggers on the Market Data candle chart. | `GET /v1/trigger-markers?symbol=` returns bounded tenant-scoped trigger time/price/rule markers, the gateway proxies it, and the chart draws them behind an off-by-default toggle, with tests. |
-| P53 Saved dashboard layouts | Planned | Save, load, and delete named tenant-owned dashboard widget layouts. | `GET/POST /v1/dashboards` and `GET/PATCH/DELETE /v1/dashboards/{id}` persist tenant-owned layouts in PostgreSQL (new migration), the gateway proxies them, and the Dashboard page offers save/load/delete controls, with tests. |
+| P53 Saved dashboard layouts | Delivered | Save, load, and delete named tenant-owned dashboard widget layouts. | `GET/POST /v1/dashboards` and `GET/PUT/DELETE /v1/dashboards/{id}` persist tenant-owned layouts in PostgreSQL (new migration), the gateway proxies them, and the Dashboard page offers save/load/delete controls, with tests. |
 | P54 Alert rule import | Planned | Create tenant-owned alert rules from pasted JSON matching the export shape. | `POST /v1/alert-rules/import` validates, dedupes by name, and creates up to 25 rules idempotently, the gateway proxies it, and the Alert Rules page offers an Import control, with tests. |
 | P55 Paper execution quality scorecard | Planned | Grade recorded paper fills by slippage and fee cost drag. | `GET /v1/paper-portfolios/{id}/execution-quality` derives slippage/fee bps, cost drag, and a quality grade from tenant-owned fills, the gateway proxies it, and Strategy Lab renders a scorecard, with tests. |
 
@@ -58,6 +58,18 @@ Five features that add risk signals, pair analytics, portfolio planning, and exp
 | P33 Portfolio rebalance planner | Delivered | Compute buy/sell deltas to reach target weights. | `POST /v1/portfolio-rebalance` returns current weights, targets, and suggested trades for equal-weight or supplied targets (stateless), and the Portfolio page shows a rebalance plan panel, with tests. |
 | P34 Chart journal export & tag filter | Delivered | Export chart notes and filter them by tag. | `GET /v1/chart-notes/export` returns tenant-owned notes as CSV/JSON with `symbol`/`interval`/`tag` filters, list supports `tag`, and the notes UI has export controls, with tests. |
 | P35 Alert triggers export | Delivered | Download trigger history as CSV or JSON. | `GET /v1/triggers/export` returns tenant-scoped triggers as CSV/JSON with the existing filters, and the Alert Triggers page has export controls, with tests. |
+
+#### Signal & export tooling (P36–P40, approved 2026-12-25)
+
+Five features that add a volume signal and make key workspace objects portable as CSV/JSON. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P36 Volume spike alert comparators | Planned | Alert when bar volume is an unusual multiple of recent average volume. | `volume_spike_above` / `volume_spike_below` comparators evaluate volume / avg(volume over window) over a rolling window, work in live engine/preview/backtest/optimizer, pass command-service validation, and the Alert Rules builder offers them, with tests. |
+| P37 Watchlist export | Planned | Download a watchlist's symbols as CSV or JSON. | `GET /v1/watchlists/{id}/export` returns the tenant-owned watchlist as CSV/JSON, and the Watchlists page has export controls, with tests. |
+| P38 Paper portfolio export | Planned | Download a paper portfolio's summary, positions, and fills as CSV or JSON. | `GET /v1/paper-portfolios/{id}/export` returns tenant-scoped portfolio detail as CSV/JSON, and Strategy Lab has an export control, with tests. |
+| P39 Compare export | Planned | Download normalized comparison series as CSV or JSON. | `GET /v1/compare/export` returns the same normalized series as CSV/JSON (tenant-scoped, bounded), and the Market Data compare panel has export controls, with tests. |
+| P40 Portfolio positions export | Planned | Download a manual portfolio's positions as CSV or JSON. | `GET /v1/portfolios/{id}/positions/export` returns tenant-owned positions as CSV/JSON, and the Portfolio page has export controls, with tests. |
 
 #### Signal & export tooling (P36–P40, approved 2026-12-25)
 
@@ -130,6 +142,18 @@ Five features that make paper trading an honest research loop: realistic costs, 
 | P13 Strategy comparison | Delivered | Run several saved strategies over the same window in one request and rank them by return, max drawdown, and Sharpe. | A comparison read returns ranked results per strategy, and Strategy Lab can select strategies, run the comparison, and show the ranking. |
 | P14 Portfolio risk analytics | Delivered | Risk reads for a manual portfolio: concentration (top-holding weight, HHI), historical VaR, and beta against a benchmark symbol. | The risk endpoint is tenant-scoped, computed from stored closes, rendered on the Portfolio page, and covered by tests. |
 | P15 Discord notification channel | Delivered | Deliver alert and digest notifications to Discord webhooks beside email, Slack, Telegram, and generic webhooks. | A Discord channel can be created, tested, and used for delivery, with the notifier unit-tested and the frontend offering the channel kind. |
+
+#### Workspace productivity (P21–P25, approved 2026-12-25)
+
+Five workflow features that reduce friction in daily use: quieter rule management, portable screener/funding data, fast rule iteration, and portfolio value history. Same conventions as above: shipped independently, in order, each with tests, docs, and its own commit.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P21 Alert rule pause & resume | Planned | Pause a noisy rule without deleting it and resume it later. | `PATCH /v1/alert-rules/{id}` toggles status active/paused in command-service, the alert engine ignores paused rules, and the Alert Rules page shows a Pause/Resume control with tests. |
+| P22 Screener export | Planned | Download the current screener snapshot as CSV or JSON. | `GET /v1/screener/export` returns the same snapshot as CSV/JSON (tenant-scoped), and the Screener page has a download control, with tests. |
+| P23 Funding arbitrage export | Planned | Download the funding-arbitrage ranking as CSV or JSON. | `GET /v1/funding-arbitrage/export` returns the ranking as CSV/JSON, and the Funding arbitrage panel has a download control, with tests. |
+| P24 Alert rule duplicate | Planned | Clone an existing rule's configuration into a new active rule. | `POST /v1/alert-rules/{id}/duplicate` copies the rule config for the same tenant, and the Alert Rules page has a Duplicate action, with tests. |
+| P25 Portfolio valuation snapshots | Planned | Save point-in-time portfolio valuations and chart value over time. | Snapshot create/list endpoints persist valuations per portfolio (tenant-owned), and the Portfolio page charts value history, with tests. |
 
 #### Workspace productivity (P21–P25, approved 2026-12-25)
 
@@ -257,6 +281,8 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-25.** Funding carry simulator (phase P48): `GET /v1/funding-carry` projects carry PnL, annualized funding, break-even adverse price move, and sign consistency from up to 200 stored 8h funding samples for a bounded horizon, and the Funding arbitrage panel embeds the simulator. Also fixed the stale paper-portfolio test namespace missing `name`.
 
 - **2026-12-25.** Volatility-aware position sizing (phase P47): `POST /v1/position-sizing` computes ATR-based stop distance, quantity, notional, risk amount, optional notional cap, and 1R/2R/3R targets from stored candles (tenant-scoped, stateless), and Strategy Lab has a sizing calculator panel.
+
+- **2026-12-25.** Saved dashboard layouts (phase P53): `GET/POST /v1/dashboards` and `GET/PUT/DELETE /v1/dashboards/{id}` persist tenant-owned dashboard layouts (name, symbol, interval, widgets) in PostgreSQL (migration `0037_dashboard_layouts`), and the Dashboard page saves, loads, and deletes layouts.
 
 - **2026-12-25.** Alert trigger markers on the chart (phase P52): `GET /v1/trigger-markers?symbol=` returns the tenant's recent alert triggers in a bounded time window, oldest first, for chart overlay use; the Market Data page draws them behind an off-by-default "Alert triggers" toggle.
 
