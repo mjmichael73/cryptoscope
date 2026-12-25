@@ -353,6 +353,21 @@ async def update_alert_rule_status(
     return AlertRuleStatusOut(id=rule.id, status=rule.status)
 
 
+@router.post(
+    "/alert-rules/{rule_id}/duplicate",
+    response_model=CreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def duplicate_alert_rule(
+    rule_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CreatedResponse:
+    new_id = await service.duplicate_alert_rule(tenant.id, rule_id, idempotency_key)
+    return CreatedResponse(id=new_id)
+
+
 def _strategy_out(strategy: Strategy) -> StrategyOut:
     return StrategyOut(
         id=strategy.id,

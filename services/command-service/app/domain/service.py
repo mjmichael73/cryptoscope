@@ -238,6 +238,57 @@ class CommandService:
         await self._repo.commit()
         return rule
 
+    async def duplicate_alert_rule(
+        self, tenant_id: str, rule_id: str, idempotency_key: str
+    ) -> str:
+        existing = await self._repo.resource_for_key(tenant_id, idempotency_key)
+        if existing is not None:
+            return existing
+        source = await self._repo.get_alert_rule(tenant_id, rule_id)
+        if source is None or source.status == "deleted":
+            raise NotFoundError("alert rule not found")
+
+        if source.paper_portfolio_id is not None:
+            portfolio = await self._repo.get_paper_portfolio(
+                tenant_id, source.paper_portfolio_id
+            )
+            if portfolio is None:
+                raise NotFoundError("paper portfolio not found")
+
+        rule = AlertRule(
+            id=str(uuid.uuid4()),
+            tenant_id=tenant_id,
+            symbol=source.symbol,
+            comparator=source.comparator,
+            threshold=source.threshold,
+            interval=source.interval,
+            window_seconds=source.window_seconds,
+            cooldown_seconds=source.cooldown_seconds,
+            symbol_b=source.symbol_b,
+            expression=source.expression,
+            schema_version=source.schema_version,
+            paper_action=source.paper_action,
+            paper_portfolio_id=source.paper_portfolio_id,
+        )
+        await self._repo.add_alert_rule(rule)
+        await self._repo.record_command(tenant_id, idempotency_key, rule.id)
+        await self._repo.commit()
+        await self._publisher.publish(
+            events.alert_rule_created(
+                tenant_id,
+                rule.id,
+                rule.symbol,
+                rule.comparator,
+                rule.threshold,
+                interval=rule.interval,
+                window_seconds=rule.window_seconds,
+                cooldown_seconds=rule.cooldown_seconds,
+                symbol_b=rule.symbol_b,
+                expression=rule.expression,
+            )
+        )
+        return rule.id
+
     async def create_strategy(self, cmd: CreateStrategy) -> str:
         existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)
         if existing is not None:

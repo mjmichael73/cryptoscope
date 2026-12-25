@@ -126,3 +126,49 @@ async def test_cannot_resume_deleted_rule(client) -> None:
 
     resp = await client.patch(f"/v1/alert-rules/{rule_id}", headers=HEADERS, json={"status": "active"})
     assert resp.status_code == 404
+
+async def test_duplicate_alert_rule_creates_new_active_copy(client, app, db) -> None:
+    created = await client.post("/v1/alert-rules", headers=_headers("dup-src"), json=RULE)
+    rule_id = created.json()["id"]
+
+    resp = await client.post(
+        f"/v1/alert-rules/{rule_id}/duplicate",
+        headers=_headers("dup-1"),
+    )
+    assert resp.status_code == 201
+    new_id = resp.json()["id"]
+    assert new_id != rule_id
+
+    async with db[0]() as session:
+        source = await session.get(AlertRule, rule_id)
+        copy = await session.get(AlertRule, new_id)
+        assert source is not None and copy is not None
+        assert copy.tenant_id == source.tenant_id
+        assert copy.symbol == source.symbol
+        assert copy.comparator == source.comparator
+        assert copy.threshold == source.threshold
+        assert copy.status == "active"
+    assert "alert_rule_created" in [e.event_type for e in app.state.publisher.published]
+
+
+async def test_duplicate_alert_rule_is_idempotent(client, db) -> None:
+    created = await client.post("/v1/alert-rules", headers=_headers("dup-src2"), json=RULE)
+    rule_id = created.json()["id"]
+    headers = _headers("dup-idem")
+
+    first = await client.post(f"/v1/alert-rules/{rule_id}/duplicate", headers=headers)
+    second = await client.post(f"/v1/alert-rules/{rule_id}/duplicate", headers=headers)
+    assert first.status_code == second.status_code == 201
+    assert first.json()["id"] == second.json()["id"]
+
+
+async def test_duplicate_alert_rule_requires_tenant_and_ownership(client) -> None:
+    created = await client.post("/v1/alert-rules", headers=_headers("dup-own"), json=RULE)
+    rule_id = created.json()["id"]
+
+    no_tenant = await client.post(f"/v1/alert-rules/{rule_id}/duplicate", headers={"Idempotency-Key": "x"})
+    assert no_tenant.status_code == 401
+
+    other = {"X-Tenant-Id": "99999999-2222-3333-4444-555555555555", "Idempotency-Key": "x"}
+    missing = await client.post(f"/v1/alert-rules/{rule_id}/duplicate", headers=other)
+    assert missing.status_code == 404

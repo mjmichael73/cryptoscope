@@ -77,6 +77,7 @@ export default function AlertRules() {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [backtestDays, setBacktestDays] = useState("7");
@@ -323,6 +324,21 @@ export default function AlertRules() {
       setError(reason instanceof Error ? reason.message : 'Rule status could not be updated');
     } finally {
       setTogglingId(null);
+    }
+  };
+
+  const duplicateRule = async (rule: AlertRule) => {
+    setDuplicatingId(rule.id);
+    setError(null);
+    setSuccess(null);
+    try {
+      await client.duplicateAlertRule(rule.id);
+      setSuccess(`Alert rule for ${rule.symbol} duplicated`);
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Rule could not be duplicated');
+    } finally {
+      setDuplicatingId(null);
     }
   };
 
@@ -779,6 +795,7 @@ export default function AlertRules() {
                         <button type="button" aria-label={`${rule.status === 'active' ? 'Pause' : 'Resume'} rule for ${rule.symbol}`} disabled={togglingId === rule.id || rule.status === 'deleted'} onClick={() => void toggleRule(rule)} className="min-h-10 rounded-lg border border-amber-900/60 px-3 text-xs font-medium text-amber-200 hover:bg-amber-950/40 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">{togglingId === rule.id ? 'Saving…' : rule.status === 'active' ? 'Pause' : 'Resume'}</button>
                         <button type="button" aria-label={`Backtest rule for ${rule.symbol}`} disabled={backtestingId === rule.id} onClick={() => void runBacktest(rule)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400">{backtestingId === rule.id ? 'Queueing…' : 'Test'}</button>
                         <button type="button" aria-label={`Optimize rule for ${rule.symbol}`} onClick={() => setOptimizingRule(rule)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400">Optimize</button>
+                        <button type="button" aria-label={`Duplicate rule for ${rule.symbol}`} disabled={duplicatingId === rule.id} onClick={() => void duplicateRule(rule)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400">{duplicatingId === rule.id ? 'Copying…' : 'Duplicate'}</button>
                         <button type="button" aria-label={`Notify rule for ${rule.symbol}`} onClick={() => void openRouting(rule)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400">Notify</button>
                         <button type="button" aria-label={`Delete rule for ${rule.symbol}`} disabled={deletingId === rule.id} onClick={() => void removeRule(rule)} className="min-h-10 rounded-lg border border-rose-900 px-3 text-xs font-medium text-rose-300 hover:bg-rose-950/60 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400">{deletingId === rule.id ? 'Deleting…' : 'Delete'}</button>
                       </div>

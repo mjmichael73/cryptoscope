@@ -68,7 +68,7 @@ Five workflow features that reduce friction in daily use: quieter rule managemen
 | P21 Alert rule pause & resume | Delivered | Pause a noisy rule without deleting it and resume it later. | `PATCH /v1/alert-rules/{id}` toggles status active/paused in command-service, the alert engine ignores paused rules, and the Alert Rules page shows a Pause/Resume control with tests. |
 | P22 Screener export | Delivered | Download the current screener snapshot as CSV or JSON. | `GET /v1/screener/export` returns the same snapshot as CSV/JSON (tenant-scoped), and the Screener page has a download control, with tests. |
 | P23 Funding arbitrage export | Delivered | Download the funding-arbitrage ranking as CSV or JSON. | `GET /v1/funding-arbitrage/export` returns the ranking as CSV/JSON, and the Funding arbitrage panel has a download control, with tests. |
-| P24 Alert rule duplicate | Planned | Clone an existing rule's configuration into a new active rule. | `POST /v1/alert-rules/{id}/duplicate` copies the rule config for the same tenant, and the Alert Rules page has a Duplicate action, with tests. |
+| P24 Alert rule duplicate | Delivered | Clone an existing rule's configuration into a new active rule. | `POST /v1/alert-rules/{id}/duplicate` copies the rule config for the same tenant, and the Alert Rules page has a Duplicate action, with tests. |
 | P25 Portfolio valuation snapshots | Planned | Save point-in-time portfolio valuations and chart value over time. | Snapshot create/list endpoints persist valuations per portfolio (tenant-owned), and the Portfolio page charts value history, with tests. |
 
 #### Trading workspace polish (P16–P20, approved 2026-12-22)
@@ -127,7 +127,9 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 
 - **2026-12-25.** Screener export (phase P22): `GET /v1/screener/export` downloads the tenant's screener snapshot as CSV or JSON with the same ranking and anomaly fields, and the Screener page adds CSV/JSON export buttons.
 
-- **2026-12-25.** Funding arbitrage export (phase P23): `GET /v1/funding-arbitrage/export` downloads the ranked funding-arbitrage snapshot as CSV or JSON, and the Funding arbitrage panel adds export controls. `GET /v1/paper-fills?symbol=` returns the tenant's recent paper fills oldest first, filtered on the fills' own tenant so another tenant's portfolio can never contribute a marker. The Market Data chart draws them as star markers per side behind a "Paper fills" toggle that defaults off and refreshes only while shown.
+- **2026-12-25.** Funding arbitrage export (phase P23): `GET /v1/funding-arbitrage/export` downloads the ranked funding-arbitrage snapshot as CSV or JSON, and the Funding arbitrage panel adds export controls.
+
+- **2026-12-25.** Alert rule duplicate (phase P24): `POST /v1/alert-rules/{id}/duplicate` clones an alert rule's configuration into a new active rule for the same tenant (idempotent), and the Alert Rules page adds a Duplicate action. `GET /v1/paper-fills?symbol=` returns the tenant's recent paper fills oldest first, filtered on the fills' own tenant so another tenant's portfolio can never contribute a marker. The Market Data chart draws them as star markers per side behind a "Paper fills" toggle that defaults off and refreshes only while shown.
 
 ## Conventions
 

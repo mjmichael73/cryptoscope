@@ -1161,6 +1161,10 @@ export const client = {
     });
   },
 
+  duplicateAlertRule(ruleId: string): Promise<{ id: string }> {
+    return api(`/v1/alert-rules/${encodeURIComponent(ruleId)}/duplicate`, { method: 'POST' });
+  },
+
   createBacktestRun(ruleId: string, days: number): Promise<BacktestRun> {
     return alertApi(`/v1/alert-rules/${encodeURIComponent(ruleId)}/backtests`, {
       method: 'POST',
