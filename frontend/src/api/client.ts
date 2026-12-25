@@ -71,6 +71,7 @@ import type {
   NotificationSettings,
   OrderFlow,
   PaperAnalytics,
+  ExecutionQuality,
   PaperFillMarker,
   PaperPortfolio,
   PatternReport,
@@ -769,6 +770,10 @@ export const client = {
 
   getPaperAnalytics(id: string): Promise<PaperAnalytics> {
     return api(`/v1/paper-portfolios/${encodeURIComponent(id)}/analytics`);
+  },
+
+  getExecutionQuality(id: string): Promise<ExecutionQuality> {
+    return api(`/v1/paper-portfolios/${encodeURIComponent(id)}/execution-quality`);
   },
 
   exportPaperAnalytics(id: string, format: 'csv' | 'json'): Promise<Blob> {

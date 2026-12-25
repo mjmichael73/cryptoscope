@@ -685,6 +685,21 @@ export interface PaperAnalytics {
   benchmark_curve?: PaperEquityPoint[];
 }
 
+export interface ExecutionQuality {
+  portfolio_id: string;
+  fills: number;
+  buy_fills: number;
+  sell_fills: number;
+  total_notional: number;
+  total_fees: number;
+  avg_fee_bps: number;
+  avg_slippage_bps: number;
+  worst_slippage_bps: number;
+  total_cost_drag: number;
+  cost_drag_bps: number;
+  grade: string;
+}
+
 /** One open or closed long position inside a replay practice session. */
 export interface ReplayPosition {
   id: string;

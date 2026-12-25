@@ -33,7 +33,7 @@ Five new features that add forward-looking portfolio stress testing, alert conte
 | P52 Alert trigger markers on the chart | Delivered | Draw recent tenant alert triggers on the Market Data candle chart. | `GET /v1/trigger-markers?symbol=` returns bounded tenant-scoped trigger time/price/rule markers, the gateway proxies it, and the chart draws them behind an off-by-default toggle, with tests. |
 | P53 Saved dashboard layouts | Delivered | Save, load, and delete named tenant-owned dashboard widget layouts. | `GET/POST /v1/dashboards` and `GET/PUT/DELETE /v1/dashboards/{id}` persist tenant-owned layouts in PostgreSQL (new migration), the gateway proxies them, and the Dashboard page offers save/load/delete controls, with tests. |
 | P54 Alert rule import | Delivered | Create tenant-owned alert rules from pasted JSON matching the export shape. | `POST /v1/alert-rules/import` validates, dedupes duplicate payloads, and creates up to 25 rules idempotently, the gateway proxies it, and the Alert Rules page offers an Import control, with tests. |
-| P55 Paper execution quality scorecard | Planned | Grade recorded paper fills by slippage and fee cost drag. | `GET /v1/paper-portfolios/{id}/execution-quality` derives slippage/fee bps, cost drag, and a quality grade from tenant-owned fills, the gateway proxies it, and Strategy Lab renders a scorecard, with tests. |
+| P55 Paper execution quality scorecard | Delivered | Grade recorded paper fills by slippage and fee cost drag. | `GET /v1/paper-portfolios/{id}/execution-quality` derives slippage/fee bps, cost drag, and a quality grade from tenant-owned fills, the gateway proxies it, and Strategy Lab renders a scorecard, with tests. |
 
 #### Workspace productivity II (P26–P30, approved 2026-12-25)
 
@@ -281,6 +281,8 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-25.** Funding carry simulator (phase P48): `GET /v1/funding-carry` projects carry PnL, annualized funding, break-even adverse price move, and sign consistency from up to 200 stored 8h funding samples for a bounded horizon, and the Funding arbitrage panel embeds the simulator. Also fixed the stale paper-portfolio test namespace missing `name`.
 
 - **2026-12-25.** Volatility-aware position sizing (phase P47): `POST /v1/position-sizing` computes ATR-based stop distance, quantity, notional, risk amount, optional notional cap, and 1R/2R/3R targets from stored candles (tenant-scoped, stateless), and Strategy Lab has a sizing calculator panel.
+
+- **2026-12-25.** Paper execution quality scorecard (phase P55): `GET /v1/paper-portfolios/{id}/execution-quality` summarizes tenant-owned paper fills into slippage/fee bps, cost drag, and a quality grade (`good`/`fair`/`poor`/`no_data`); Strategy Lab renders the scorecard.
 
 - **2026-12-25.** Alert rule import (phase P54): `POST /v1/alert-rules/import` validates and creates up to 25 tenant-owned alert rules from an export-shaped JSON payload, skipping duplicate payloads within the import and staying idempotent by idempotency key; the Alert Rules page offers an Import JSON control.
 

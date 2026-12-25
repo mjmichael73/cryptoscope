@@ -74,6 +74,7 @@ from app.api.schemas import (
     StrategyTradeOut,
     SymbolInsightOut,
     TriggerMarkerReportOut,
+    ExecutionQualityOut,
 )
 from app.domain import insights, optimizer, strategy_optimizer
 from app.domain.backtest import MAX_BARS, bar_count
@@ -81,6 +82,7 @@ from app.domain.paper_analytics import compute_benchmark
 from app.domain.strategy import simulate
 from app.domain.strategy_compare import rank_comparisons
 from app.domain.trigger_markers import MAX_MARKERS, build_trigger_markers
+from app.domain.execution_quality import FillQualityInput, build_execution_quality
 from app.domain.notifications import (
     DigestSchedule,
     NotificationConfigError,
@@ -108,6 +110,8 @@ from app.infra.db import (
     BackfillJobModel,
     BacktestRunModel,
     NotificationChannelModel,
+    PaperFillModel,
+    PaperPortfolioModel,
     StrategyModel,
 )
 from app.infra.history import DEFAULT_MAXLEN
@@ -2006,6 +2010,51 @@ async def paper_portfolio_analytics(
         benchmark = None
 
     return _analytics_out(a, view.portfolio_id, benchmark)
+
+
+@router.get("/v1/paper-portfolios/{portfolio_id}/execution-quality", response_model=ExecutionQualityOut)
+async def paper_portfolio_execution_quality(
+    portfolio_id: str,
+    tenant: Tenant,
+    session_factory: SessionFactory,
+) -> ExecutionQualityOut:
+    async with session_factory() as session:
+        portfolio = (
+            await session.execute(
+                select(PaperPortfolioModel).where(
+                    PaperPortfolioModel.id == portfolio_id,
+                    PaperPortfolioModel.tenant_id == tenant.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if portfolio is None:
+            raise HTTPException(status_code=404, detail="paper portfolio not found")
+        fills = (
+            await session.execute(
+                select(PaperFillModel)
+                .where(
+                    PaperFillModel.portfolio_id == portfolio_id,
+                    PaperFillModel.tenant_id == tenant.id,
+                )
+                .order_by(PaperFillModel.fill_time_ms.asc())
+            )
+        ).scalars().all()
+    report = build_execution_quality(
+        [
+            FillQualityInput(
+                side=fill.side,
+                price=fill.price,
+                raw_price=fill.raw_price,
+                size=fill.size,
+                notional=fill.notional,
+                fee=fill.fee,
+                fill_time_ms=fill.fill_time_ms,
+                reason=fill.reason,
+            )
+            for fill in fills
+        ]
+    )
+    return ExecutionQualityOut(portfolio_id=portfolio_id, **report.__dict__)
 
 
 @router.get("/v1/paper-portfolios/{portfolio_id}/analytics/export")

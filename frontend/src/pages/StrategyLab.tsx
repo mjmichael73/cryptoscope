@@ -3,6 +3,7 @@ import { client } from "../api/client";
 import PortfolioComparisonPanel from "../components/PortfolioComparisonPanel";
 import PositionSizingPanel from "../components/PositionSizingPanel";
 import StrategyOptimizerPanel from "../components/StrategyOptimizerPanel";
+import ExecutionQualityPanel from "../components/ExecutionQualityPanel";
 import type {
   Comparator,
   PaperAnalytics,
@@ -817,6 +818,7 @@ export default function StrategyLab() {
                     )}
                   </div>
                 </div>
+                <ExecutionQualityPanel portfolioId={portfolio.id} />
                 <div className="mt-2 flex flex-wrap gap-4 text-xs">
                   <span className="text-gray-400">
                     Equity{" "}

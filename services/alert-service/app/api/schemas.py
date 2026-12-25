@@ -673,3 +673,18 @@ class TriggerMarkerReportOut(BaseModel):
     symbol: str
     count: int
     markers: list[AlertTriggerMarkerOut]
+
+
+class ExecutionQualityOut(BaseModel):
+    portfolio_id: str
+    fills: int
+    buy_fills: int
+    sell_fills: int
+    total_notional: float
+    total_fees: float
+    avg_fee_bps: float
+    avg_slippage_bps: float
+    worst_slippage_bps: float
+    total_cost_drag: float
+    cost_drag_bps: float
+    grade: str
