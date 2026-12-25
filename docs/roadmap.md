@@ -45,7 +45,7 @@ Five features that add a market-breadth snapshot, watchlist pruning, per-rule tr
 | P62 Watchlist symbol removal | Delivered | Remove symbols from an existing watchlist without recreating it. | `POST /v1/watchlists/{id}/symbols/remove` removes/dedupes bounded symbols from a tenant-owned watchlist (idempotent, missing symbols ignored), the gateway proxies it, and the Watchlists page offers a Remove-symbols control, with tests. |
 | P63 Alert trigger rule stats | Delivered | Show per-rule trigger volume and recency over a bounded window. | `GET /v1/triggers/stats?days=&symbol=` returns tenant-scoped per-rule trigger counts, last-triggered time, and window totals (bounded), the gateway proxies it, and the Alert Triggers page shows a rule-stats table, with tests. |
 | P64 Portfolio drift report | Delivered | Compare current holdings weights to target weights. | `POST /v1/portfolio-drift` returns per-holding current/target weight, drift %, and max absolute drift for equal-weight or supplied targets (stateless, bounded), the gateway proxies it, and the Portfolio page shows a drift panel, with tests. |
-| P65 Correlation export | Planned | Download the correlation matrix as CSV or JSON. | `GET /v1/correlation/export?symbols=&interval=&days=&format=` returns the same tenant-scoped correlation matrix/summary as CSV/JSON (bounded), the gateway proxies it, and the Screener page offers correlation export controls, with tests. |
+| P65 Correlation export | Delivered | Download the correlation matrix as CSV or JSON. | `GET /v1/correlation/export?symbols=&interval=&days=&format=` returns the same tenant-scoped correlation matrix/summary as CSV/JSON (bounded), the gateway proxies it, and the Screener page offers correlation export controls, with tests. |
 
 #### Operations & workflow insights (P56–P60, approved 2026-12-25)
 
@@ -364,3 +364,5 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-26.** Alert trigger rule stats (phase P63): `GET /v1/triggers/stats` returns tenant-scoped per-rule trigger counts, last-triggered time, and window totals over a bounded window, the gateway proxies it, and the Alert Triggers page shows a rule-stats table.
 
 - **2026-12-26.** Portfolio drift report (phase P64): `POST /v1/portfolio-drift` computes per-holding current/target weight drift and max absolute drift for equal-weight or supplied targets (stateless, tenant-scoped), the gateway proxies it, and the Portfolio page shows a drift panel.
+
+- **2026-12-26.** Correlation export (phase P65): `GET /v1/correlation/export` downloads the tenant-scoped correlation matrix and summary as CSV or JSON (bounded), the gateway proxies it, and the Screener correlation panel offers export controls.

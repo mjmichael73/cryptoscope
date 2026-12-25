@@ -304,3 +304,22 @@ async def test_route_maps_bad_parameters_to_422(params: dict[str, Any]) -> None:
     response = await _get(params, FakeReadRepository(screener_series={}))
 
     assert response.status_code == 422
+
+
+async def test_route_exports_correlation_csv() -> None:
+    now = int(time.time() * 1000)
+    repo = FakeReadRepository(
+        screener_series={
+            "AAA": _series([100.0, 101.0, 102.0, 103.0, 104.0, 105.0], start_ms=now - 6 * HOUR_MS),
+            "BTCUSDT": _series([100.0, 101.0, 100.0, 102.0, 101.0, 104.0], start_ms=now - 6 * HOUR_MS),
+        }
+    )
+    async with AsyncClient(transport=ASGITransport(app=_app(repo)), base_url="http://test") as client:
+        resp = await client.get(
+            "/v1/correlation/export",
+            params={"interval": "1h", "days": 7, "min_bars": 5, "benchmark": "BTCUSDT", "format": "csv"},
+            headers={"X-Tenant-Id": TENANT_ID},
+        )
+    assert resp.status_code == 200
+    assert "text/csv" in resp.headers["content-type"]
+    assert "a,b,correlation,overlap" in resp.text

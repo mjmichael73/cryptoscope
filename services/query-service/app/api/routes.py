@@ -146,6 +146,9 @@ from app.api.schemas import (
     PortfolioStressOut,
     RebalanceIn,
     RebalanceOut,
+    PortfolioDriftIn,
+    PortfolioDriftOut,
+    PortfolioDriftRowOut,
     RebalanceRowOut,
     PortfolioRiskRequest,
     PortfolioStressRequest,
@@ -438,6 +441,38 @@ async def get_correlation(
         ],
         clusters=[list(cluster) for cluster in result.matrix.clusters],
     )
+
+@router.get("/correlation/export")
+async def export_correlation(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    interval: IntervalParam = "1h",
+    days: int = Query(default=7, ge=1, le=screening.MAX_DAYS),
+    benchmark: str = Query(default="BTCUSDT", min_length=1),
+    min_bars: int = Query(default=correlation.DEFAULT_MIN_BARS),
+    fmt: str = Query(default="csv", alias="format"),
+) -> Response:
+    """Download the correlation matrix/summary as CSV or JSON."""
+    result = await _service(request).correlation(tenant.id, interval, days, benchmark, min_bars)
+    rows = [{"a": p.a, "b": p.b, "correlation": p.correlation, "overlap": p.overlap} for p in result.matrix.pairs]
+    if fmt == "json":
+        payload = {
+            "interval": result.interval, "from_ms": result.from_ms, "to_ms": result.to_ms,
+            "benchmark": result.benchmark, "min_bars": result.min_bars,
+            "symbols": list(result.matrix.symbols), "pairs": rows,
+            "relative_strength": [
+                {"symbol": r.symbol, "return_pct": r.return_pct, "benchmark_return_pct": r.benchmark_return_pct, "excess_pct": r.excess_pct}
+                for r in result.matrix.relative_strength
+            ],
+            "clusters": [list(c) for c in result.matrix.clusters],
+        }
+        return Response(content=json.dumps(payload, indent=2), media_type="application/json", headers={"Content-Disposition": f'attachment; filename="correlation_{interval}_{days}d.json"'})
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=["a", "b", "correlation", "overlap"])
+    writer.writeheader()
+    writer.writerows(rows)
+    return Response(content=buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="correlation_{interval}_{days}d.csv"'})
+
 
 
 @router.get("/levels", response_model=LevelsOut)

@@ -1078,6 +1078,23 @@ export const client = {
     return api(`/v1/correlation?${p}`);
   },
 
+  exportCorrelation(
+    interval: string,
+    days: number,
+    benchmark: string,
+    minBars: number,
+    format: 'csv' | 'json',
+  ): Promise<Blob> {
+    const p = new URLSearchParams({ interval, days: String(days), benchmark, min_bars: String(minBars), format });
+    const headers = new Headers();
+    const session = loadSession();
+    if (session) headers.set('Authorization', `Bearer ${session.accessToken}`);
+    return fetch(`${GATEWAY}/v1/correlation/export?${p}`, { headers }).then((res) => {
+      if (!res.ok) throw new Error(`Export failed: ${res.status}`);
+      return res.blob();
+    });
+  },
+
   createStreamToken(
     symbols: string[],
     interval: string,
