@@ -56,6 +56,7 @@ from app.domain.commands import (
     UpdatePortfolioPosition,
     UpdateWatchlist,
     MergeWatchlistSymbols,
+    RemoveWatchlistSymbols,
 )
 from app.domain.errors import NotFoundError, RateLimitedError, ValidationError
 from app.domain.models import (
@@ -226,6 +227,25 @@ class CommandService:
         if len(merged) > 100:
             raise ValidationError("watchlist cannot contain more than 100 symbols")
         watchlist.symbols = merged
+        await self._repo.update_watchlist(watchlist)
+        await self._repo.commit()
+
+        await self._publisher.publish(
+            events.watchlist_updated(
+                cmd.tenant_id, watchlist.id, watchlist.name, list(watchlist.symbols)
+            )
+        )
+        return watchlist
+
+    async def remove_watchlist_symbols(self, cmd: RemoveWatchlistSymbols) -> Watchlist:
+        watchlist = await self._repo.get_watchlist(cmd.tenant_id, cmd.watchlist_id)
+        if watchlist is None:
+            raise NotFoundError("watchlist not found")
+
+        to_remove = {s.strip().upper() for s in cmd.symbols if s and s.strip()}
+        if not to_remove:
+            raise ValidationError("at least one symbol is required")
+        watchlist.symbols = [s for s in watchlist.symbols if s.upper() not in to_remove]
         await self._repo.update_watchlist(watchlist)
         await self._repo.commit()
 

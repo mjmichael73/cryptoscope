@@ -307,3 +307,25 @@ async def test_merge_watchlist_symbols_other_tenant_returns_404(client: AsyncCli
     )
     assert resp.status_code == 404
 
+
+
+async def test_remove_watchlist_symbols_removes_and_ignores_missing(client: AsyncClient, db) -> None:
+    await _seed(db, _watchlist("wl-rm-1", DEMO_TENANT, "Majors", ["BTCUSDT", "ETHUSDT", "SOLUSDT"]))
+    resp = await client.post(
+        "/v1/watchlists/wl-rm-1/symbols/remove",
+        headers=HEADERS,
+        json={"symbols": ["ethusdt", "XRPUSDT"]},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["symbols"] == ["BTCUSDT", "SOLUSDT"]
+
+
+async def test_remove_watchlist_symbols_other_tenant_returns_404(client: AsyncClient, db) -> None:
+    await _seed(db, _watchlist("wl-rm-2", OTHER_TENANT, "Theirs", ["BTCUSDT"]))
+    resp = await client.post(
+        "/v1/watchlists/wl-rm-2/symbols/remove",
+        headers=HEADERS,
+        json={"symbols": ["BTCUSDT"]},
+    )
+    assert resp.status_code == 404

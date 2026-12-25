@@ -129,6 +129,9 @@ class UpdateWatchlistRequest(BaseModel):
 class MergeWatchlistSymbolsRequest(BaseModel):
     symbols: list[str] = Field(min_length=1, max_length=100)
 
+class RemoveWatchlistSymbolsRequest(BaseModel):
+    symbols: list[str] = Field(min_length=1, max_length=100)
+
 
 class CreateStrategyRequest(BaseModel):
     """A saved entry/exit pair; both trees follow the alert expression contract."""

@@ -62,6 +62,12 @@ class MergeWatchlistSymbols:
     watchlist_id: str
     symbols: list[str]
 
+@dataclass(frozen=True)
+class RemoveWatchlistSymbols:
+    tenant_id: str
+    watchlist_id: str
+    symbols: list[str]
+
 
 @dataclass(frozen=True)
 class CreateChartWorkspace:

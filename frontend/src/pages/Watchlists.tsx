@@ -146,6 +146,9 @@ export default function Watchlists() {
   const [mergingId, setMergingId] = useState<string | null>(null);
   const [mergeText, setMergeText] = useState('');
   const [mergeBusy, setMergeBusy] = useState(false);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const [removeText, setRemoveText] = useState('');
+  const [removeBusy, setRemoveBusy] = useState(false);
   const [pairs, setPairs] = useState<CorrelationPair[]>([]);
   const [perfRows, setPerfRows] = useState<Record<string, ScreenerRow>>({});
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
@@ -341,6 +344,23 @@ export default function Watchlists() {
     }
   };
 
+  const removeSymbols = async (watchlist: Watchlist) => {
+    const symbols = removeText.split(/[\s,]+/).map((v) => v.trim().toUpperCase()).filter(Boolean);
+    if (!symbols.length) return;
+    setRemoveBusy(true);
+    try {
+      const updated = await client.removeWatchlistSymbols(watchlist.id, symbols);
+      setWatchlists((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
+      setRemovingId(null);
+      setRemoveText('');
+      flash('success', `Removed ${symbols.length} symbol(s) from ${watchlist.name}.`);
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'Could not remove symbols.');
+    } finally {
+      setRemoveBusy(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <header>
@@ -466,6 +486,7 @@ export default function Watchlists() {
                     <button type="button" aria-label={`Share ${watchlist.name}`} onClick={() => setSharing(watchlist)} className="min-h-10 rounded-lg border border-violet-800 px-3 text-sm text-violet-200 hover:bg-violet-950/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Share</button>
                     <button type="button" aria-label={`Edit ${watchlist.name}`} onClick={() => beginEdit(watchlist)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Edit</button>
                     <button type="button" aria-label={`Add symbols to ${watchlist.name}`} onClick={() => { setMergingId(mergingId === watchlist.id ? null : watchlist.id); setMergeText(''); }} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Add symbols</button>
+                    <button type="button" aria-label={`Remove symbols from ${watchlist.name}`} onClick={() => { setRemovingId(removingId === watchlist.id ? null : watchlist.id); setRemoveText(''); }} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Remove symbols</button>
                     <button type="button" aria-label={`Delete ${watchlist.name}`} onClick={() => void remove(watchlist)} className="min-h-10 rounded-lg border border-rose-900 px-3 text-sm text-rose-300 hover:bg-rose-950/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400">Delete</button>
                   </div>
                 </div>
@@ -484,6 +505,19 @@ export default function Watchlists() {
                     />
                     <button type="button" disabled={mergeBusy} onClick={() => void mergeSymbols(watchlist)} className="min-h-10 rounded-lg bg-violet-600 px-3 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50">{mergeBusy ? 'Adding…' : 'Add'}</button>
                     <button type="button" onClick={() => { setMergingId(null); setMergeText(''); }} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-300 hover:bg-gray-800">Cancel</button>
+                  </div>
+                )}
+                {removingId === watchlist.id && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <input
+                      aria-label={`Symbols to remove from ${watchlist.name}`}
+                      value={removeText}
+                      onChange={(e) => setRemoveText(e.target.value)}
+                      placeholder="BTCUSDT, ETHUSDT"
+                      className="min-h-10 flex-1 rounded-lg border border-gray-700 bg-gray-800 px-3 text-sm text-gray-100"
+                    />
+                    <button type="button" disabled={removeBusy} onClick={() => void removeSymbols(watchlist)} className="min-h-10 rounded-lg bg-rose-700 px-3 text-sm font-semibold text-white hover:bg-rose-600 disabled:opacity-50">{removeBusy ? 'Removing…' : 'Remove'}</button>
+                    <button type="button" onClick={() => { setRemovingId(null); setRemoveText(''); }} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-300 hover:bg-gray-800">Cancel</button>
                   </div>
                 )}
                 {watchlist.symbols.length > 0 && (
