@@ -923,12 +923,14 @@ export const client = {
     interval = '1h',
     days = 7,
     sigma = 2,
+    symbols?: string[],
   ): Promise<ScreenerSnapshot> {
     const p = new URLSearchParams({
       interval,
       days: String(days),
       sigma: String(sigma),
     });
+    if (symbols && symbols.length > 0) p.set('symbols', symbols.join(','));
     return api(`/v1/screener?${p}`);
   },
 
@@ -937,8 +939,10 @@ export const client = {
     days: number,
     sigma: number,
     format: 'csv' | 'json',
+    symbols?: string[],
   ): Promise<Blob> {
     const p = new URLSearchParams({ interval, days: String(days), sigma: String(sigma), format });
+    if (symbols && symbols.length > 0) p.set('symbols', symbols.join(','));
     const headers = new Headers();
     const session = loadSession();
     if (session) headers.set('Authorization', `Bearer ${session.accessToken}`);

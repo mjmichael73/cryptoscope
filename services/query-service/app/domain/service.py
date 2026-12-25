@@ -367,6 +367,7 @@ class QueryService:
         days: int = 7,
         sigma: float = screening.DEFAULT_SIGMA,
         to_ms: int | None = None,
+        symbols: list[str] | None = None,
     ) -> ScreenerResult:
         """Rank every tracked symbol from one candle read.
 
@@ -374,7 +375,8 @@ class QueryService:
         the same request means the same thing at every interval. ``sigma`` is
         the anomaly threshold: a symbol is flagged when its 24-hour return or
         its latest volume sits that many standard deviations away from its own
-        recent distribution.
+        recent distribution. When ``symbols`` is given, only those symbols are
+        included.
         """
         window_ms = screening.checked_window(interval, days)
         sigma = screening.checked_sigma(sigma)
@@ -386,10 +388,13 @@ class QueryService:
         series = await self._repo.screener_candles(
             tenant_id, interval, start_ms, end_ms
         )
+        wanted: set[str] | None = None
+        if symbols is not None:
+            wanted = {s.strip().upper() for s in symbols if s and s.strip()}
         rows = [
             screening.row_for(symbol, candles, interval, sigma)
             for symbol, candles in series.items()
-            if candles
+            if candles and (wanted is None or symbol.upper() in wanted)
         ]
         return ScreenerResult(
             interval=interval,

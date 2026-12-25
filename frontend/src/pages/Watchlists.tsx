@@ -1,7 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { client } from '../api/client';
 import ShareDialog from '../components/ShareDialog';
-import type { AssetSearchCoin, CorrelationPair, Watchlist } from '../types';
+import type { AssetSearchCoin, CorrelationPair, ScreenerRow, Watchlist } from '../types';
 
 /** Pairs at or above this coefficient are called out as concentration risk. */
 export const CONCENTRATION_THRESHOLD = 0.8;
@@ -143,6 +143,7 @@ export default function Watchlists() {
   const [success, setSuccess] = useState<string | null>(null);
   const [sharing, setSharing] = useState<Watchlist | null>(null);
   const [pairs, setPairs] = useState<CorrelationPair[]>([]);
+  const [perfRows, setPerfRows] = useState<Record<string, ScreenerRow>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -157,6 +158,28 @@ export default function Watchlists() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  // One filtered screener call covers every symbol across the user's watchlists.
+  useEffect(() => {
+    const symbols = Array.from(new Set(watchlists.flatMap((w) => w.symbols))).filter(Boolean);
+    if (symbols.length === 0) {
+      setPerfRows({});
+      return;
+    }
+    let cancelled = false;
+    client
+      .getScreener('1h', 7, 2, symbols)
+      .then((snap) => {
+        if (cancelled) return;
+        const map: Record<string, ScreenerRow> = {};
+        for (const row of snap.rows) map[row.symbol] = row;
+        setPerfRows(map);
+      })
+      .catch(() => {
+        /* performance snapshot is advisory */
+      });
+    return () => { cancelled = true; };
+  }, [watchlists]);
 
   // One correlation read covers every watchlist on the page. It is advisory:
   // a failure leaves the lists fully usable and shows nothing.
@@ -300,6 +323,39 @@ export default function Watchlists() {
                   {watchlist.symbols.map((symbol) => <span key={symbol} className="rounded-full bg-gray-800 px-3 py-1 font-mono text-xs text-gray-200">{symbol}</span>)}
                   {watchlist.symbols.length === 0 && <span className="text-sm text-gray-400">No symbols yet.</span>}
                 </div>
+                {watchlist.symbols.length > 0 && (
+                  <div className="mt-4 overflow-x-auto">
+                    <table className="min-w-full text-left text-xs" aria-label={`Performance for ${watchlist.name}`}>
+                      <thead className="text-gray-500">
+                        <tr>
+                          <th className="py-1 pr-4 font-medium">Symbol</th>
+                          <th className="py-1 pr-4 font-medium">Price</th>
+                          <th className="py-1 pr-4 font-medium">1h</th>
+                          <th className="py-1 pr-4 font-medium">24h</th>
+                          <th className="py-1 pr-4 font-medium">7d</th>
+                          <th className="py-1 font-medium">RSI</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-800/60 text-gray-300">
+                        {watchlist.symbols.map((symbol) => {
+                          const row = perfRows[symbol];
+                          const fmtPct = (v: number | null) => v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
+                          const cls = (v: number | null) => v == null ? 'text-gray-500' : v >= 0 ? 'text-emerald-400' : 'text-rose-400';
+                          return (
+                            <tr key={symbol}>
+                              <td className="py-1.5 pr-4 font-mono text-gray-200">{symbol}</td>
+                              <td className="py-1.5 pr-4 font-mono">{row ? row.close.toLocaleString() : '—'}</td>
+                              <td className={`py-1.5 pr-4 font-mono ${cls(row?.return_1h_pct ?? null)}`}>{fmtPct(row?.return_1h_pct ?? null)}</td>
+                              <td className={`py-1.5 pr-4 font-mono ${cls(row?.return_24h_pct ?? null)}`}>{fmtPct(row?.return_24h_pct ?? null)}</td>
+                              <td className={`py-1.5 pr-4 font-mono ${cls(row?.return_7d_pct ?? null)}`}>{fmtPct(row?.return_7d_pct ?? null)}</td>
+                              <td className="py-1.5 font-mono text-gray-300">{row?.rsi != null ? row.rsi.toFixed(1) : '—'}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </>
             )}
             {warning && (

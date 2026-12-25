@@ -267,3 +267,39 @@ async def test_screener_export_requires_tenant() -> None:
             params={"interval": "1h", "days": 7, "sigma": 2.0, "format": "csv"},
         )
     assert resp.status_code == 401
+
+
+async def test_screener_filters_to_requested_symbols() -> None:
+    end_ms = _now_ms()
+    repo = FakeReadRepository(
+        screener_series={
+            "BBB": _candles(_falling(), end_ms),
+            "AAA": _candles(_rising(), end_ms),
+            "CCC": _candles(_rising(), end_ms),
+        }
+    )
+
+    result = await QueryService(repo).screener(
+        TENANT_ID, "1h", 7, 2.0, to_ms=end_ms, symbols=["bbb", "CCC"]
+    )
+
+    assert [row.symbol for row in result.rows] == ["CCC", "BBB"]
+
+
+async def test_screener_route_accepts_symbols_filter() -> None:
+    end_ms = _now_ms()
+    repo = FakeReadRepository(
+        screener_series={
+            "BBB": _candles(_falling(), end_ms),
+            "AAA": _candles(_rising(), end_ms),
+        }
+    )
+
+    resp = await _get(
+        {"interval": "1h", "days": 7, "sigma": 2, "symbols": "AAA,bbb"},
+        repo,
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert {row["symbol"] for row in body["rows"]} == {"AAA", "BBB"}

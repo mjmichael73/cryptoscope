@@ -42,7 +42,7 @@ All reads are tenant-scoped through `query-service` (REST, some over gRPC) and p
 | Indicators, single and batched | `GET /v1/indicators`, `GET /v1/indicators/batch` — `sma`, `ema`, `rsi`, `macd` (+signal/histogram), Bollinger bands, `vwap`, `atr`, `volatility`, `stoch_k/d`, `williams_r`, `cci`, `obv`, `roc`, `cvd`, `taker_buy_ratio` |
 | Live candle streaming | `POST /v1/candles/stream-token`, `GET /v1/candles/stream` (SSE, up to 20 series per token) |
 | Historical replay | `GET /v1/replay` (paced SSE, optional trigger markers) |
-| Screener and anomalies | `GET /v1/screener`, `GET /v1/screener/export`, `GET /v1/anomalies`, `GET /v1/anomalies/stream` |
+| Screener and anomalies | `GET /v1/screener`, `GET /v1/screener/export`, `GET /v1/anomalies`, `GET /v1/anomalies/stream` | Screener supports an optional `symbols` filter (and export respects it) for watchlist-scoped snapshots |
 | Correlation and relative strength | `GET /v1/correlation` (matrix, clusters, benchmark excess) |
 | Derivatives history | `GET /v1/derivatives` (funding, open interest, long/short samples; charted in the Funding & derivatives panel) |
 | Funding arbitrage ranking | `GET /v1/funding-arbitrage`, `GET /v1/funding-arbitrage/export` (newest sample per perpetual ranked by absolute annualized funding; CSV/JSON export; shown as a Screener panel) |
@@ -58,7 +58,7 @@ The Market Data page renders the candle chart with overlays and panes, depth lad
 
 | Capability | Endpoint(s) | UI |
 | --- | --- | --- |
-| Watchlist CRUD | `/v1/watchlists` (+ `/{id}`) | Watchlists page, with a concentration warning when two symbols correlate at 0.80+ |
+| Watchlist CRUD | `/v1/watchlists` (+ `/{id}`) | Watchlists page, with a per-watchlist performance snapshot (filtered screener) and a concentration warning when two symbols correlate at 0.80+ |
 | Saved chart workspaces | `/v1/chart-workspaces` (+ `/{id}`) | Market Data page |
 | Chart notes (journal) | `/v1/chart-notes` (+ `/{id}`), `GET /v1/journal-insights` | Market Data notes panel |
 | Share links | `POST/GET /v1/shares`, `DELETE /v1/shares/{id}`, public `GET /v1/public/shares/{token}` | Share dialog; `/share/:token` renders a signed snapshot without login |

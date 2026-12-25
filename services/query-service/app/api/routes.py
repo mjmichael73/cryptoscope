@@ -264,6 +264,17 @@ async def get_indicators(
     )
 
 
+def _parse_symbols(symbols: str | None) -> list[str] | None:
+    if symbols is None:
+        return None
+    parts = [p.strip().upper() for p in symbols.split(",") if p.strip()]
+    if not parts:
+        return None
+    if len(parts) > 100:
+        raise HTTPException(status_code=422, detail="symbols must contain at most 100 entries")
+    return parts
+
+
 @router.get("/screener", response_model=ScreenerOut)
 async def get_screener(
     request: Request,
@@ -271,13 +282,15 @@ async def get_screener(
     interval: IntervalParam = "1h",
     days: int = Query(default=7, ge=1, le=screening.MAX_DAYS),
     sigma: float = Query(default=screening.DEFAULT_SIGMA),
+    symbols: str | None = Query(default=None, description="Comma-separated symbols to include"),
 ) -> ScreenerOut:
     """Rank every tracked symbol from one tenant-scoped candle read.
 
     ``sigma`` is the anomaly threshold in standard deviations against each
-    symbol's own recent distribution.
+    symbol's own recent distribution. When ``symbols`` is given, only those
+    symbols are returned.
     """
-    result = await _service(request).screener(tenant.id, interval, days, sigma)
+    result = await _service(request).screener(tenant.id, interval, days, sigma, symbols=_parse_symbols(symbols))
     return ScreenerOut(
         interval=result.interval,
         sigma=result.sigma,
@@ -309,10 +322,11 @@ async def export_screener(
     interval: IntervalParam = "1h",
     days: int = Query(default=7, ge=1, le=screening.MAX_DAYS),
     sigma: float = Query(default=screening.DEFAULT_SIGMA),
+    symbols: str | None = Query(default=None, description="Comma-separated symbols to include"),
     fmt: str = Query(default="csv", alias="format"),
 ) -> Response:
     """Download the screener snapshot as CSV or JSON."""
-    result = await _service(request).screener(tenant.id, interval, days, sigma)
+    result = await _service(request).screener(tenant.id, interval, days, sigma, symbols=_parse_symbols(symbols))
     rows = [
         {
             "symbol": row.symbol,
