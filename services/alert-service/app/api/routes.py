@@ -13,7 +13,7 @@ from cryptoscope_shared.comparators import spread_pair_required, validate_rule_p
 from cryptoscope_shared.expressions import ExpressionError, canonical_expression, expression_symbols, primary_condition
 from cryptoscope_shared.tenant import TenantIdentity
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.deps import require_tenant
@@ -1515,6 +1515,28 @@ async def export_triggers(
     for row in rows:
         writer.writerow(row)
     return Response(content=output.getvalue(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=triggers.csv"})
+
+
+@router.post("/v1/triggers/ack-all")
+async def acknowledge_all_triggers(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    rule_id: str | None = None,
+    symbol: str | None = None,
+) -> dict[str, int]:
+    """Acknowledge all unacknowledged triggers for the tenant (optionally filtered)."""
+    async with session_factory() as session:
+        stmt = update(AlertTriggerModel).where(
+            AlertTriggerModel.tenant_id == tenant.id,
+            AlertTriggerModel.acknowledged.is_(False),
+        )
+        if rule_id:
+            stmt = stmt.where(AlertTriggerModel.rule_id == rule_id)
+        if symbol:
+            stmt = stmt.where(AlertTriggerModel.symbol == symbol.strip().upper())
+        result = await session.execute(stmt.values(acknowledged=True))
+        await session.commit()
+        return {"acknowledged": int(result.rowcount or 0)}
 
 
 @router.post("/v1/triggers/{trigger_id}/ack", response_model=AlertTriggerOut)

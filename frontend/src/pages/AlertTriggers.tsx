@@ -93,6 +93,19 @@ export default function AlertTriggers() {
     }
   };
 
+  const ackAll = async () => {
+    setAckingId('__all__');
+    try {
+      const res = await client.ackAllTriggers();
+      setClearMessage(`${res.acknowledged} trigger${res.acknowledged === 1 ? '' : 's'} acknowledged`);
+      await load();
+    } catch {
+      setClearMessage('Triggers could not be acknowledged.');
+    } finally {
+      setAckingId(null);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64 text-gray-500">
@@ -116,6 +129,14 @@ export default function AlertTriggers() {
           </p>
         </div>
         <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={ackingId === '__all__' || unackedCount === 0}
+            className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:border-violet-500 disabled:opacity-50"
+            onClick={() => void ackAll()}
+          >
+            {ackingId === '__all__' ? 'Acknowledging…' : 'Acknowledge all'}
+          </button>
           <button type="button" className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:border-violet-500" onClick={() => {
             void client.exportTriggers('csv').then((blob) => { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'alert-triggers.csv'; a.click(); URL.revokeObjectURL(url); });
           }}>Export CSV</button>

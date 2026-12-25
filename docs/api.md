@@ -178,6 +178,7 @@ A rule may also carry one paper action: `paper_action` (`buy` or `sell`) plus `p
 | `GET /v1/triggers` | List the caller's triggers; accepts `limit` (default 50) |
 | `GET /v1/alert-insights` | Roll the caller's triggers up over a window; `days` optional (1–90, default 30) |
 | `POST /v1/triggers/{trigger_id}/ack` | Acknowledge one of the caller's triggers; another tenant's trigger is `404` |
+| `POST /v1/triggers/ack-all` | Acknowledge all of the caller's unacknowledged triggers; optional `rule_id` and `symbol` filters; returns `{"acknowledged": <count>}` |
 | `DELETE /v1/triggers?acknowledged_only=true` | Delete the caller's triggers, or acknowledged ones only |
 | `POST /v1/alert-rules/{rule_id}/backtests` | Queue a replay of one of the caller's rules over stored candles; returns `202` with the run |
 | `POST /v1/alert-rules/{rule_id}/replay-triggers` | Evaluate one of the caller's rules synchronously for replay markers; body `{ "from_ms", "to_ms" }` → `{ "rule_id", "symbol", "interval", "from_ms", "to_ms", "bars", "trigger_count", "triggers": [{ "open_time_ms", "close", "value", "matched_symbol"? }] }`; another tenant's rule is `404`, and a reversed window, future `to_ms`, or range over the bar limit is `422` |

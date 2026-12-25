@@ -1347,6 +1347,14 @@ export const client = {
     return alertApi(`/v1/triggers/${encodeURIComponent(triggerId)}/ack`, { method: 'POST' });
   },
 
+  ackAllTriggers(filters?: { rule_id?: string; symbol?: string }): Promise<{ acknowledged: number }> {
+    const p = new URLSearchParams();
+    if (filters?.rule_id) p.set('rule_id', filters.rule_id);
+    if (filters?.symbol) p.set('symbol', filters.symbol);
+    const q = p.toString();
+    return alertApi(`/v1/triggers/ack-all${q ? `?${q}` : ''}`, { method: 'POST' });
+  },
+
   getAlertInsights(days = 30): Promise<AlertInsights> {
     return alertApi(`/v1/alert-insights?days=${days}`);
   },
