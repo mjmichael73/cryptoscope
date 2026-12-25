@@ -24,6 +24,7 @@ from app.api.schemas import (
     AlertPreviewOut,
     AlertPreviewRequest,
     AlertRuleOut,
+    AlertTriggerMarkerOut,
     AlertTriggerOut,
     BackfillJobOut,
     BackfillRequest,
@@ -72,18 +73,20 @@ from app.api.schemas import (
     StrategyFillOut,
     StrategyTradeOut,
     SymbolInsightOut,
+    TriggerMarkerReportOut,
 )
 from app.domain import insights, optimizer, strategy_optimizer
 from app.domain.backtest import MAX_BARS, bar_count
 from app.domain.paper_analytics import compute_benchmark
 from app.domain.strategy import simulate
 from app.domain.strategy_compare import rank_comparisons
+from app.domain.trigger_markers import MAX_MARKERS, build_trigger_markers
 from app.domain.notifications import (
     DigestSchedule,
     NotificationConfigError,
     QuietHours,
 )
-from app.infra import market_digest_store, notification_store, optimization_store
+from app.infra import market_digest_store, notification_store, optimization_store, trigger_marker_store
 from app.infra.backfill import INTERVAL_MS, compute_window, fetch_closes
 from app.infra.backfill_store import (
     cancel_job,
@@ -1489,6 +1492,37 @@ async def list_triggers(
         )
         result = await session.execute(query)
         return [_trigger_out(trigger) for trigger in result.scalars().all()]
+
+
+@router.get("/v1/trigger-markers", response_model=TriggerMarkerReportOut)
+async def list_trigger_markers(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    symbol: str = Query(min_length=1, max_length=32),
+    from_ms: int = Query(default=0, ge=0),
+    to_ms: int = Query(default=2**63 - 1, gt=0),
+    limit: int = Query(default=MAX_MARKERS, ge=1, le=MAX_MARKERS),
+) -> TriggerMarkerReportOut:
+    """Recent tenant alert triggers for one symbol, for chart markers.
+
+    Markers are returned oldest first and bounded so the chart never draws an
+    unbounded overlay; another tenant's triggers are never loaded.
+    """
+    normalized = symbol.strip().upper()
+    if from_ms > to_ms:
+        raise HTTPException(status_code=422, detail="from_ms must not be after to_ms")
+    async with session_factory() as session:
+        rows = await trigger_marker_store.load_trigger_markers(
+            session, tenant.id, normalized, from_ms, to_ms, limit
+        )
+    markers = build_trigger_markers(
+        rows, symbol=normalized, from_ms=from_ms, to_ms=to_ms, limit=limit
+    )
+    return TriggerMarkerReportOut(
+        symbol=normalized,
+        count=len(markers),
+        markers=[AlertTriggerMarkerOut(**marker.__dict__) for marker in markers],
+    )
 
 
 @router.get("/v1/triggers/export")

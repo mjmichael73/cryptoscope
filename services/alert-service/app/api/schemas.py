@@ -655,3 +655,21 @@ class MarketDigestOut(BaseModel):
 
 class MarketDigestDetailOut(MarketDigestOut):
     content: str
+
+
+class AlertTriggerMarkerOut(BaseModel):
+    id: str
+    rule_id: str
+    symbol: str
+    comparator: str
+    threshold: float
+    current_value: float
+    price: float
+    triggered_at_ms: int
+    interval: str
+
+
+class TriggerMarkerReportOut(BaseModel):
+    symbol: str
+    count: int
+    markers: list[AlertTriggerMarkerOut]

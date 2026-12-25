@@ -12,6 +12,7 @@ import {
   YAxis,
 } from "recharts";
 import { alignPrintsToCandles, largestPrintPerCandle, paperFillMarkers } from "../lib/prints";
+import { alertTriggerMarkerPoints } from "../lib/triggerMarkers";
 import {
   eventLines,
   patternLines,
@@ -19,6 +20,7 @@ import {
   trendlineLines,
 } from "../lib/priceActionOverlays";
 import type {
+  AlertTriggerMarker,
   BacktestTrigger,
   Candle,
   CandlePattern,
@@ -59,6 +61,8 @@ interface Props {
   prints?: LargePrint[];
   /** Paper fills across the tenant's portfolios, drawn at their fill price. */
   paperFills?: PaperFillMarker[];
+  /** Tenant alert triggers drawn at the value that fired the rule. */
+  alertTriggers?: AlertTriggerMarker[];
   /** Clustered support and resistance prices drawn as horizontal lines. */
   levels?: PriceLevel[];
   /** Candlestick pattern hits drawn as markers on their bar. */
@@ -115,6 +119,7 @@ export default function CandleChart({
   overlays = [],
   prints = [],
   paperFills = [],
+  alertTriggers = [],
   levels = [],
   patterns = [],
   notes = [],
@@ -130,6 +135,7 @@ export default function CandleChart({
   const printPoints = largestPrintPerCandle(alignPrintsToCandles(candles, prints));
   // Paper fills use the same candle bucketing; one marker per side per bar.
   const fillPoints = paperFillMarkers(candles, paperFills);
+  const alertPoints = alertTriggerMarkerPoints(candles, alertTriggers);
   // Markers are keyed by candle open time, so a trigger is only drawn when its
   // candle is part of the requested range.
   const markerCloseByOpen = new Map(
@@ -179,6 +185,7 @@ export default function CandleChart({
       large_sell: printPoints.sell.get(c.open_time_ms)?.price,
       paper_buy: fillPoints.buy.get(c.open_time_ms)?.price,
       paper_sell: fillPoints.sell.get(c.open_time_ms)?.price,
+      alert_trigger_price: alertPoints.get(c.open_time_ms),
       pattern_bullish: patternByOpen.get(c.open_time_ms)?.bullish,
       pattern_bearish: patternByOpen.get(c.open_time_ms)?.bearish,
       pattern_neutral: patternByOpen.get(c.open_time_ms)?.neutral,
@@ -359,6 +366,17 @@ export default function CandleChart({
             name="Paper sell"
             fill="#f87171"
             shape="star"
+            isAnimationActive={false}
+          />
+        )}
+        {alertPoints.size > 0 && (
+          <Scatter
+            dataKey="alert_trigger_price"
+            name="Alert trigger"
+            fill="#f472b6"
+            stroke="#0f172a"
+            strokeWidth={1}
+            shape="diamond"
             isAnimationActive={false}
           />
         )}

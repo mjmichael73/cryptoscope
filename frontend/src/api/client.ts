@@ -80,6 +80,7 @@ import type {
   PortfolioRisk,
   PortfolioSnapshot,
   PortfolioStress,
+  TriggerMarkerReport,
   PortfolioSide,
   PortfolioValuation,
   PriceActionReport,
@@ -1370,6 +1371,17 @@ export const client = {
     const p = new URLSearchParams({ limit: String(limit) });
     if (tenantId) p.set('tenant_id', tenantId);
     return alertApi(`/v1/triggers?${p}`);
+  },
+
+  listTriggerMarkers(
+    symbol: string,
+    options: { from_ms?: number; to_ms?: number; limit?: number } = {},
+  ): Promise<TriggerMarkerReport> {
+    const p = new URLSearchParams({ symbol });
+    if (options.from_ms !== undefined) p.set('from_ms', String(options.from_ms));
+    if (options.to_ms !== undefined) p.set('to_ms', String(options.to_ms));
+    if (options.limit !== undefined) p.set('limit', String(options.limit));
+    return api(`/v1/trigger-markers?${p}`);
   },
 
   exportTriggers(format: 'csv' | 'json', limit = 1000): Promise<Blob> {

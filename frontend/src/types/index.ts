@@ -2166,3 +2166,22 @@ export interface PortfolioStress {
   pnl_pct: number;
   missing_symbols: string[];
 }
+
+/** A tenant's alert trigger aligned to a chart candle. */
+export interface AlertTriggerMarker {
+  id: string;
+  rule_id: string;
+  symbol: string;
+  comparator: string;
+  threshold: number;
+  current_value: number;
+  price: number;
+  triggered_at_ms: number;
+  interval: string;
+}
+
+export interface TriggerMarkerReport {
+  symbol: string;
+  count: number;
+  markers: AlertTriggerMarker[];
+}

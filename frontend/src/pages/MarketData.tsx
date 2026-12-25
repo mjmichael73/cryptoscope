@@ -47,6 +47,7 @@ import { MIN_BASELINE_POINTS, spreadStats, type SpreadStats } from "../lib/sprea
 import { anchoredVwapOverlays } from "../lib/anchoredVwap";
 import { priceActionForSeries } from "../lib/priceActionOverlays";
 import type {
+  AlertTriggerMarker,
   AnchoredVwapSeries,
   Candle,
   CandlePattern,
@@ -178,6 +179,10 @@ export default function MarketData() {
   // fetched only while shown.
   const [paperFills, setPaperFills] = useState<PaperFillMarker[]>([]);
   const [showPaperFills, setShowPaperFills] = useState(false);
+  // Alert triggers are tenant-owned, so they default to off and are fetched
+  // only while the overlay is shown, bounded to the chart's candle window.
+  const [alertTriggers, setAlertTriggers] = useState<AlertTriggerMarker[]>([]);
+  const [showAlertTriggers, setShowAlertTriggers] = useState(false);
   // The report feeds both the panel and the chart overlays, so the page
   // owns the fetch and the overlay toggles.
   const [priceAction, setPriceAction] = useState<PriceActionReport | null>(null);
@@ -275,6 +280,20 @@ export default function MarketData() {
     }
   }, [symbol]);
 
+  const loadAlertTriggers = useCallback(async () => {
+    const fromMs = initialCandles[0]?.open_time_ms;
+    const toMs = initialCandles[initialCandles.length - 1]?.open_time_ms;
+    try {
+      const report = await client.listTriggerMarkers(symbol, {
+        from_ms: fromMs,
+        to_ms: toMs === undefined ? undefined : toMs + 60_000,
+      });
+      setAlertTriggers(report.markers);
+    } catch {
+      // Keep the previous markers on a transient failure.
+    }
+  }, [symbol, initialCandles]);
+
   // Support and resistance levels are clustered from the same candle series
   // the chart draws; a failure keeps the previous lines instead of clearing them.
   const loadLevels = useCallback(async () => {
@@ -371,6 +390,13 @@ export default function MarketData() {
     const timer = window.setInterval(() => void loadPaperFills(), 60_000);
     return () => window.clearInterval(timer);
   }, [showPaperFills, loadPaperFills, symbol]);
+
+  useEffect(() => {
+    if (!showAlertTriggers || !symbol) return;
+    void loadAlertTriggers();
+    const timer = window.setInterval(() => void loadAlertTriggers(), 60_000);
+    return () => window.clearInterval(timer);
+  }, [showAlertTriggers, loadAlertTriggers, symbol]);
 
   // Saved views are tenant configuration; a failed list keeps the previous
   // options instead of clearing the picker.
@@ -738,6 +764,16 @@ export default function MarketData() {
           <label className="flex items-center gap-2 text-xs text-gray-400">
             <input
               type="checkbox"
+              aria-label="Alert triggers"
+              checked={showAlertTriggers}
+              onChange={() => setShowAlertTriggers((previous) => !previous)}
+              className="accent-violet-500"
+            />
+            Alert triggers
+          </label>
+          <label className="flex items-center gap-2 text-xs text-gray-400">
+            <input
+              type="checkbox"
               aria-label="Anchored VWAP"
               checked={showAnchoredVwap}
               onChange={() => setShowAnchoredVwap((previous) => !previous)}
@@ -781,6 +817,7 @@ export default function MarketData() {
             ]}
             prints={showPrints ? prints : []}
             paperFills={showPaperFills ? paperFills : []}
+            alertTriggers={showAlertTriggers ? alertTriggers : []}
             levels={priceLevels}
             patterns={showPatterns ? candlePatterns : []}
             notes={chartNotes}
