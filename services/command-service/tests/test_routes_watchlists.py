@@ -285,3 +285,25 @@ async def test_duplicate_watchlist_is_idempotent(client: AsyncClient, db) -> Non
     assert first.status_code == 201
     assert second.status_code == 201
     assert first.json()["id"] == second.json()["id"]
+
+async def test_merge_watchlist_symbols_adds_and_dedupes(client: AsyncClient, db) -> None:
+    await _seed(db, _watchlist("wl-merge-1", DEMO_TENANT, "Majors", ["BTCUSDT"]))
+    resp = await client.post(
+        "/v1/watchlists/wl-merge-1/symbols",
+        headers=HEADERS,
+        json={"symbols": ["ethusdt", "BTCUSDT", "SOLUSDT"]},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["symbols"] == ["BTCUSDT", "ETHUSDT", "SOLUSDT"]
+
+
+async def test_merge_watchlist_symbols_other_tenant_returns_404(client: AsyncClient, db) -> None:
+    await _seed(db, _watchlist("wl-merge-2", OTHER_TENANT, "Theirs", ["BTCUSDT"]))
+    resp = await client.post(
+        "/v1/watchlists/wl-merge-2/symbols",
+        headers=HEADERS,
+        json={"symbols": ["ETHUSDT"]},
+    )
+    assert resp.status_code == 404
+

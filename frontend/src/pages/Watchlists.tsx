@@ -143,6 +143,9 @@ export default function Watchlists() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [sharing, setSharing] = useState<Watchlist | null>(null);
+  const [mergingId, setMergingId] = useState<string | null>(null);
+  const [mergeText, setMergeText] = useState('');
+  const [mergeBusy, setMergeBusy] = useState(false);
   const [pairs, setPairs] = useState<CorrelationPair[]>([]);
   const [perfRows, setPerfRows] = useState<Record<string, ScreenerRow>>({});
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
@@ -321,6 +324,23 @@ export default function Watchlists() {
     }
   };
 
+  const mergeSymbols = async (watchlist: Watchlist) => {
+    const symbols = mergeText.split(/[\s,]+/).map((v) => v.trim().toUpperCase()).filter(Boolean);
+    if (!symbols.length) return;
+    setMergeBusy(true);
+    setError(null);
+    try {
+      const updated = await client.mergeWatchlistSymbols(watchlist.id, symbols);
+      setWatchlists((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
+      setMergeText('');
+      setMergingId(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add symbols');
+    } finally {
+      setMergeBusy(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <header>
@@ -445,6 +465,7 @@ export default function Watchlists() {
                     <button type="button" aria-label={`Duplicate ${watchlist.name}`} disabled={duplicatingId === watchlist.id} onClick={() => void duplicate(watchlist)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">{duplicatingId === watchlist.id ? 'Duplicating…' : 'Duplicate'}</button>
                     <button type="button" aria-label={`Share ${watchlist.name}`} onClick={() => setSharing(watchlist)} className="min-h-10 rounded-lg border border-violet-800 px-3 text-sm text-violet-200 hover:bg-violet-950/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Share</button>
                     <button type="button" aria-label={`Edit ${watchlist.name}`} onClick={() => beginEdit(watchlist)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Edit</button>
+                    <button type="button" aria-label={`Add symbols to ${watchlist.name}`} onClick={() => { setMergingId(mergingId === watchlist.id ? null : watchlist.id); setMergeText(''); }} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Add symbols</button>
                     <button type="button" aria-label={`Delete ${watchlist.name}`} onClick={() => void remove(watchlist)} className="min-h-10 rounded-lg border border-rose-900 px-3 text-sm text-rose-300 hover:bg-rose-950/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400">Delete</button>
                   </div>
                 </div>
@@ -452,6 +473,19 @@ export default function Watchlists() {
                   {watchlist.symbols.map((symbol) => <span key={symbol} className="rounded-full bg-gray-800 px-3 py-1 font-mono text-xs text-gray-200">{symbol}</span>)}
                   {watchlist.symbols.length === 0 && <span className="text-sm text-gray-400">No symbols yet.</span>}
                 </div>
+                {mergingId === watchlist.id && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <input
+                      aria-label={`Symbols to add to ${watchlist.name}`}
+                      value={mergeText}
+                      onChange={(e) => setMergeText(e.target.value)}
+                      placeholder="BTCUSDT, ETHUSDT"
+                      className="min-h-10 flex-1 rounded-lg border border-gray-700 bg-gray-800 px-3 text-sm text-gray-100"
+                    />
+                    <button type="button" disabled={mergeBusy} onClick={() => void mergeSymbols(watchlist)} className="min-h-10 rounded-lg bg-violet-600 px-3 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50">{mergeBusy ? 'Adding…' : 'Add'}</button>
+                    <button type="button" onClick={() => { setMergingId(null); setMergeText(''); }} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-300 hover:bg-gray-800">Cancel</button>
+                  </div>
+                )}
                 {watchlist.symbols.length > 0 && (
                   <div className="mt-4 overflow-x-auto">
                     <table className="min-w-full text-left text-xs" aria-label={`Performance for ${watchlist.name}`}>

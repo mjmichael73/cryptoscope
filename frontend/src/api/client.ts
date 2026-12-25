@@ -1108,6 +1108,13 @@ export const client = {
     });
   },
 
+  mergeWatchlistSymbols(id: string, symbols: string[]): Promise<Watchlist> {
+    return api(`/v1/watchlists/${encodeURIComponent(id)}/symbols`, {
+      method: 'POST',
+      body: JSON.stringify({ symbols }),
+    });
+  },
+
   deleteWatchlist(id: string): Promise<void> {
     return api(`/v1/watchlists/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },

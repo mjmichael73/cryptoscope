@@ -77,6 +77,7 @@ from app.api.schemas import (
     StrategyOut,
     UpdatePortfolioPositionRequest,
     UpdateWatchlistRequest,
+    MergeWatchlistSymbolsRequest,
     WatchlistOut,
 )
 from app.domain import copilot, watchlist_import
@@ -104,6 +105,7 @@ from app.domain.commands import (
     UpdatePortfolio,
     UpdatePortfolioPosition,
     UpdateWatchlist,
+    MergeWatchlistSymbols,
 )
 from app.domain.errors import NotFoundError, RateLimitedError, ValidationError
 from app.domain.models import (
@@ -449,6 +451,29 @@ async def update_watchlist(
             tenant_id=tenant.id,
             watchlist_id=watchlist_id,
             name=body.name,
+            symbols=body.symbols,
+        )
+    )
+    return WatchlistOut(
+        id=watchlist.id,
+        tenant_id=watchlist.tenant_id,
+        name=watchlist.name,
+        symbols=list(watchlist.symbols),
+        created_at=watchlist.created_at,
+    )
+
+
+@router.post("/watchlists/{watchlist_id}/symbols", response_model=WatchlistOut)
+async def merge_watchlist_symbols(
+    watchlist_id: str,
+    body: MergeWatchlistSymbolsRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> WatchlistOut:
+    watchlist = await service.merge_watchlist_symbols(
+        MergeWatchlistSymbols(
+            tenant_id=tenant.id,
+            watchlist_id=watchlist_id,
             symbols=body.symbols,
         )
     )
