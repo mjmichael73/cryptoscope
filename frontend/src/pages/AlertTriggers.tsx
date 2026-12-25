@@ -108,11 +108,21 @@ export default function AlertTriggers() {
 
   return (
     <div className="space-y-6 max-w-5xl">
-      <div>
-        <h2 className="text-xl font-bold">Alert Triggers</h2>
-        <p className="text-sm text-gray-500 mt-1">
-          History of triggered alert events — acknowledge events once handled
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold">Alert Triggers</h2>
+          <p className="text-sm text-gray-500 mt-1">
+            History of triggered alert events — acknowledge events once handled
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:border-violet-500" onClick={() => {
+            void client.exportTriggers('csv').then((blob) => { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'alert-triggers.csv'; a.click(); URL.revokeObjectURL(url); });
+          }}>Export CSV</button>
+          <button type="button" className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:border-violet-500" onClick={() => {
+            void client.exportTriggers('json').then((blob) => { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'alert-triggers.json'; a.click(); URL.revokeObjectURL(url); });
+          }}>Export JSON</button>
+        </div>
       </div>
 
       <AlertInsightsPanel days={30} />

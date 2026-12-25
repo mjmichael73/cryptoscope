@@ -1279,6 +1279,11 @@ export const client = {
     return alertApi(`/v1/triggers?${p}`);
   },
 
+  exportTriggers(format: 'csv' | 'json', limit = 1000): Promise<Blob> {
+    const p = new URLSearchParams({ format, limit: String(limit) });
+    return apiBlob(`/v1/triggers/export?${p}`);
+  },
+
   clearTriggers(acknowledgedOnly: boolean): Promise<{ deleted: number }> {
     return alertApi(`/v1/triggers?acknowledged_only=${acknowledgedOnly}`, { method: 'DELETE' });
   },

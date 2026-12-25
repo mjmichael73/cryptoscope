@@ -1443,6 +1443,35 @@ async def list_triggers(
         return [_trigger_out(trigger) for trigger in result.scalars().all()]
 
 
+@router.get("/v1/triggers/export")
+async def export_triggers(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    limit: int = 1000,
+    format: str = "csv",
+) -> Response:
+    limit = max(1, min(limit, 10000))
+    if format not in ("csv", "json"):
+        raise HTTPException(status_code=400, detail="format must be csv or json")
+    async with session_factory() as session:
+        result = await session.execute(
+            select(AlertTriggerModel)
+            .where(AlertTriggerModel.tenant_id == tenant.id)
+            .order_by(AlertTriggerModel.triggered_at.desc())
+            .limit(limit)
+        )
+        rows = [_trigger_out(trigger).model_dump(mode="json") for trigger in result.scalars().all()]
+    if format == "json":
+        return Response(content=json.dumps(rows), media_type="application/json")
+    output = io.StringIO()
+    fieldnames = ["id","rule_id","symbol","comparator","threshold","current_value","triggered_at","acknowledged","interval"]
+    writer = csv.DictWriter(output, fieldnames=fieldnames, extrasaction="ignore")
+    writer.writeheader()
+    for row in rows:
+        writer.writerow(row)
+    return Response(content=output.getvalue(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=triggers.csv"})
+
+
 @router.post("/v1/triggers/{trigger_id}/ack", response_model=AlertTriggerOut)
 async def acknowledge_trigger(
     trigger_id: str,
