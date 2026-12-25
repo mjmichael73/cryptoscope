@@ -58,7 +58,7 @@ def _split_symbols(value: str) -> list[str]:
 def _parse_json(text: str, name: str | None) -> tuple[str, list[str]]:
     try:
         payload = json.loads(text)
-    except json.JSONDecodeError as exc:
+    except json.JSONDecodeError:
         raise ValueError("invalid JSON content") from None
     if isinstance(payload, dict):
         list_name = name if name is not None else payload.get("name")
