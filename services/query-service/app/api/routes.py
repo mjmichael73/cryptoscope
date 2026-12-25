@@ -80,6 +80,8 @@ from app.api.schemas import (
     MomentumRowOut,
     MomentumRotationOut,
     BreakoutRowOut,
+    BreadthMoverOut,
+    MarketBreadthOut,
     BreakoutReportOut,
     MonteCarloOut,
     MonteCarloStepOut,
@@ -2032,6 +2034,38 @@ async def get_breakouts(
             for r in result.rows
         ],
     )
+
+@router.get("/market-breadth", response_model=MarketBreadthOut)
+async def get_market_breadth(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbols: str | None = None,
+    interval: IntervalParam = "1h",
+    lookback_days: int = Query(default=1, ge=1, le=30),
+    to_ms: int | None = Query(default=None),
+) -> MarketBreadthOut:
+    """Summarize advancers/decliners and momentum for a bounded symbol set."""
+    names = _parse_symbols(symbols) if symbols is not None else None
+    result = await _service(request).market_breadth(tenant.id, names, interval, lookback_days, to_ms)
+    def mover(m):
+        if m is None:
+            return None
+        return BreadthMoverOut(symbol=m.symbol, return_pct=m.return_pct, close=m.close, volume=m.volume)
+    return MarketBreadthOut(
+        interval=result.interval,
+        lookback_days=result.lookback_days,
+        from_ms=result.from_ms,
+        to_ms=result.to_ms,
+        symbols_evaluated=result.symbols_evaluated,
+        advancers=result.advancers,
+        decliners=result.decliners,
+        unchanged=result.unchanged,
+        avg_return_pct=result.avg_return_pct,
+        total_volume=result.total_volume,
+        top_gainer=mover(result.top_gainer),
+        top_loser=mover(result.top_loser),
+    )
+
 
 
 @router.post("/position-sizing", response_model=PositionSizingOut)

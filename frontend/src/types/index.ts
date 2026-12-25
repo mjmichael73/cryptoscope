@@ -563,6 +563,28 @@ export interface BreakoutReport {
   rows: BreakoutRow[];
 }
 
+export interface BreadthMover {
+  symbol: string;
+  return_pct: number;
+  close: number;
+  volume: number;
+}
+
+export interface MarketBreadth {
+  interval: string;
+  lookback_days: number;
+  from_ms: number;
+  to_ms: number;
+  symbols_evaluated: number;
+  advancers: number;
+  decliners: number;
+  unchanged: number;
+  avg_return_pct: number | null;
+  total_volume: number;
+  top_gainer: BreadthMover | null;
+  top_loser: BreadthMover | null;
+}
+
 export interface PositionSizingRequest {
   symbol: string;
   interval?: string;

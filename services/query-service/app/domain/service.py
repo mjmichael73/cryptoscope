@@ -46,6 +46,7 @@ from app.domain import (
     portfolio_risk,
     portfolio_stress,
     breakouts,
+    market_breadth,
     position_sizing,
     regime,
     replay,
@@ -1824,6 +1825,38 @@ class QueryService:
             to_ms=end_ms,
             rows=breakouts.build(normalized, candles_by_symbol, lookback),
         )
+
+    async def market_breadth(
+        self,
+        tenant_id: str,
+        symbols: list[str] | None = None,
+        interval: str = "1h",
+        lookback_days: int = market_breadth.DEFAULT_LOOKBACK_DAYS,
+        to_ms: int | None = None,
+    ) -> market_breadth.MarketBreadth:
+        """Summarize advancers/decliners and average return for a symbol set."""
+        self._check_interval(interval)
+        if not isinstance(lookback_days, int) or isinstance(lookback_days, bool):
+            raise ValidationError("lookback_days must be an integer")
+        if lookback_days < 1 or lookback_days > market_breadth.MAX_LOOKBACK_DAYS:
+            raise ValidationError(
+                f"lookback_days must be between 1 and {market_breadth.MAX_LOOKBACK_DAYS}"
+            )
+        end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
+        if end_ms < 0:
+            raise ValidationError("to_ms must not be negative")
+        raw = await self._repo.symbols(tenant_id) if symbols is None else symbols
+        normalized = list(dict.fromkeys(s.strip().upper() for s in raw if s.strip()))
+        if len(normalized) > market_breadth.MAX_SYMBOLS:
+            raise ValidationError(f"at most {market_breadth.MAX_SYMBOLS} symbols are supported")
+        from_ms = market_breadth.bounded_from_ms(end_ms, interval, lookback_days)
+        candles_by_symbol: dict[str, list[Candle]] = {}
+        for symbol in normalized:
+            candles_by_symbol[symbol] = await self._repo.candles(
+                tenant_id, symbol, interval, from_ms, to_ms
+            )
+        return market_breadth.build(normalized, candles_by_symbol, interval, lookback_days, from_ms, end_ms)
+
 
     async def position_sizing(
         self,

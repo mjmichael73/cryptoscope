@@ -58,6 +58,7 @@ import type {
   MarketDigestDetail,
   MarketDigestSettings,
   MomentumRotationResponse,
+  MarketBreadth,
   PositionSizingRequest,
   PositionSizingResponse,
   MonteCarloReport,
@@ -1015,6 +1016,12 @@ export const client = {
     const p = new URLSearchParams({ interval, lookback: String(lookback) });
     if (symbols && symbols.length > 0) p.set('symbols', symbols.join(','));
     return api(`/v1/breakouts?${p}`);
+  },
+
+  getMarketBreadth(interval = '1h', lookbackDays = 1, symbols?: string[]): Promise<MarketBreadth> {
+    const p = new URLSearchParams({ interval, lookback_days: String(lookbackDays) });
+    if (symbols && symbols.length > 0) p.set('symbols', symbols.join(','));
+    return api(`/v1/market-breadth?${p}`);
   },
 
   getBasis(symbolA: string, symbolB: string, interval: string, fromMs: number, toMs: number): Promise<import('../types').BasisResponse> {

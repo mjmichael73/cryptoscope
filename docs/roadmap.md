@@ -35,6 +35,18 @@ Five new features that add forward-looking portfolio stress testing, alert conte
 | P54 Alert rule import | Delivered | Create tenant-owned alert rules from pasted JSON matching the export shape. | `POST /v1/alert-rules/import` validates, dedupes duplicate payloads, and creates up to 25 rules idempotently, the gateway proxies it, and the Alert Rules page offers an Import control, with tests. |
 | P55 Paper execution quality scorecard | Delivered | Grade recorded paper fills by slippage and fee cost drag. | `GET /v1/paper-portfolios/{id}/execution-quality` derives slippage/fee bps, cost drag, and a quality grade from tenant-owned fills, the gateway proxies it, and Strategy Lab renders a scorecard, with tests. |
 
+#### Market pulse & workspace maintenance (P61–P65, approved 2026-12-26)
+
+Five features that add a market-breadth snapshot, watchlist pruning, per-rule trigger diagnostics, portfolio drift visibility, and portable correlation data. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P61 Market breadth pulse | Delivered | Summarize advancers/decliners and momentum for a bounded symbol set. | `GET /v1/market-breadth?symbols=&interval=&lookback_days=` returns tenant-scoped counts (advancers/decliners/unchanged), average return %, total volume, and top gainer/loser (bounded), the gateway proxies it, and the Dashboard shows a Market Pulse card, with tests. |
+| P62 Watchlist symbol removal | Planned | Remove symbols from an existing watchlist without recreating it. | `POST /v1/watchlists/{id}/symbols/remove` removes/dedupes bounded symbols from a tenant-owned watchlist (idempotent, missing symbols ignored), the gateway proxies it, and the Watchlists page offers a Remove-symbols control, with tests. |
+| P63 Alert trigger rule stats | Planned | Show per-rule trigger volume and recency over a bounded window. | `GET /v1/triggers/stats?days=&symbol=` returns tenant-scoped per-rule trigger counts, last-triggered time, and window totals (bounded), the gateway proxies it, and the Alert Triggers page shows a rule-stats table, with tests. |
+| P64 Portfolio drift report | Planned | Compare current holdings weights to target weights. | `POST /v1/portfolio-drift` returns per-holding current/target weight, drift %, and max absolute drift for equal-weight or supplied targets (stateless, bounded), the gateway proxies it, and the Portfolio page shows a drift panel, with tests. |
+| P65 Correlation export | Planned | Download the correlation matrix as CSV or JSON. | `GET /v1/correlation/export?symbols=&interval=&days=&format=` returns the same tenant-scoped correlation matrix/summary as CSV/JSON (bounded), the gateway proxies it, and the Screener page offers correlation export controls, with tests. |
+
 #### Operations & workflow insights (P56–P60, approved 2026-12-25)
 
 Five features that add trigger visibility, portfolio portability, faster watchlist/rule maintenance, and a breakout signal. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
@@ -70,6 +82,18 @@ Five features that add risk signals, pair analytics, portfolio planning, and exp
 | P33 Portfolio rebalance planner | Delivered | Compute buy/sell deltas to reach target weights. | `POST /v1/portfolio-rebalance` returns current weights, targets, and suggested trades for equal-weight or supplied targets (stateless), and the Portfolio page shows a rebalance plan panel, with tests. |
 | P34 Chart journal export & tag filter | Delivered | Export chart notes and filter them by tag. | `GET /v1/chart-notes/export` returns tenant-owned notes as CSV/JSON with `symbol`/`interval`/`tag` filters, list supports `tag`, and the notes UI has export controls, with tests. |
 | P35 Alert triggers export | Delivered | Download trigger history as CSV or JSON. | `GET /v1/triggers/export` returns tenant-scoped triggers as CSV/JSON with the existing filters, and the Alert Triggers page has export controls, with tests. |
+
+#### Signal & export tooling (P36–P40, approved 2026-12-25)
+
+Five features that add a volume signal and make key workspace objects portable as CSV/JSON. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P36 Volume spike alert comparators | Planned | Alert when bar volume is an unusual multiple of recent average volume. | `volume_spike_above` / `volume_spike_below` comparators evaluate volume / avg(volume over window) over a rolling window, work in live engine/preview/backtest/optimizer, pass command-service validation, and the Alert Rules builder offers them, with tests. |
+| P37 Watchlist export | Planned | Download a watchlist's symbols as CSV or JSON. | `GET /v1/watchlists/{id}/export` returns the tenant-owned watchlist as CSV/JSON, and the Watchlists page has export controls, with tests. |
+| P38 Paper portfolio export | Planned | Download a paper portfolio's summary, positions, and fills as CSV or JSON. | `GET /v1/paper-portfolios/{id}/export` returns tenant-scoped portfolio detail as CSV/JSON, and Strategy Lab has an export control, with tests. |
+| P39 Compare export | Planned | Download normalized comparison series as CSV or JSON. | `GET /v1/compare/export` returns the same normalized series as CSV/JSON (tenant-scoped, bounded), and the Market Data compare panel has export controls, with tests. |
+| P40 Portfolio positions export | Planned | Download a manual portfolio's positions as CSV or JSON. | `GET /v1/portfolios/{id}/positions/export` returns tenant-owned positions as CSV/JSON, and the Portfolio page has export controls, with tests. |
 
 #### Signal & export tooling (P36–P40, approved 2026-12-25)
 
@@ -154,6 +178,18 @@ Five features that make paper trading an honest research loop: realistic costs, 
 | P13 Strategy comparison | Delivered | Run several saved strategies over the same window in one request and rank them by return, max drawdown, and Sharpe. | A comparison read returns ranked results per strategy, and Strategy Lab can select strategies, run the comparison, and show the ranking. |
 | P14 Portfolio risk analytics | Delivered | Risk reads for a manual portfolio: concentration (top-holding weight, HHI), historical VaR, and beta against a benchmark symbol. | The risk endpoint is tenant-scoped, computed from stored closes, rendered on the Portfolio page, and covered by tests. |
 | P15 Discord notification channel | Delivered | Deliver alert and digest notifications to Discord webhooks beside email, Slack, Telegram, and generic webhooks. | A Discord channel can be created, tested, and used for delivery, with the notifier unit-tested and the frontend offering the channel kind. |
+
+#### Workspace productivity (P21–P25, approved 2026-12-25)
+
+Five workflow features that reduce friction in daily use: quieter rule management, portable screener/funding data, fast rule iteration, and portfolio value history. Same conventions as above: shipped independently, in order, each with tests, docs, and its own commit.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P21 Alert rule pause & resume | Planned | Pause a noisy rule without deleting it and resume it later. | `PATCH /v1/alert-rules/{id}` toggles status active/paused in command-service, the alert engine ignores paused rules, and the Alert Rules page shows a Pause/Resume control with tests. |
+| P22 Screener export | Planned | Download the current screener snapshot as CSV or JSON. | `GET /v1/screener/export` returns the same snapshot as CSV/JSON (tenant-scoped), and the Screener page has a download control, with tests. |
+| P23 Funding arbitrage export | Planned | Download the funding-arbitrage ranking as CSV or JSON. | `GET /v1/funding-arbitrage/export` returns the ranking as CSV/JSON, and the Funding arbitrage panel has a download control, with tests. |
+| P24 Alert rule duplicate | Planned | Clone an existing rule's configuration into a new active rule. | `POST /v1/alert-rules/{id}/duplicate` copies the rule config for the same tenant, and the Alert Rules page has a Duplicate action, with tests. |
+| P25 Portfolio valuation snapshots | Planned | Save point-in-time portfolio valuations and chart value over time. | Snapshot create/list endpoints persist valuations per portfolio (tenant-owned), and the Portfolio page charts value history, with tests. |
 
 #### Workspace productivity (P21–P25, approved 2026-12-25)
 
@@ -320,3 +356,5 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - Record completed work in the delivered-milestones section above, condensed, not as a new essay. Keep the capability inventory current in the same change that ships a feature.
 - Every open item should name its evidence (a command, a report, or a file) so "done" is checkable.
 - Historical planning documents live in git history; don't resurrect them as current truth. ADRs are the exception and stay in [adr/](adr/README.md).
+
+- **2026-12-26.** Market breadth pulse (phase P61): `GET /v1/market-breadth` summarizes advancers/decliners, average return, total volume, and top gainer/loser for a bounded symbol set (tenant-scoped, query-service), the gateway proxies it, and the Dashboard shows a Market Pulse card.

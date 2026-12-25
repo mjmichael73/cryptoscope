@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { client } from "../api/client";
 import LiveWatchlist, { type LiveSeed } from "../components/LiveWatchlist";
 import Sparkline from "../components/Sparkline";
-import type { AlertRule, AlertTrigger, Candle, DashboardLayout, ScreenerRow } from "../types";
+import type { AlertRule, AlertTrigger, Candle, DashboardLayout, MarketBreadth, ScreenerRow } from "../types";
 
 // The screener already ranks by 24-hour return, so the dashboard only slices.
 const TOP_MOVERS = 5;
@@ -41,6 +41,7 @@ export default function Dashboard() {
   const [triggers, setTriggers] = useState<AlertTrigger[]>([]);
   const [btcCandle, setBtcCandle] = useState<Candle | null>(null);
   const [screenerRows, setScreenerRows] = useState<ScreenerRow[]>([]);
+  const [breadth, setBreadth] = useState<MarketBreadth | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [layouts, setLayouts] = useState<DashboardLayout[]>([]);
   const [layoutName, setLayoutName] = useState("");
@@ -64,6 +65,12 @@ export default function Dashboard() {
       setTriggers(t);
       setScreenerRows(screener.rows);
       setLayouts(savedLayouts);
+      try {
+        const b = await client.getMarketBreadth("1h", 1, s.symbols.slice(0, 30));
+        setBreadth(b);
+      } catch {
+        setBreadth(null);
+      }
 
       if (s.symbols.length > 0) {
         const sym = s.symbols[0];
@@ -227,6 +234,24 @@ export default function Dashboard() {
             value={String(unacked)}
             color={unacked > 0 ? "text-red-400" : "text-gray-400"}
           />
+        </div>
+      )}
+
+      {breadth && (
+        <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
+          <h3 className="text-sm font-medium text-gray-300 mb-2">Market pulse ({breadth.interval}, {breadth.lookback_days}d)</h3>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-sm">
+            <div><span className="text-gray-500">Advancers</span><p className="font-mono text-green-400">{breadth.advancers}</p></div>
+            <div><span className="text-gray-500">Decliners</span><p className="font-mono text-red-400">{breadth.decliners}</p></div>
+            <div><span className="text-gray-500">Unchanged</span><p className="font-mono text-gray-300">{breadth.unchanged}</p></div>
+            <div><span className="text-gray-500">Avg return</span><p className={`font-mono ${(breadth.avg_return_pct ?? 0) >= 0 ? "text-green-400" : "text-red-400"}`}>{breadth.avg_return_pct == null ? "—" : `${breadth.avg_return_pct.toFixed(2)}%`}</p></div>
+            <div><span className="text-gray-500">Volume</span><p className="font-mono text-gray-200">{breadth.total_volume.toFixed(0)}</p></div>
+          </div>
+          <div className="mt-2 text-xs text-gray-400 flex gap-4 flex-wrap">
+            <span>Top gainer: <span className="text-green-400">{breadth.top_gainer ? `${breadth.top_gainer.symbol} (${breadth.top_gainer.return_pct.toFixed(2)}%)` : "—"}</span></span>
+            <span>Top loser: <span className="text-red-400">{breadth.top_loser ? `${breadth.top_loser.symbol} (${breadth.top_loser.return_pct.toFixed(2)}%)` : "—"}</span></span>
+            <span>Evaluated: {breadth.symbols_evaluated}</span>
+          </div>
         </div>
       )}
 

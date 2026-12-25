@@ -264,6 +264,27 @@ class BreakoutReportOut(BaseModel):
     to_ms: int
     rows: list[BreakoutRowOut]
 
+class BreadthMoverOut(BaseModel):
+    symbol: str
+    return_pct: float
+    close: float
+    volume: float
+
+
+class MarketBreadthOut(BaseModel):
+    interval: str
+    lookback_days: int
+    from_ms: int
+    to_ms: int
+    symbols_evaluated: int
+    advancers: int
+    decliners: int
+    unchanged: int
+    avg_return_pct: float | None
+    total_volume: float
+    top_gainer: BreadthMoverOut | None
+    top_loser: BreadthMoverOut | None
+
 
 class PositionSizingIn(BaseModel):
     symbol: str = Field(min_length=1)
