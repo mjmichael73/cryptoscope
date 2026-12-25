@@ -218,3 +218,32 @@ async def test_delete_other_tenants_alert_rule_returns_404(
     resp = await client.delete("/v1/alert-rules/rule-9", headers=HEADERS)
     assert resp.status_code == 404
     assert resp.json() == {"detail": "alert rule not found"}
+
+
+async def test_export_watchlist_csv(client: AsyncClient, db) -> None:
+    await _seed(db, _watchlist("wl-1", DEMO_TENANT, "Majors", ["BTCUSDT", "ETHUSDT"]))
+    resp = await client.get("/v1/watchlists/wl-1/export?format=csv", headers=HEADERS)
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/csv")
+    assert "attachment;" in resp.headers["content-disposition"]
+    body = resp.text
+    assert "watchlist_id,watchlist,symbol" in body
+    assert "BTCUSDT" in body
+    assert "ETHUSDT" in body
+
+
+async def test_export_watchlist_json(client: AsyncClient, db) -> None:
+    await _seed(db, _watchlist("wl-1", DEMO_TENANT, "Majors", ["BTCUSDT"]))
+    resp = await client.get("/v1/watchlists/wl-1/export?format=json", headers=HEADERS)
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("application/json")
+    payload = resp.json()
+    assert payload["name"] == "Majors"
+    assert payload["symbols"] == ["BTCUSDT"]
+    assert payload["rows"][0]["symbol"] == "BTCUSDT"
+
+
+async def test_export_watchlist_other_tenant_returns_404(client: AsyncClient, db) -> None:
+    await _seed(db, _watchlist("wl-9", OTHER_TENANT, "Theirs", ["BTCUSDT"]))
+    resp = await client.get("/v1/watchlists/wl-9/export?format=csv", headers=HEADERS)
+    assert resp.status_code == 404

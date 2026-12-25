@@ -1037,6 +1037,17 @@ export const client = {
     return api(`/v1/watchlists/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
+  exportWatchlist(id: string, format: 'csv' | 'json'): Promise<Blob> {
+    const p = new URLSearchParams({ format });
+    const headers = new Headers();
+    const session = loadSession();
+    if (session) headers.set('Authorization', `Bearer ${session.accessToken}`);
+    return fetch(`${GATEWAY}/v1/watchlists/${encodeURIComponent(id)}/export?${p}`, { headers }).then(async (res) => {
+      if (!res.ok) throw new Error(await res.text() || 'export failed');
+      return res.blob();
+    });
+  },
+
   listChartWorkspaces(): Promise<ChartWorkspace[]> {
     return api('/v1/chart-workspaces');
   },

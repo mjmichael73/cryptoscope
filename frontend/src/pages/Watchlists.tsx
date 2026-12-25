@@ -255,6 +255,21 @@ export default function Watchlists() {
     }
   };
 
+  const exportWatchlist = async (watchlist: Watchlist, format: 'csv' | 'json') => {
+    setError(null);
+    try {
+      const blob = await client.exportWatchlist(watchlist.id, format);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `watchlist-${watchlist.name}.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Watchlist could not be exported');
+    }
+  };
+
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <header>
@@ -314,6 +329,8 @@ export default function Watchlists() {
                     {watchlist.created_at && <p className="mt-1 text-xs text-gray-400">Created {new Date(watchlist.created_at).toLocaleDateString()}</p>}
                   </div>
                   <div className="flex gap-2">
+                    <button type="button" aria-label={`Export ${watchlist.name} CSV`} onClick={() => void exportWatchlist(watchlist, 'csv')} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Export CSV</button>
+                    <button type="button" aria-label={`Export ${watchlist.name} JSON`} onClick={() => void exportWatchlist(watchlist, 'json')} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Export JSON</button>
                     <button type="button" aria-label={`Share ${watchlist.name}`} onClick={() => setSharing(watchlist)} className="min-h-10 rounded-lg border border-violet-800 px-3 text-sm text-violet-200 hover:bg-violet-950/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Share</button>
                     <button type="button" aria-label={`Edit ${watchlist.name}`} onClick={() => beginEdit(watchlist)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Edit</button>
                     <button type="button" aria-label={`Delete ${watchlist.name}`} onClick={() => void remove(watchlist)} className="min-h-10 rounded-lg border border-rose-900 px-3 text-sm text-rose-300 hover:bg-rose-950/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400">Delete</button>

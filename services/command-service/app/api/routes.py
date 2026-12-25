@@ -302,6 +302,47 @@ async def get_watchlist(
     )
 
 
+@router.get("/watchlists/{watchlist_id}/export")
+async def export_watchlist(
+    watchlist_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+    fmt: str = Query("csv", alias="format", pattern="^(csv|json)$"),
+) -> Response:
+    watchlist = await service.get_watchlist(tenant.id, watchlist_id)
+    rows = [
+        {"symbol": symbol, "watchlist": watchlist.name, "watchlist_id": watchlist.id}
+        for symbol in watchlist.symbols
+    ]
+    if fmt == "json":
+        return Response(
+            content=json.dumps(
+                {
+                    "id": watchlist.id,
+                    "name": watchlist.name,
+                    "symbols": list(watchlist.symbols),
+                    "rows": rows,
+                },
+                indent=2,
+            ),
+            media_type="application/json",
+            headers={
+                "Content-Disposition": f'attachment; filename="watchlist-{watchlist.id}.json"'
+            },
+        )
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=["watchlist_id", "watchlist", "symbol"])
+    writer.writeheader()
+    writer.writerows(rows)
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": f'attachment; filename="watchlist-{watchlist.id}.csv"'
+        },
+    )
+
+
 @router.put("/watchlists/{watchlist_id}", response_model=WatchlistOut)
 async def update_watchlist(
     watchlist_id: str,
