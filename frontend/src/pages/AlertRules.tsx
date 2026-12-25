@@ -248,6 +248,23 @@ export default function AlertRules() {
     };
   }, [backtest, chartFrom]);
 
+  const downloadBlob = (blob: Blob, name: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportRules = async (format: 'csv' | 'json') => {
+    try {
+      downloadBlob(await client.exportAlertRules(format), `alert-rules.${format}`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Export failed');
+    }
+  };
+
   const runBacktest = async (rule: AlertRule) => {
     setBacktestError(null);
     setSuccess(null);
@@ -771,21 +788,25 @@ export default function AlertRules() {
       <section className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-800 px-4 py-3">
           <h3 className="text-sm font-medium text-gray-200">All Rules ({rules.length})</h3>
-          <label className="flex items-center gap-2 text-xs text-gray-400">
-            Backtest lookback
-            <select
-              aria-label="Backtest lookback"
-              className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-sm"
-              value={backtestDays}
-              onChange={(e) => setBacktestDays(e.target.value)}
-            >
-              {[1, 7, 30, 90].map((days) => (
-                <option key={days} value={days}>
-                  {days} {days === 1 ? "day" : "days"}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => void exportRules('csv')} className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-200 hover:bg-gray-800">Export CSV</button>
+            <button type="button" onClick={() => void exportRules('json')} className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-200 hover:bg-gray-800">Export JSON</button>
+            <label className="flex items-center gap-2 text-xs text-gray-400">
+              Backtest lookback
+              <select
+                aria-label="Backtest lookback"
+                className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-sm"
+                value={backtestDays}
+                onChange={(e) => setBacktestDays(e.target.value)}
+              >
+                {[1, 7, 30, 90].map((days) => (
+                  <option key={days} value={days}>
+                    {days} {days === 1 ? "day" : "days"}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
         {rules.length === 0 ? (
           <p className="py-8 text-center text-sm text-gray-400">No alert rules configured.</p>

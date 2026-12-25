@@ -59,6 +59,18 @@ Five features that add a volume signal and make key workspace objects portable a
 | P39 Compare export | Delivered | Download normalized comparison series as CSV or JSON. | `GET /v1/compare/export` returns the same normalized series as CSV/JSON (tenant-scoped, bounded), and the Market Data compare panel has export controls, with tests. |
 | P40 Portfolio positions export | Delivered | Download a manual portfolio's positions as CSV or JSON. | `GET /v1/portfolios/{id}/positions/export` returns tenant-owned positions as CSV/JSON, and the Portfolio page has export controls, with tests. |
 
+#### Workspace workflow polish (P41–P45, approved 2026-12-25)
+
+Five workflow features that make day-to-day workspace management faster and safer: portable rule configs, quick watchlist cloning, snapshot hygiene, paper-portfolio housekeeping, and bulk trigger triage. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P41 Alert rules export | Delivered | Download alert rule configurations as CSV or JSON. | `GET /v1/alert-rules/export` returns the tenant's alert rules as CSV/JSON (including condition/status/routing-relevant fields), and the Alert Rules page has export controls, with tests. |
+| P42 Watchlist duplicate | Planned | Clone a watchlist's name and symbols into a new watchlist. | `POST /v1/watchlists/{id}/duplicate` copies the watchlist for the same tenant (idempotent), and the Watchlists page has a Duplicate action, with tests. |
+| P43 Portfolio snapshot delete | Planned | Delete a saved valuation snapshot. | `DELETE /v1/portfolios/{id}/snapshots/{snapshot_id}` removes a tenant-owned snapshot (404 on foreign/missing), and the Portfolio page has a delete control, with tests. |
+| P44 Paper portfolio rename | Planned | Rename a paper portfolio. | `PATCH /v1/paper-portfolios/{id}` updates the portfolio name for the owning tenant (validation + 404 on foreign/missing), and Strategy Lab exposes a rename control, with tests. |
+| P45 Trigger bulk acknowledge | Planned | Acknowledge all unacknowledged triggers in one action. | `POST /v1/triggers/ack-all` acknowledges the tenant's unacknowledged triggers (optional `rule_id`/`symbol` filters), returns the count acknowledged, and the Alert Triggers page has an "Acknowledge all" action, with tests. |
+
 #### New feature phases (approved 2026-12-21)
 
 Five features were approved on 2026-12-21. Each is shipped independently, in order, with its own tests, docs, and commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
@@ -203,6 +215,8 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-25.** Compare export (phase P39): `GET /v1/compare/export` downloads the same tenant-scoped normalized comparison series as CSV or JSON, and the Market Data compare panel exposes export controls.
 
 - **2026-12-25.** Portfolio positions export (phase P40): `GET /v1/portfolios/{id}/positions/export` downloads a tenant-owned portfolio's positions as CSV or JSON, and the Portfolio page exposes export controls.
+
+- **2026-12-25.** Alert rules export (phase P41): `GET /v1/alert-rules/export` downloads the tenant's alert rules as CSV or JSON (condition, status, schedule/routing-relevant fields), and the Alert Rules page exposes export controls.
 ## Conventions
 
 - Record completed work in the delivered-milestones section above, condensed, not as a new essay. Keep the capability inventory current in the same change that ships a feature.

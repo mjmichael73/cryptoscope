@@ -1217,6 +1217,17 @@ export const client = {
     return alertApi(`/v1/alert-rules${p}`);
   },
 
+  exportAlertRules(format: 'csv' | 'json'): Promise<Blob> {
+    const p = new URLSearchParams({ format });
+    const headers = new Headers();
+    const session = loadSession();
+    if (session) headers.set('Authorization', `Bearer ${session.accessToken}`);
+    return fetch(`${GATEWAY}/v1/alert-rules/export?${p}`, { headers }).then(async (res) => {
+      if (!res.ok) throw new Error(await res.text() || 'export failed');
+      return res.blob();
+    });
+  },
+
   getAlertRule(ruleId: string): Promise<AlertRule> {
     return alertApi(`/v1/alert-rules/${encodeURIComponent(ruleId)}`);
   },

@@ -169,6 +169,7 @@ A rule may also carry one paper action: `paper_action` (`buy` or `sell`) plus `p
 | `DELETE /v1/alert-rules/{rule_id}` | Soft-delete an alert rule (command-service) |
 | `GET /v1/alert-templates` | List built-in rule templates (command-service) |
 | `GET /v1/alert-rules` | List the caller's rules |
+| `GET /v1/alert-rules/export` | Download the caller's alert rules as CSV or JSON (`?format=csv|json`, default `csv`) |
 | `GET /v1/alert-rules/{rule_id}` | Fetch one of the caller's rules; another tenant's rule is `404` |
 | `GET /v1/alert-rules/{rule_id}/channels` | List the notification channels one of the caller's rules routes to |
 | `PUT /v1/alert-rules/{rule_id}/channels` | Replace that rule's routing set; a rule that is not the caller's is `404` |

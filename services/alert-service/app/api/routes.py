@@ -1347,6 +1347,51 @@ async def list_alert_rules(
         return [_rule_out(rule) for rule in result.scalars().all()]
 
 
+@router.get("/v1/alert-rules/export")
+async def export_alert_rules(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    format: str = "csv",
+) -> Response:
+    if format not in ("csv", "json"):
+        raise HTTPException(status_code=400, detail="format must be csv or json")
+    async with session_factory() as session:
+        result = await session.execute(
+            select(AlertRuleModel)
+            .where(AlertRuleModel.tenant_id == tenant.id)
+            .order_by(AlertRuleModel.created_at.desc())
+        )
+        rows = [_rule_out(rule).model_dump(mode="json") for rule in result.scalars().all()]
+    if format == "json":
+        return Response(content=json.dumps(rows), media_type="application/json")
+    output = io.StringIO()
+    fieldnames = [
+        "id",
+        "symbol",
+        "symbol_b",
+        "comparator",
+        "threshold",
+        "status",
+        "interval",
+        "window_seconds",
+        "cooldown_seconds",
+        "paper_action",
+        "paper_portfolio_id",
+        "snoozed_until",
+        "created_at",
+        "updated_at",
+    ]
+    writer = csv.DictWriter(output, fieldnames=fieldnames, extrasaction="ignore")
+    writer.writeheader()
+    for row in rows:
+        writer.writerow(row)
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=alert-rules.csv"},
+    )
+
+
 @router.get("/v1/alert-rules/{rule_id}", response_model=AlertRuleOut)
 async def get_alert_rule(
     rule_id: str,
