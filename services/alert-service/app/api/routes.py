@@ -1778,6 +1778,88 @@ async def get_paper_portfolio(
     return _paper_out(view)
 
 
+@router.get("/v1/paper-portfolios/{portfolio_id}/export")
+async def export_paper_portfolio(
+    portfolio_id: str,
+    request: Request,
+    tenant: Tenant,
+    fmt: str = Query(default="csv", alias="format"),
+) -> Response:
+    """Download a paper portfolio's summary, positions, and fills as CSV/JSON."""
+    view = await request.app.state.paper_trader.get_portfolio(tenant.id, portfolio_id)
+    if view is None:
+        raise HTTPException(status_code=404, detail="paper portfolio not found")
+    summary = {
+        "id": view.id,
+        "tenant_id": view.tenant_id,
+        "strategy_id": view.strategy_id,
+        "symbol": view.symbol,
+        "interval": view.interval,
+        "status": view.status,
+        "initial_equity": view.initial_equity,
+        "cash": view.cash,
+        "equity": view.equity,
+        "mark_price": view.mark_price,
+        "unrealized_pnl": view.unrealized_pnl,
+        "realized_pnl": view.realized_pnl,
+        "position_size": view.position_size,
+        "stop_loss_pct": view.stop_loss_pct,
+        "take_profit_pct": view.take_profit_pct,
+        "trailing_stop_pct": view.trailing_stop_pct,
+        "fee_bps": view.fee_bps,
+        "slippage_bps": view.slippage_bps,
+    }
+    positions = []
+    if view.open_position:
+        positions.append({
+            "id": view.open_position.id,
+            "status": view.open_position.status,
+            "size": view.open_position.size,
+            "entry_price": view.open_position.entry_price,
+            "entry_time_ms": view.open_position.entry_time_ms,
+            "exit_price": view.open_position.exit_price,
+            "exit_time_ms": view.open_position.exit_time_ms,
+            "pnl": view.open_position.pnl,
+        })
+    fills = [
+        {
+            "side": fill.side,
+            "price": fill.price,
+            "raw_price": fill.raw_price,
+            "size": fill.size,
+            "notional": fill.notional,
+            "fee": fill.fee,
+            "reason": fill.reason,
+            "fill_time_ms": fill.fill_time_ms,
+        }
+        for fill in view.fills
+    ]
+    if fmt == "json":
+        return Response(
+            content=json.dumps({"summary": summary, "positions": positions, "fills": fills}, indent=2),
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="paper-portfolio-{portfolio_id}.json"'},
+        )
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["section", "field", "value"])
+    for k, v in summary.items():
+        writer.writerow(["summary", k, v])
+    writer.writerow([])
+    writer.writerow(["position_id", "status", "size", "entry_price", "entry_time_ms", "exit_price", "exit_time_ms", "pnl"])
+    for p in positions:
+        writer.writerow([p["id"], p["status"], p["size"], p["entry_price"], p["entry_time_ms"], p["exit_price"], p["exit_time_ms"], p["pnl"]])
+    writer.writerow([])
+    writer.writerow(["side", "price", "raw_price", "size", "notional", "fee", "reason", "fill_time_ms"])
+    for f in fills:
+        writer.writerow([f["side"], f["price"], f["raw_price"], f["size"], f["notional"], f["fee"], f["reason"], f["fill_time_ms"]])
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="paper-portfolio-{portfolio_id}.csv"'},
+    )
+
+
 @router.get(
     "/v1/paper-portfolios/{portfolio_id}/analytics",
     response_model=PaperAnalyticsOut,
