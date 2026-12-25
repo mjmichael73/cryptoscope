@@ -604,7 +604,25 @@ export default function PortfolioPage() {
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-sm font-semibold text-gray-200">Open positions</h4>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                {(['csv','json'] as const).map((fmt) => (
+                  <button
+                    key={`p-${fmt}`}
+                    type="button"
+                    disabled={!selectedId}
+                    onClick={async () => {
+                      if (!selectedId) return;
+                      try {
+                        const blob = await client.exportPortfolio(selectedId, fmt);
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url; a.download = `portfolio-${selectedId}.${fmt}`; a.click();
+                        URL.revokeObjectURL(url);
+                      } catch (err) { setError(err instanceof Error ? err.message : 'Export failed'); }
+                    }}
+                    className="min-h-9 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50"
+                  >Portfolio {fmt.toUpperCase()}</button>
+                ))}
                 {(['csv','json'] as const).map((fmt) => (
                   <button
                     key={fmt}
@@ -621,7 +639,7 @@ export default function PortfolioPage() {
                       } catch (err) { setError(err instanceof Error ? err.message : 'Export failed'); }
                     }}
                     className="min-h-9 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50"
-                  >Export {fmt.toUpperCase()}</button>
+                  >Positions {fmt.toUpperCase()}</button>
                 ))}
               </div>
             </div>
