@@ -1011,6 +1011,12 @@ export const client = {
     return api(`/v1/momentum-rotation?${p}`);
   },
 
+  getBreakouts(interval = '1h', lookback = 20, symbols?: string[]): Promise<import('../types').BreakoutReport> {
+    const p = new URLSearchParams({ interval, lookback: String(lookback) });
+    if (symbols && symbols.length > 0) p.set('symbols', symbols.join(','));
+    return api(`/v1/breakouts?${p}`);
+  },
+
   getBasis(symbolA: string, symbolB: string, interval: string, fromMs: number, toMs: number): Promise<import('../types').BasisResponse> {
     const p = new URLSearchParams({ symbol_a: symbolA, symbol_b: symbolB, interval, from_ms: String(fromMs), to_ms: String(toMs) });
     return api(`/v1/basis?${p}`);

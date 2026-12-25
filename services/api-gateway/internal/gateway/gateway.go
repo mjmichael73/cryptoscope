@@ -169,6 +169,7 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/book-imbalance", g.proxyToQuery)
 	// Multi-horizon momentum rotation is a query-service analytics read.
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/momentum-rotation", g.proxyToQuery)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/breakouts", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/orderflow", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/footprint", g.proxyToQuery)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/symbols", g.listSymbols)

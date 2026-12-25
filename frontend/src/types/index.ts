@@ -544,6 +544,25 @@ export interface MomentumRotationResponse {
   rows: MomentumRow[];
 }
 
+export interface BreakoutRow {
+  symbol: string;
+  direction: 'up' | 'down' | 'none';
+  close: number;
+  level: number | null;
+  magnitude_pct: number | null;
+  lookback: number;
+  bars: number;
+  latest_time_ms: number | null;
+}
+
+export interface BreakoutReport {
+  interval: string;
+  lookback: number;
+  from_ms: number;
+  to_ms: number;
+  rows: BreakoutRow[];
+}
+
 export interface PositionSizingRequest {
   symbol: string;
   interval?: string;

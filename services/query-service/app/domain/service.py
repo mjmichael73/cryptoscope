@@ -45,6 +45,7 @@ from app.domain import (
     portfolio,
     portfolio_risk,
     portfolio_stress,
+    breakouts,
     position_sizing,
     regime,
     replay,
@@ -1785,6 +1786,43 @@ class QueryService:
             from_ms=from_ms,
             to_ms=end_ms,
             rows=momentum.build(normalized, candles_by_symbol, interval),
+        )
+
+    async def breakouts(
+        self,
+        tenant_id: str,
+        symbols: list[str] | None = None,
+        interval: str = "1h",
+        lookback: int = breakouts.DEFAULT_LOOKBACK,
+        to_ms: int | None = None,
+    ) -> breakouts.BreakoutReport:
+        """Rank symbols by N-bar high/low breakout magnitude."""
+        self._check_interval(interval)
+        if not isinstance(lookback, int) or isinstance(lookback, bool):
+            raise ValidationError("lookback must be an integer")
+        if lookback < breakouts.MIN_LOOKBACK or lookback > breakouts.MAX_LOOKBACK:
+            raise ValidationError(
+                f"lookback must be between {breakouts.MIN_LOOKBACK} and {breakouts.MAX_LOOKBACK}"
+            )
+        end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
+        if end_ms < 0:
+            raise ValidationError("to_ms must not be negative")
+        raw = await self._repo.symbols(tenant_id) if symbols is None else symbols
+        normalized = list(dict.fromkeys(s.strip().upper() for s in raw if s.strip()))
+        if len(normalized) > breakouts.MAX_SYMBOLS:
+            raise ValidationError(f"at most {breakouts.MAX_SYMBOLS} symbols are supported")
+        from_ms = breakouts.bounded_from_ms(end_ms, interval, lookback)
+        candles_by_symbol: dict[str, list[Candle]] = {}
+        for symbol in normalized:
+            candles_by_symbol[symbol] = await self._repo.candles(
+                tenant_id, symbol, interval, from_ms, to_ms
+            )
+        return breakouts.BreakoutReport(
+            interval=interval,
+            lookback=lookback,
+            from_ms=from_ms,
+            to_ms=end_ms,
+            rows=breakouts.build(normalized, candles_by_symbol, lookback),
         )
 
     async def position_sizing(

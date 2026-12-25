@@ -79,6 +79,8 @@ from app.api.schemas import (
     MarketPairSearchOut,
     MomentumRowOut,
     MomentumRotationOut,
+    BreakoutRowOut,
+    BreakoutReportOut,
     MonteCarloOut,
     MonteCarloStepOut,
     MonteCarloTerrminalOut,
@@ -1992,6 +1994,39 @@ async def get_momentum_rotation(
                 horizons=r.horizons,
                 bars=r.bars,
                 latest_close=r.latest_close,
+                latest_time_ms=r.latest_time_ms,
+            )
+            for r in result.rows
+        ],
+    )
+
+
+@router.get("/breakouts", response_model=BreakoutReportOut)
+async def get_breakouts(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbols: str | None = None,
+    interval: IntervalParam = "1h",
+    lookback: int = Query(default=20, ge=5, le=200),
+    to_ms: int | None = Query(default=None),
+) -> BreakoutReportOut:
+    """Rank symbols by N-bar breakout magnitude over the given interval."""
+    names = _parse_symbols(symbols) if symbols is not None else None
+    result = await _service(request).breakouts(tenant.id, names, interval, lookback, to_ms)
+    return BreakoutReportOut(
+        interval=result.interval,
+        lookback=result.lookback,
+        from_ms=result.from_ms,
+        to_ms=result.to_ms,
+        rows=[
+            BreakoutRowOut(
+                symbol=r.symbol,
+                direction=r.direction,
+                close=r.close,
+                level=r.level,
+                magnitude_pct=r.magnitude_pct,
+                lookback=r.lookback,
+                bars=r.bars,
                 latest_time_ms=r.latest_time_ms,
             )
             for r in result.rows

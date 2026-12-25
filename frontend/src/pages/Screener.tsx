@@ -6,6 +6,7 @@ import DivergenceRadarPanel from "../components/DivergenceRadarPanel";
 import DataQualityPanel from "../components/DataQualityPanel";
 import FundingArbitragePanel from "../components/FundingArbitragePanel";
 import MomentumRotationPanel from "../components/MomentumRotationPanel";
+import BreakoutPanel from "../components/BreakoutPanel";
 import PatternStatsPanel from "../components/PatternStatsPanel";
 import type { ScreenerRow, ScreenerScreen, ScreenerSnapshot } from "../types";
 
@@ -469,6 +470,7 @@ export default function Screener() {
 
       <DataQualityPanel interval={interval_} />
       <MomentumRotationPanel interval={interval_} />
+      <BreakoutPanel interval={interval_} />
       <FundingArbitragePanel />
       <PatternStatsPanel interval={interval_} />
       <DivergenceRadarPanel interval={interval_} />

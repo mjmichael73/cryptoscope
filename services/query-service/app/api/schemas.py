@@ -246,6 +246,25 @@ class MomentumRotationOut(BaseModel):
     rows: list[MomentumRowOut]
 
 
+class BreakoutRowOut(BaseModel):
+    symbol: str
+    direction: str
+    close: float
+    level: float | None
+    magnitude_pct: float | None
+    lookback: int
+    bars: int
+    latest_time_ms: int | None
+
+
+class BreakoutReportOut(BaseModel):
+    interval: str
+    lookback: int
+    from_ms: int
+    to_ms: int
+    rows: list[BreakoutRowOut]
+
+
 class PositionSizingIn(BaseModel):
     symbol: str = Field(min_length=1)
     interval: str = "1h"
