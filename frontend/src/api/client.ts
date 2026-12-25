@@ -85,6 +85,7 @@ import type {
   PortfolioStress,
   TriggerMarkerReport,
   TriggerSummary,
+  TriggerStats,
   PortfolioSide,
   PortfolioValuation,
   PriceActionReport,
@@ -1487,6 +1488,12 @@ export const client = {
     const p = new URLSearchParams({ days: String(days) });
     if (symbol) p.set('symbol', symbol);
     return alertApi(`/v1/triggers/summary?${p}`);
+  },
+
+  getTriggerStats(days = 7, symbol?: string): Promise<TriggerStats> {
+    const p = new URLSearchParams({ days: String(days) });
+    if (symbol) p.set('symbol', symbol);
+    return alertApi(`/v1/triggers/stats?${p}`);
   },
 
   getAlertInsights(days = 30): Promise<AlertInsights> {

@@ -2255,6 +2255,21 @@ export interface TriggerSummary {
   by_day: TriggerSummaryDay[];
   symbols: TriggerSummarySymbol[];
 }
+
+export interface TriggerRuleStat {
+  rule_id: string;
+  triggers: number;
+  last_triggered_at: string | null;
+  symbols: string[];
+}
+
+export interface TriggerStats {
+  days: number;
+  from_ms: number;
+  to_ms: number;
+  total: number;
+  rules: TriggerRuleStat[];
+}
 export interface AlertTriggerMarker {
   id: string;
   rule_id: string;

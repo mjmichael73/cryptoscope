@@ -173,6 +173,26 @@ export default function AlertTriggers() {
           )}
         </div>
       )}
+      {stats && stats.rules.length > 0 && (
+        <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
+          <h3 className="text-sm font-medium text-gray-300 mb-2">Rule trigger stats ({stats.days}d)</h3>
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-left text-xs">
+              <thead className="text-gray-500"><tr><th className="py-1 pr-4 font-medium">Rule</th><th className="py-1 pr-4 font-medium">Triggers</th><th className="py-1 pr-4 font-medium">Last triggered</th><th className="py-1 font-medium">Symbols</th></tr></thead>
+              <tbody>
+                {stats.rules.slice(0, 10).map((r) => (
+                  <tr key={r.rule_id} className="border-t border-gray-800">
+                    <td className="py-1 pr-4 font-mono text-gray-300">{r.rule_id.slice(0, 8)}</td>
+                    <td className="py-1 pr-4 text-gray-200">{r.triggers}</td>
+                    <td className="py-1 pr-4 text-gray-400">{r.last_triggered_at ? new Date(r.last_triggered_at).toLocaleString() : "—"}</td>
+                    <td className="py-1 text-gray-400">{r.symbols.join(", ")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">

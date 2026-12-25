@@ -94,6 +94,19 @@ class TriggerSummaryOut(BaseModel):
     by_day: list[TriggerSummaryDayOut]
     symbols: list[TriggerSummarySymbolOut]
 
+class TriggerRuleStatOut(BaseModel):
+    rule_id: str
+    triggers: int
+    last_triggered_at: datetime | None
+    symbols: list[str]
+
+class TriggerStatsOut(BaseModel):
+    days: int
+    from_ms: int
+    to_ms: int
+    total: int
+    rules: list[TriggerRuleStatOut]
+
 
 
 class BackfillRequest(BaseModel):

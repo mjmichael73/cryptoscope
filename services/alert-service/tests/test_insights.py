@@ -286,3 +286,28 @@ async def test_trigger_summary_route_filters_symbol() -> None:
     body = response.json()
     assert body["total"] == 1
     assert body["symbols"] == [{"symbol": "ETHUSDT", "triggers": 1}]
+
+
+async def test_trigger_stats_route_groups_by_rule() -> None:
+    now = datetime.now(UTC)
+    now_ms = int(now.timestamp() * 1000)
+    rows = [
+        _trigger("rule-a", "BTCUSDT", now_ms - 3600_000),
+        _trigger("rule-a", "ETHUSDT", now_ms - 1800_000),
+        _trigger("rule-b", "BTCUSDT", now_ms - 2 * 3600_000),
+        _trigger("rule-x", "BTCUSDT", now_ms - 3600_000, tenant_id=TENANT_B),
+    ]
+    async with AsyncClient(
+        transport=ASGITransport(app=_app(rows)),
+        base_url="http://test",
+        headers={"X-Tenant-Id": TENANT_A},
+    ) as client:
+        response = await client.get("/v1/triggers/stats", params={"days": 7})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 3
+    assert body["rules"][0]["rule_id"] == "rule-a"
+    assert body["rules"][0]["triggers"] == 2
+    assert sorted(body["rules"][0]["symbols"]) == ["BTCUSDT", "ETHUSDT"]
+    assert body["rules"][1]["rule_id"] == "rule-b"

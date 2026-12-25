@@ -28,6 +28,8 @@ from app.api.schemas import (
     AlertTriggerOut,
     TriggerSummaryDayOut,
     TriggerSummaryOut,
+    TriggerRuleStatOut,
+    TriggerStatsOut,
     TriggerSummarySymbolOut,
     BackfillJobOut,
     BackfillRequest,
@@ -1558,6 +1560,57 @@ async def get_trigger_summary(
         by_day=by_day,
         symbols=symbols,
     )
+
+@router.get("/v1/triggers/stats", response_model=TriggerStatsOut)
+async def get_trigger_stats(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    days: int = Query(default=7, ge=1, le=90),
+    symbol: str | None = Query(default=None, min_length=1, max_length=32),
+) -> TriggerStatsOut:
+    """Tenant-scoped per-rule trigger counts over a bounded window."""
+    now = datetime.now(UTC)
+    from_dt = now - timedelta(days=days)
+    from_ms = int(from_dt.timestamp() * 1000)
+    to_ms = int(now.timestamp() * 1000)
+    normalized = symbol.strip().upper() if symbol else None
+    async with session_factory() as session:
+        stmt = select(AlertTriggerModel).where(
+            AlertTriggerModel.tenant_id == tenant.id,
+            AlertTriggerModel.triggered_at >= from_dt,
+        )
+        if normalized:
+            stmt = stmt.where(AlertTriggerModel.symbol == normalized)
+        stmt = stmt.order_by(AlertTriggerModel.triggered_at.desc()).limit(10000)
+        result = await session.execute(stmt)
+        rows = list(result.scalars().all())
+
+    by_rule: dict[str, dict[str, object]] = {}
+    for row in rows:
+        entry = by_rule.get(row.rule_id)
+        if entry is None:
+            entry = {"rule_id": row.rule_id, "triggers": 0, "last_triggered_at": row.triggered_at, "symbols": set()}
+            by_rule[row.rule_id] = entry
+        entry["triggers"] = int(entry["triggers"]) + 1
+        syms = entry["symbols"]
+        assert isinstance(syms, set)
+        syms.add(row.symbol)
+        last = entry["last_triggered_at"]
+        if last is None or row.triggered_at > last:
+            entry["last_triggered_at"] = row.triggered_at
+
+    rules = [
+        TriggerRuleStatOut(
+            rule_id=str(v["rule_id"]),
+            triggers=int(v["triggers"]),
+            last_triggered_at=v["last_triggered_at"],  # type: ignore[arg-type]
+            symbols=sorted(v["symbols"]),  # type: ignore[arg-type]
+        )
+        for v in by_rule.values()
+    ]
+    rules.sort(key=lambda r: (-r.triggers, r.rule_id))
+    return TriggerStatsOut(days=days, from_ms=from_ms, to_ms=to_ms, total=len(rows), rules=rules[:100])
+
 
 
 @router.get("/v1/trigger-markers", response_model=TriggerMarkerReportOut)
