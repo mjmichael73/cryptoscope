@@ -81,7 +81,7 @@ Five new features that add multi-horizon momentum, risk-based sizing, funding ca
 | P47 Volatility-aware position sizing | Delivered | Size a paper position from account equity, risk budget, and ATR-derived stop distance. | `POST /v1/position-sizing` returns stop distance, quantity, notional, risk amount, and R-multiple targets (bounded, tenant-scoped), and Strategy Lab offers a sizing calculator panel, with tests. |
 | P48 Funding carry simulator | Delivered | Project carry PnL and break-even price move from stored funding samples. | `GET /v1/funding-carry` returns annualized funding, projected carry, break-even move, and sample consistency over a bounded horizon (tenant-scoped), and the Funding arbitrage panel offers a simulator, with tests. |
 | P49 Watchlist import | Delivered | Create a watchlist from a pasted CSV or JSON symbol list. | `POST /v1/watchlists/import` validates and dedupes symbols into a new tenant-owned watchlist, the gateway proxies it, and the Watchlists page offers an Import control, with tests. |
-| P50 Alert coverage matrix | Planned | Show which symbols have active, paused, or snoozed alert rules and when they last fired. | `GET /v1/alert-coverage?symbols=` returns per-symbol rule counts, snooze expiry, last trigger time, and an uncovered flag (tenant-scoped, bounded), the gateway proxies it, and the Watchlists page shows coverage for a watchlist, with tests. |
+| P50 Alert coverage matrix | Delivered | Show which symbols have active, paused, or snoozed alert rules and when they last fired. | `GET /v1/alert-coverage?symbols=` returns per-symbol rule counts, snooze expiry, last trigger time, and an uncovered flag (tenant-scoped, bounded), the gateway proxies it, and the Watchlists page shows coverage for a watchlist, with tests. |
 
 #### New feature phases (approved 2026-12-21)
 
@@ -237,6 +237,8 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-25.** Paper portfolio rename (phase P44): `PATCH /v1/paper-portfolios/{id}` renames a tenant-owned paper portfolio (migration `0036_paper_portfolio_name`), and Strategy Lab exposes a rename control.
 
 - **2026-12-25.** Trigger bulk acknowledge (phase P45): `POST /v1/triggers/ack-all` acknowledges the tenant's unacknowledged triggers (optional `rule_id`/`symbol` filters) and returns the acknowledged count, and the Alert Triggers page exposes an Acknowledge all action.
+
+- **2026-12-25.** Alert coverage matrix (phase P50): `GET /v1/alert-coverage?symbols=` rolls up active, snoozed, and paused alert rules plus the last trigger time per symbol, attributing composite and spread rules to every symbol they reference, and the Watchlists page renders a coverage table with uncovered badges.
 
 - **2026-12-25.** Watchlist import (phase P49): `POST /v1/watchlists/import` parses pasted JSON or CSV (including the shape produced by watchlist export), dedupes and validates up to 50 symbols, and creates a tenant-owned watchlist; the Watchlists page offers an import form. Also added the missing templates for `volume_spike_above`/`volume_spike_below` so the template catalog covers every single-series comparator.
 

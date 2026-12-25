@@ -2072,6 +2072,22 @@ export interface DerivativeSample {
   source: string;
 }
 
+export interface AlertCoverageRow {
+  symbol: string;
+  active_rules: number;
+  snoozed_rules: number;
+  paused_rules: number;
+  total_rules: number;
+  covered: boolean;
+  last_trigger_ms: number | null;
+  next_snooze_ms: number | null;
+}
+
+export interface AlertCoverageResponse {
+  now_ms: number;
+  rows: AlertCoverageRow[];
+}
+
 export interface FundingCarryResponse {
   symbol: string;
   position: string;

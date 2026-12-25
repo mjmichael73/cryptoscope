@@ -2,6 +2,7 @@ import { clearSession, loadSession, saveSession } from '../auth/storage';
 import { oidcConfigFromEnv, refreshToken } from '../auth/oidc';
 import { readSse } from '../lib/sse';
 import type {
+  AlertCoverageResponse,
   AlertRule,
   AlertInsights,
   AlertPreview,
@@ -1585,6 +1586,10 @@ export const client = {
 
   getFundingArbitrage(limit = 50): Promise<DerivativeSample[]> {
     return api(`/v1/funding-arbitrage?limit=${limit}`);
+  },
+
+  getAlertCoverage(symbols: string[]): Promise<AlertCoverageResponse> {
+    return api(`/v1/alert-coverage?symbols=${encodeURIComponent(symbols.join(','))}`);
   },
 
   getFundingCarry(

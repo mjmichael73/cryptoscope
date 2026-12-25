@@ -18,6 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.deps import require_tenant
 from app.api.schemas import (
+    AlertCoverageOut,
+    AlertCoverageRowOut,
     AlertInsightsOut,
     AlertPreviewOut,
     AlertPreviewRequest,
@@ -2277,6 +2279,32 @@ async def get_funding_carry(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     return FundingCarryOut(**report.__dict__)
+
+
+@router.get("/v1/alert-coverage", response_model=AlertCoverageOut)
+async def get_alert_coverage(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    symbols: str = Query(..., min_length=1, description="Comma-separated symbols (max 50)"),
+) -> AlertCoverageOut:
+    """Per-symbol alert rule coverage, snooze state, and last trigger time."""
+    from app.domain.alert_coverage import MAX_SYMBOLS, build
+    from app.infra.coverage_store import load_coverage_data
+
+    parts = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+    if not parts or len(parts) > MAX_SYMBOLS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"symbols must contain between 1 and {MAX_SYMBOLS} entries",
+        )
+    now_ms = int(time.time() * 1000)
+    async with session_factory() as session:
+        rules, triggers = await load_coverage_data(session, tenant.id)
+    rows = build(parts, rules, triggers, now_ms)
+    return AlertCoverageOut(
+        now_ms=now_ms,
+        rows=[AlertCoverageRowOut(**row.__dict__) for row in rows],
+    )
 
 
 @router.get("/v1/funding-arbitrage/export")

@@ -605,6 +605,22 @@ class DerivativeSampleOut(BaseModel):
     source: str
 
 
+class AlertCoverageRowOut(BaseModel):
+    symbol: str
+    active_rules: int
+    snoozed_rules: int
+    paused_rules: int
+    total_rules: int
+    covered: bool
+    last_trigger_ms: int | None = None
+    next_snooze_ms: int | None = None
+
+
+class AlertCoverageOut(BaseModel):
+    now_ms: int
+    rows: list[AlertCoverageRowOut]
+
+
 class FundingCarryOut(BaseModel):
     symbol: str
     position: str

@@ -179,6 +179,7 @@ A rule may also carry one paper action: `paper_action` (`buy` or `sell`) plus `p
 | `PUT /v1/alert-rules/{rule_id}/channels` | Replace that rule's routing set; a rule that is not the caller's is `404` |
 | `GET /v1/triggers` | List the caller's triggers; accepts `limit` (default 50) |
 | `GET /v1/alert-insights` | Roll the caller's triggers up over a window; `days` optional (1–90, default 30) |
+| `GET /v1/alert-coverage?symbols=BTCUSDT,ETHUSDT` | Per-symbol alert coverage for 1–50 comma-separated symbols; returns `{"now_ms","rows":[{"symbol","active_rules","snoozed_rules","paused_rules","total_rules","covered","last_trigger_ms","next_snooze_ms"}]}`. Active, non-snoozed rules count as `covered`; composite and spread rules are attributed to every symbol they reference. Tenant-scoped. |
 | `POST /v1/triggers/{trigger_id}/ack` | Acknowledge one of the caller's triggers; another tenant's trigger is `404` |
 | `POST /v1/triggers/ack-all` | Acknowledge all of the caller's unacknowledged triggers; optional `rule_id` and `symbol` filters; returns `{"acknowledged": <count>}` |
 | `DELETE /v1/triggers?acknowledged_only=true` | Delete the caller's triggers, or acknowledged ones only |

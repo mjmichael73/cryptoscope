@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Watchlists from './Watchlists';
 
-const { listWatchlists, listSymbols, createWatchlist, importWatchlist, updateWatchlist, deleteWatchlist, searchAssets, getCorrelation, getScreener } = vi.hoisted(() => ({
+const { listWatchlists, listSymbols, createWatchlist, importWatchlist, updateWatchlist, deleteWatchlist, searchAssets, getCorrelation, getScreener, getAlertCoverage } = vi.hoisted(() => ({
   listWatchlists: vi.fn(),
   listSymbols: vi.fn(),
   createWatchlist: vi.fn(),
@@ -13,8 +13,9 @@ const { listWatchlists, listSymbols, createWatchlist, importWatchlist, updateWat
   searchAssets: vi.fn(),
   getCorrelation: vi.fn(),
   getScreener: vi.fn(),
+  getAlertCoverage: vi.fn(),
 }));
-vi.mock('../api/client', () => ({ client: { listWatchlists, listSymbols, createWatchlist, importWatchlist, updateWatchlist, deleteWatchlist, searchAssets, getCorrelation, getScreener } }));
+vi.mock('../api/client', () => ({ client: { listWatchlists, listSymbols, createWatchlist, importWatchlist, updateWatchlist, deleteWatchlist, searchAssets, getCorrelation, getScreener, getAlertCoverage } }));
 
 const watchlist = { id: 'wl-1', tenant_id: 'tenant-1', name: 'Core assets', symbols: ['BTCUSDT', 'ETHUSDT'], created_at: '2026-11-14T12:00:00Z' };
 
@@ -50,6 +51,19 @@ beforeEach(() => {
   });
   getCorrelation.mockReset().mockResolvedValue(correlation([]));
   getScreener.mockReset().mockResolvedValue({ rows: [] });
+  getAlertCoverage.mockReset().mockResolvedValue({
+    now_ms: 1_700_000_000_000,
+    rows: [
+      {
+        symbol: 'BTCUSDT', active_rules: 1, snoozed_rules: 0, paused_rules: 0,
+        total_rules: 1, covered: true, last_trigger_ms: null, next_snooze_ms: null,
+      },
+      {
+        symbol: 'ETHUSDT', active_rules: 0, snoozed_rules: 1, paused_rules: 0,
+        total_rules: 1, covered: false, last_trigger_ms: null, next_snooze_ms: null,
+      },
+    ],
+  });
   vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
 });
 
@@ -162,5 +176,13 @@ describe('Watchlists page', () => {
       undefined,
       'auto',
     );
+  });
+
+  it('shows alert coverage for watchlist symbols', async () => {
+    render(<Watchlists />);
+    expect(await screen.findByRole('heading', { name: 'Alert coverage' })).toBeInTheDocument();
+    expect(getAlertCoverage).toHaveBeenCalledWith(['BTCUSDT', 'ETHUSDT']);
+    expect(await screen.findByText('Uncovered')).toBeInTheDocument();
+    expect(screen.getByText('Covered')).toBeInTheDocument();
   });
 });

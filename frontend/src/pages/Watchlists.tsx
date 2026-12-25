@@ -1,5 +1,6 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { client } from '../api/client';
+import AlertCoveragePanel from '../components/AlertCoveragePanel';
 import ShareDialog from '../components/ShareDialog';
 import type { AssetSearchCoin, CorrelationPair, ScreenerRow, Watchlist } from '../types';
 
@@ -150,6 +151,11 @@ export default function Watchlists() {
   const [importName, setImportName] = useState('');
   const [importFormat, setImportFormat] = useState<'auto' | 'csv' | 'json'>('auto');
   const [importing, setImporting] = useState(false);
+
+  const watchedSymbols = useMemo(
+    () => Array.from(new Set(watchlists.flatMap((w) => w.symbols))).filter(Boolean),
+    [watchlists],
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -404,6 +410,8 @@ export default function Watchlists() {
           onClose={() => setSharing(null)}
         />
       )}
+
+      <AlertCoveragePanel symbols={watchedSymbols} />
 
       <section aria-label="Saved watchlists" className="space-y-3">
         {loading ? <p className="py-8 text-center text-sm text-gray-400">Loading watchlists…</p> : watchlists.length === 0 ? (
