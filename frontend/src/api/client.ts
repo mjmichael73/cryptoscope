@@ -1352,6 +1352,13 @@ export const client = {
     return api(`/v1/alert-rules/${encodeURIComponent(ruleId)}/duplicate`, { method: 'POST' });
   },
 
+  bulkUpdateAlertRuleStatus(ruleIds: string[], status: 'active' | 'paused'): Promise<{ updated: string[]; skipped: string[] }> {
+    return api('/v1/alert-rules/bulk-status', {
+      method: 'POST',
+      body: JSON.stringify({ rule_ids: ruleIds, status }),
+    });
+  },
+
   createBacktestRun(ruleId: string, days: number): Promise<BacktestRun> {
     return alertApi(`/v1/alert-rules/${encodeURIComponent(ruleId)}/backtests`, {
       method: 'POST',

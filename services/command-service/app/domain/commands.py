@@ -42,6 +42,12 @@ class UpdateAlertRuleStatus:
     status: str  # "active" or "paused"
     snooze_seconds: int | None = None
 
+@dataclass(frozen=True)
+class BulkUpdateAlertRuleStatus:
+    tenant_id: str
+    rule_ids: list[str]
+    status: str  # "active" or "paused"
+
 
 @dataclass(frozen=True)
 class UpdateWatchlist:

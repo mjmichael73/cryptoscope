@@ -105,6 +105,14 @@ class AlertRuleStatusOut(BaseModel):
     status: str
     snoozed_until: datetime | None = None
 
+class BulkAlertRuleStatusRequest(BaseModel):
+    rule_ids: list[str] = Field(min_length=1, max_length=100)
+    status: Literal["active", "paused"]
+
+class BulkAlertRuleStatusOut(BaseModel):
+    updated: list[str]
+    skipped: list[str]
+
 
 class WatchlistOut(BaseModel):
     id: str

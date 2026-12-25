@@ -87,6 +87,7 @@ export default function AlertRules() {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [snoozingId, setSnoozingId] = useState<string | null>(null);
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -393,6 +394,23 @@ export default function AlertRules() {
       setError(reason instanceof Error ? reason.message : 'Rule could not be snoozed');
     } finally {
       setSnoozingId(null);
+    }
+  };
+
+  const bulkStatus = async (status: 'active' | 'paused') => {
+    const ids = rules.filter((r) => r.status !== 'deleted').map((r) => r.id);
+    if (!ids.length) return;
+    setBulkBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await client.bulkUpdateAlertRuleStatus(ids, status);
+      setSuccess(`${res.updated.length} rule${res.updated.length === 1 ? '' : 's'} ${status === 'paused' ? 'paused' : 'resumed'}`);
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Bulk status update failed');
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -815,6 +833,8 @@ export default function AlertRules() {
             <button type="button" onClick={() => void exportRules('csv')} className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-200 hover:bg-gray-800">Export CSV</button>
             <button type="button" onClick={() => void exportRules('json')} className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-200 hover:bg-gray-800">Export JSON</button>
             <button type="button" onClick={() => void importRules()} className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-200 hover:bg-gray-800">Import JSON</button>
+            <button type="button" disabled={bulkBusy || rules.length===0} onClick={() => void bulkStatus('paused')} className="rounded border border-amber-900/60 px-2 py-1 text-xs text-amber-200 hover:bg-amber-950/40 disabled:opacity-50">Pause all</button>
+            <button type="button" disabled={bulkBusy || rules.length===0} onClick={() => void bulkStatus('active')} className="rounded border border-emerald-900/60 px-2 py-1 text-xs text-emerald-200 hover:bg-emerald-950/40 disabled:opacity-50">Resume all</button>
             <label className="flex items-center gap-2 text-xs text-gray-400">
               Backtest lookback
               <select

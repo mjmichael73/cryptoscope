@@ -44,7 +44,7 @@ Five features that add trigger visibility, portfolio portability, faster watchli
 | P56 Trigger summary report | Delivered | Aggregate alert trigger counts by day and symbol for a tenant over a bounded window. | `GET /v1/triggers/summary?days=&symbol=` returns tenant-scoped daily counts/totals (bounded), the gateway proxies it, and the Alert Triggers page shows a summary block, with tests. |
 | P57 Portfolio export | Delivered | Download a manual portfolio's metadata and positions as CSV or JSON. | `GET /v1/portfolios/{id}/export` returns the tenant-owned portfolio (name, metadata, positions) as CSV/JSON, the gateway proxies it, and the Portfolio page has export controls, with tests. |
 | P58 Watchlist symbol merge | Delivered | Add symbols to an existing watchlist without replacing it. | `POST /v1/watchlists/{id}/symbols` merges/dedupes bounded symbols into a tenant-owned watchlist (idempotent), the gateway proxies it, and the Watchlists page offers an Add-symbols control, with tests. |
-| P59 Alert rules bulk status | Planned | Pause or resume multiple owned alert rules in one request. | `POST /v1/alert-rules/bulk-status` updates status for bounded tenant-owned rule IDs (skipping deleted/missing as reported), the gateway proxies it, and the Alert Rules page offers bulk Pause/Resume, with tests. |
+| P59 Alert rules bulk status | Delivered | Pause or resume multiple owned alert rules in one request. | `POST /v1/alert-rules/bulk-status` updates status for bounded tenant-owned rule IDs (skipping deleted/missing as reported), the gateway proxies it, and the Alert Rules page offers bulk Pause/Resume, with tests. |
 | P60 Breakout scanner | Planned | Rank symbols by N-bar high/low breakout magnitude. | `GET /v1/breakouts?symbols=&interval=&lookback=` returns tenant-scoped breakout direction/magnitude/level for bounded symbols, the gateway proxies it, and the Screener page renders a breakout panel, with tests. |
 
 #### Workspace productivity II (P26–P30, approved 2026-12-25)
@@ -309,6 +309,8 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-25.** Portfolio export (phase P57): `GET /v1/portfolios/{id}/export` downloads a tenant-owned portfolio's metadata and positions as CSV or JSON (gateway-proxied), and the Portfolio page exposes portfolio export controls.
 
 - **2026-12-25.** Watchlist symbol merge (phase P58): `POST /v1/watchlists/{id}/symbols` merges and dedupes symbols into a tenant-owned watchlist (bounded to 100 symbols), and the Watchlists page offers an Add-symbols control.
+
+- **2026-12-25.** Alert rules bulk status (phase P59): `POST /v1/alert-rules/bulk-status` pauses or resumes bounded tenant-owned alert rules in one request, reporting updated and skipped IDs, and the Alert Rules page offers Pause all / Resume all controls.
 
 - **2026-12-25.** Momentum rotation heatmap (phase P46): `GET /v1/momentum-rotation` ranks up to 30 tenant-scoped symbols by 1h/24h/7d close-to-close returns and a recency-weighted hourly score with explicit horizon coverage, and the Screener page renders a heatmap table. Also fixed the missing `Field` import in `services/query-service/app/api/schemas.py` and the missing frontend `apiBlob`/`PortfolioSnapshot` references so the full test suites run clean.
 ## Conventions

@@ -46,6 +46,8 @@ from app.api.schemas import (
     CreateCopilotConversationRequest,
     CreatedResponse,
     AlertRuleStatusOut,
+    BulkAlertRuleStatusRequest,
+    BulkAlertRuleStatusOut,
     UpdateAlertRuleStatusRequest,
     CreatePaperPortfolioRequest,
     UpdatePaperPortfolioRequest,
@@ -88,6 +90,7 @@ from app.domain.commands import (
     CloseReplaySession,
     CreateAlertRule,
     UpdateAlertRuleStatus,
+    BulkUpdateAlertRuleStatus,
     CreateChartNote,
     CreateChartWorkspace,
     CreateDashboardLayout,
@@ -493,6 +496,22 @@ async def delete_watchlist(
     service: Annotated[CommandService, Depends(get_service)],
 ) -> None:
     await service.delete_watchlist(tenant.id, watchlist_id)
+
+
+@router.post("/alert-rules/bulk-status", response_model=BulkAlertRuleStatusOut)
+async def bulk_update_alert_rule_status(
+    body: BulkAlertRuleStatusRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> BulkAlertRuleStatusOut:
+    result = await service.bulk_set_alert_rule_status(
+        BulkUpdateAlertRuleStatus(
+            tenant_id=tenant.id,
+            rule_ids=body.rule_ids,
+            status=body.status,
+        )
+    )
+    return BulkAlertRuleStatusOut(**result)
 
 
 @router.delete("/alert-rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)

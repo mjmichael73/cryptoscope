@@ -37,6 +37,7 @@ from app.domain.commands import (
     CloseReplaySession,
     CreateAlertRule,
     UpdateAlertRuleStatus,
+    BulkUpdateAlertRuleStatus,
     CreateChartNote,
     CreateChartWorkspace,
     CreateDashboardLayout,
@@ -308,6 +309,29 @@ class CommandService:
         rule.updated_at = now
         await self._repo.commit()
         return rule
+
+    async def bulk_set_alert_rule_status(self, cmd: BulkUpdateAlertRuleStatus) -> dict[str, list[str]]:
+        if cmd.status not in {"active", "paused"}:
+            raise ValidationError("status must be 'active' or 'paused'")
+        if not cmd.rule_ids:
+            raise ValidationError("rule_ids must not be empty")
+        if len(cmd.rule_ids) > 100:
+            raise ValidationError("rule_ids must not exceed 100")
+        updated: list[str] = []
+        skipped: list[str] = []
+        now = datetime.now(UTC)
+        for rule_id in cmd.rule_ids:
+            rule = await self._repo.get_alert_rule(cmd.tenant_id, rule_id)
+            if rule is None or rule.status == "deleted":
+                skipped.append(rule_id)
+                continue
+            rule.status = cmd.status
+            rule.snoozed_until = None
+            rule.updated_at = now
+            updated.append(rule_id)
+        if updated:
+            await self._repo.commit()
+        return {"updated": updated, "skipped": skipped}
 
     async def duplicate_alert_rule(
         self, tenant_id: str, rule_id: str, idempotency_key: str

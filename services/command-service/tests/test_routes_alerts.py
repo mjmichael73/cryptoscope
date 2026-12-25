@@ -207,3 +207,32 @@ async def test_duplicate_alert_rule_requires_tenant_and_ownership(client) -> Non
     other = {"X-Tenant-Id": "99999999-2222-3333-4444-555555555555", "Idempotency-Key": "x"}
     missing = await client.post(f"/v1/alert-rules/{rule_id}/duplicate", headers=other)
     assert missing.status_code == 404
+
+
+async def test_bulk_status_pauses_and_resumes_owned_rules(client, db) -> None:
+    r1 = (await client.post("/v1/alert-rules", headers=_headers("bulk-1"), json=RULE)).json()["id"]
+    r2 = (await client.post("/v1/alert-rules", headers=_headers("bulk-2"), json={**RULE, "symbol": "ETHUSDT"})).json()["id"]
+
+    resp = await client.post(
+        "/v1/alert-rules/bulk-status",
+        headers={"X-Tenant-Id": TENANT},
+        json={"rule_ids": [r1, r2, "missing-id"], "status": "paused"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert set(body["updated"]) == {r1, r2}
+    assert body["skipped"] == ["missing-id"]
+
+    async with db[0]() as session:
+        a = await session.get(AlertRule, r1)
+        b = await session.get(AlertRule, r2)
+        assert a.status == "paused"
+        assert b.status == "paused"
+
+    resp2 = await client.post(
+        "/v1/alert-rules/bulk-status",
+        headers={"X-Tenant-Id": TENANT},
+        json={"rule_ids": [r1], "status": "active"},
+    )
+    assert resp2.status_code == 200
+    assert resp2.json()["updated"] == [r1]
