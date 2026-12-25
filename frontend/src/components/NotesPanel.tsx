@@ -81,6 +81,20 @@ export default function NotesPanel({
         <h3 className="text-sm font-medium text-gray-300">
           Chart notes — {symbol} ({interval})
         </h3>
+        <div className="flex gap-2">
+          <button type="button" className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-300 hover:border-violet-500" onClick={() => {
+            void client.exportChartNotes('csv', symbol, interval).then((blob) => {
+              const url = URL.createObjectURL(blob); const a = document.createElement('a');
+              a.href = url; a.download = `chart-notes-${symbol}-${interval}.csv`; a.click(); URL.revokeObjectURL(url);
+            });
+          }}>Export CSV</button>
+          <button type="button" className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-300 hover:border-violet-500" onClick={() => {
+            void client.exportChartNotes('json', symbol, interval).then((blob) => {
+              const url = URL.createObjectURL(blob); const a = document.createElement('a');
+              a.href = url; a.download = `chart-notes-${symbol}-${interval}.json`; a.click(); URL.revokeObjectURL(url);
+            });
+          }}>Export JSON</button>
+        </div>
         <span className="text-xs text-gray-500">
           {anchor
             ? `New notes anchor to ${time(anchor.open_time_ms)} at ${anchor.price}`

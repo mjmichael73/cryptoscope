@@ -844,9 +844,32 @@ async def list_chart_notes(
     service: Annotated[CommandService, Depends(get_service)],
     symbol: str | None = Query(default=None),
     interval: str | None = Query(default=None),
+    tag: str | None = Query(default=None),
 ) -> list[ChartNoteOut]:
-    notes = await service.list_chart_notes(tenant.id, symbol, interval)
+    notes = await service.list_chart_notes(tenant.id, symbol, interval, tag)
     return [_note_out(note) for note in notes]
+
+
+@router.get("/chart-notes/export")
+async def export_chart_notes(
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+    symbol: str | None = Query(default=None),
+    interval: str | None = Query(default=None),
+    tag: str | None = Query(default=None),
+    format: str = Query(default="csv", pattern="^(csv|json)$"),
+) -> Response:
+    notes = await service.list_chart_notes(tenant.id, symbol, interval, tag)
+    rows = [_note_out(note).model_dump(mode="json") for note in notes]
+    if format == "json":
+        return Response(content=json.dumps(rows), media_type="application/json")
+    output = io.StringIO()
+    fieldnames = ["id","symbol","interval","open_time_ms","price","note","tag","created_at","updated_at"]
+    writer = csv.DictWriter(output, fieldnames=fieldnames, extrasaction="ignore")
+    writer.writeheader()
+    for row in rows:
+        writer.writerow(row)
+    return Response(content=output.getvalue(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=chart-notes.csv"})
 
 
 @router.get("/journal-insights", response_model=JournalInsightsOut)

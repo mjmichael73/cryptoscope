@@ -618,12 +618,21 @@ export const client = {
     return api('/v1/chart-notes', { method: 'POST', body: JSON.stringify(input) });
   },
 
-  listChartNotes(symbol?: string, interval?: string): Promise<ChartNote[]> {
+  listChartNotes(symbol?: string, interval?: string, tag?: string): Promise<ChartNote[]> {
     const p = new URLSearchParams();
     if (symbol) p.set('symbol', symbol);
     if (interval) p.set('interval', interval);
+    if (tag) p.set('tag', tag);
     const query = p.toString();
     return api(`/v1/chart-notes${query ? `?${query}` : ''}`);
+  },
+
+  exportChartNotes(format: 'csv' | 'json', symbol?: string, interval?: string, tag?: string): Promise<Blob> {
+    const p = new URLSearchParams({ format });
+    if (symbol) p.set('symbol', symbol);
+    if (interval) p.set('interval', interval);
+    if (tag) p.set('tag', tag);
+    return apiBlob(`/v1/chart-notes/export?${p}`);
   },
 
   updateChartNote(id: string, input: { note: string; tag?: string }): Promise<ChartNote> {

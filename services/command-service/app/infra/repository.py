@@ -161,13 +161,15 @@ class SqlAlchemyWriteRepository:
         await self._session.flush()
 
     async def list_chart_notes(
-        self, tenant_id: str, symbol: str | None, interval: str | None
+        self, tenant_id: str, symbol: str | None, interval: str | None, tag: str | None = None
     ) -> list[ChartNote]:
         query = select(ChartNote).where(ChartNote.tenant_id == tenant_id)
         if symbol is not None:
             query = query.where(ChartNote.symbol == symbol)
         if interval is not None:
             query = query.where(ChartNote.interval == interval)
+        if tag is not None:
+            query = query.where(ChartNote.tag == tag)
         result = await self._session.execute(
             query.order_by(ChartNote.open_time_ms, ChartNote.created_at)
         )

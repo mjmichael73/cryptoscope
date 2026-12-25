@@ -82,7 +82,7 @@ class WriteRepository(Protocol):
     async def add_chart_note(self, note: ChartNote) -> None: ...
 
     async def list_chart_notes(
-        self, tenant_id: str, symbol: str | None, interval: str | None
+        self, tenant_id: str, symbol: str | None, interval: str | None, tag: str | None = None
     ) -> list[ChartNote]: ...
 
     async def get_chart_note(

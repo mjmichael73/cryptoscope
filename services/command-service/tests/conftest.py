@@ -281,7 +281,7 @@ class FakeRepository:
         self._pending.append(note)
 
     async def list_chart_notes(
-        self, tenant_id: str, symbol: str | None, interval: str | None
+        self, tenant_id: str, symbol: str | None, interval: str | None, tag: str | None = None
     ) -> list[ChartNote]:
         mine = [
             note
@@ -289,6 +289,7 @@ class FakeRepository:
             if note.tenant_id == tenant_id
             and (symbol is None or note.symbol == symbol)
             and (interval is None or note.interval == interval)
+            and (tag is None or note.tag == tag)
         ]
         return sorted(mine, key=lambda note: (note.open_time_ms, note.created_at))
 

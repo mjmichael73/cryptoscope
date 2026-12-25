@@ -1016,15 +1016,20 @@ class CommandService:
         return row.id
 
     async def list_chart_notes(
-        self, tenant_id: str, symbol: str | None = None, interval: str | None = None
+        self,
+        tenant_id: str,
+        symbol: str | None = None,
+        interval: str | None = None,
+        tag: str | None = None,
     ) -> list[ChartNote]:
-        """Notes for a tenant, optionally narrowed to one chart series."""
+        """Notes for a tenant, optionally narrowed to one chart series/tag."""
         clean_symbol = symbol.strip().upper() if symbol and symbol.strip() else None
         if interval is not None and interval not in ALLOWED_INTERVALS:
             raise ValidationError(
                 f"interval must be one of: {', '.join(sorted(ALLOWED_INTERVALS))}"
             )
-        return await self._repo.list_chart_notes(tenant_id, clean_symbol, interval)
+        clean_tag = tag.strip() if tag and tag.strip() else None
+        return await self._repo.list_chart_notes(tenant_id, clean_symbol, interval, clean_tag)
 
     async def get_chart_note(self, tenant_id: str, note_id: str) -> ChartNote:
         note = await self._repo.get_chart_note(tenant_id, note_id)
