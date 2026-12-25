@@ -78,11 +78,15 @@ class CreatedResponse(BaseModel):
 
 class UpdateAlertRuleStatusRequest(BaseModel):
     status: Literal["active", "paused"]
+    # When pausing, optionally snooze for this many seconds instead of pausing
+    # indefinitely. Ignored when status is "active" (resume clears any snooze).
+    snooze_seconds: int | None = Field(default=None, ge=60, le=30 * 24 * 3600)
 
 
 class AlertRuleStatusOut(BaseModel):
     id: str
     status: str
+    snoozed_until: datetime | None = None
 
 
 class WatchlistOut(BaseModel):

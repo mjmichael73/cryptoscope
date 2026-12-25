@@ -201,6 +201,8 @@ class AlertEngine:
         for rule in rules:
             if rule.status != AlertRuleStatus.ACTIVE:
                 continue
+            if self._is_snoozed(rule):
+                continue
             if rule.interval != interval:
                 continue
 
@@ -325,6 +327,8 @@ class AlertEngine:
 
         points = self._liquidations.points(tenant_id, symbol)
         for rule in await self._fetch_liquidation_rules(symbol):
+            if self._is_snoozed(rule):
+                continue
             if await self._cooldown_active(rule):
                 self._log_cooldown(rule)
                 continue
@@ -387,6 +391,8 @@ class AlertEngine:
 
         points = self._large_prints.points(tenant_id, symbol)
         for rule in await self._fetch_large_print_rules(symbol):
+            if self._is_snoozed(rule):
+                continue
             if await self._cooldown_active(rule):
                 self._log_cooldown(rule)
                 continue
@@ -447,6 +453,8 @@ class AlertEngine:
 
         points = self._imbalances.points(tenant_id, symbol)
         for rule in await self._fetch_imbalance_rules(tenant_id, symbol):
+            if self._is_snoozed(rule):
+                continue
             if await self._cooldown_active(rule):
                 self._log_cooldown(rule)
                 continue
@@ -506,7 +514,20 @@ class AlertEngine:
             expression=m.expression,
             paper_action=m.paper_action,
             paper_portfolio_id=m.paper_portfolio_id,
+            snoozed_until=m.snoozed_until,
         )
+
+    @staticmethod
+    def _is_snoozed(rule: AlertRule, now: datetime | None = None) -> bool:
+        until = rule.snoozed_until
+        if until is None:
+            return False
+        if now is None:
+            now = datetime.now(UTC)
+        # A naive timestamp is treated as UTC (matches DB storage).
+        if until.tzinfo is None:
+            until = until.replace(tzinfo=UTC)
+        return until > now
 
     async def evaluate_funding(self, sample: DerivativeSample) -> None:
         """Evaluate active funding rules against one derivatives sample.
@@ -526,6 +547,8 @@ class AlertEngine:
             rules = [self._to_rule(m) for m in result.scalars().all()]
 
         for rule in rules:
+            if self._is_snoozed(rule):
+                continue
             if await self._cooldown_active(rule):
                 self._log_cooldown(rule)
                 continue

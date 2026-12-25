@@ -139,6 +139,7 @@ def _rule_out(rule: AlertRuleModel) -> AlertRuleOut:
         schema_version=rule.schema_version,
         paper_action=rule.paper_action,
         paper_portfolio_id=rule.paper_portfolio_id,
+        snoozed_until=rule.snoozed_until,
     )
 
 

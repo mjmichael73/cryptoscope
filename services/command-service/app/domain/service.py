@@ -234,8 +234,19 @@ class CommandService:
         rule = await self._repo.get_alert_rule(cmd.tenant_id, cmd.rule_id)
         if rule is None or rule.status == "deleted":
             raise NotFoundError("alert rule not found")
-        rule.status = cmd.status
-        rule.updated_at = datetime.now(UTC)
+        now = datetime.now(UTC)
+        if cmd.snooze_seconds is not None:
+            # Snooze keeps the rule active in storage but alert-service skips it
+            # until snoozed_until passes, so it resumes automatically.
+            rule.status = "active"
+            rule.snoozed_until = now + timedelta(seconds=cmd.snooze_seconds)
+        elif cmd.status == "active":
+            rule.status = "active"
+            rule.snoozed_until = None
+        else:
+            rule.status = "paused"
+            rule.snoozed_until = None
+        rule.updated_at = now
         await self._repo.commit()
         return rule
 

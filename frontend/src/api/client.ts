@@ -1155,10 +1155,14 @@ export const client = {
     return alertApi(`/v1/alert-rules/${encodeURIComponent(ruleId)}`, { method: 'DELETE' });
   },
 
-  updateAlertRuleStatus(ruleId: string, status: 'active' | 'paused'): Promise<{ id: string; status: string }> {
+  updateAlertRuleStatus(
+    ruleId: string,
+    status: 'active' | 'paused',
+    snoozeSeconds?: number,
+  ): Promise<{ id: string; status: string; snoozed_until?: string | null }> {
     return api(`/v1/alert-rules/${encodeURIComponent(ruleId)}`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, ...(snoozeSeconds ? { snooze_seconds: snoozeSeconds } : {}) }),
     });
   },
 

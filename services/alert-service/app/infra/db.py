@@ -37,6 +37,9 @@ class AlertRuleModel(Base):
     window_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cooldown_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=300)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    snoozed_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     expression: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     schema_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     # Optional paper action executed when the rule fires; both NULL means none.

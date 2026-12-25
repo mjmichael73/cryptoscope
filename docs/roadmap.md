@@ -23,6 +23,18 @@ This page lists only what is open. What is already delivered is inventoried in t
 
 Open phases are tracked in the tables below; each is independently shippable and ships with its own tests, docs, and commit.
 
+#### Workspace productivity II (P26–P30, approved 2026-12-25)
+
+Five more workflow and analytics features, shipped independently in order with the same conventions (tests, docs, own commit). Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P26 Alert rule snooze | Delivered | Snooze a rule until a chosen time (in addition to indefinite pause). | `PATCH /v1/alert-rules/{id}` accepts a snooze (duration/timestamp), command-service stores `snoozed_until`, alert-service skips snoozed rules until expiry, and the Alert Rules page offers Snooze controls with tests. |
+| P27 Screener watchlist filter | Planned | Filter the screener (and its export) to an explicit symbol set and show a per-watchlist performance snapshot. | `GET /v1/screener` and `/v1/screener/export` accept an optional `symbols` filter, and the Watchlists page renders a performance table for each watchlist's symbols using the filtered screener, with tests. |
+| P28 Paper analytics export | Planned | Download a paper portfolio's analytics (summary + equity curve) as CSV or JSON. | `GET /v1/paper-portfolios/{id}/analytics/export` returns the analytics as CSV/JSON (tenant-scoped), and Strategy Lab has an export control, with tests. |
+| P29 Portfolio snapshot export | Planned | Download a manual portfolio's saved valuation snapshots as CSV or JSON. | `GET /v1/portfolios/{id}/snapshots/export` returns snapshots as CSV/JSON (tenant-owned), and the Portfolio page has an export control, with tests. |
+| P30 Normalized symbol comparison | Planned | Compare 2–10 symbols on a percent-normalized basis over a window. | `GET /v1/compare` returns tenant-scoped normalized close series (bounded, capped), and the Market Data page renders a comparison chart, with tests. |
+
 #### New feature phases (approved 2026-12-21)
 
 Five features were approved on 2026-12-21. Each is shipped independently, in order, with its own tests, docs, and commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
@@ -132,6 +144,8 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-25.** Alert rule duplicate (phase P24): `POST /v1/alert-rules/{id}/duplicate` clones an alert rule's configuration into a new active rule for the same tenant (idempotent), and the Alert Rules page adds a Duplicate action.
 
 - **2026-12-25.** Portfolio valuation snapshots (phase P25): command-service stores point-in-time portfolio valuation snapshots (`POST/GET /v1/portfolios/{id}/snapshots`, tenant-owned, idempotent create) and the Portfolio page can save the current valuation and chart recent value history. `GET /v1/paper-fills?symbol=` returns the tenant's recent paper fills oldest first, filtered on the fills' own tenant so another tenant's portfolio can never contribute a marker. The Market Data chart draws them as star markers per side behind a "Paper fills" toggle that defaults off and refreshes only while shown.
+
+- **2026-12-25.** Alert rule snooze (phase P26): `PATCH /v1/alert-rules/{id}` accepts `snooze_seconds` to snooze a rule for a bounded duration. Command-service stores `snoozed_until` (migration `0035_alert_rule_snooze`) and keeps the rule active so it resumes automatically when the snooze expires; alert-service skips active rules whose `snoozed_until` is still in the future. The Alert Rules page adds a Snooze control and shows the snooze state.
 
 ## Conventions
 

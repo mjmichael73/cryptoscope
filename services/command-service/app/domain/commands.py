@@ -40,6 +40,7 @@ class UpdateAlertRuleStatus:
     tenant_id: str
     rule_id: str
     status: str  # "active" or "paused"
+    snooze_seconds: int | None = None
 
 
 @dataclass(frozen=True)

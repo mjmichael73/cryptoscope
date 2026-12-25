@@ -350,9 +350,14 @@ async def update_alert_rule_status(
     service: Annotated[CommandService, Depends(get_service)],
 ) -> AlertRuleStatusOut:
     rule = await service.set_alert_rule_status(
-        UpdateAlertRuleStatus(tenant_id=tenant.id, rule_id=rule_id, status=body.status)
+        UpdateAlertRuleStatus(
+            tenant_id=tenant.id,
+            rule_id=rule_id,
+            status=body.status,
+            snooze_seconds=body.snooze_seconds,
+        )
     )
-    return AlertRuleStatusOut(id=rule.id, status=rule.status)
+    return AlertRuleStatusOut(id=rule.id, status=rule.status, snoozed_until=rule.snoozed_until)
 
 
 @router.post(

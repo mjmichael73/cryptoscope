@@ -77,6 +77,7 @@ export default function AlertRules() {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [snoozingId, setSnoozingId] = useState<string | null>(null);
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -312,18 +313,36 @@ export default function AlertRules() {
   };
 
   const toggleRule = async (rule: AlertRule) => {
-    const next = rule.status === 'active' ? 'paused' : 'active';
+    const snoozed = !!rule.snoozed_until && new Date(rule.snoozed_until).getTime() > Date.now();
+    const next = rule.status === 'active' && !snoozed ? 'paused' : 'active';
     setTogglingId(rule.id);
     setError(null);
     setSuccess(null);
     try {
       await client.updateAlertRuleStatus(rule.id, next);
-      setSuccess(`Alert rule for ${rule.symbol} ${next === 'paused' ? 'paused' : 'resumed'}`);
+      const msg = next === 'paused' ? 'paused' : (snoozed ? 'unsnoozed' : 'resumed');
+      setSuccess(`Alert rule for ${rule.symbol} ${msg}`);
       await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Rule status could not be updated');
     } finally {
       setTogglingId(null);
+    }
+  };
+
+  const snoozeRule = async (rule: AlertRule, seconds: number) => {
+    setSnoozingId(rule.id);
+    setError(null);
+    setSuccess(null);
+    try {
+      await client.updateAlertRuleStatus(rule.id, 'active', seconds);
+      const label = seconds >= 86400 ? `${seconds / 86400}d` : `${seconds / 3600}h`;
+      setSuccess(`Alert rule for ${rule.symbol} snoozed for ${label}`);
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Rule could not be snoozed');
+    } finally {
+      setSnoozingId(null);
     }
   };
 
@@ -788,13 +807,36 @@ export default function AlertRules() {
                     <td className="whitespace-nowrap px-4 py-3 text-gray-300">{comparatorLabel(rule.comparator)}</td>
                     <td className="whitespace-nowrap px-4 py-3 font-mono text-gray-200">{rule.threshold}{rule.comparator.startsWith('pct_change') ? '%' : ''}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-gray-300">{rule.interval}</td>
-                    <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs ${rule.status === 'active' ? 'bg-emerald-900/40 text-emerald-300' : rule.status === 'paused' ? 'bg-amber-900/40 text-amber-300' : 'bg-gray-800 text-gray-300'}`}>{rule.status}</span></td>
+                    <td className="px-4 py-3">
+                      {(() => {
+                        const snoozed = !!rule.snoozed_until && new Date(rule.snoozed_until).getTime() > Date.now();
+                        const label = snoozed ? 'snoozed' : rule.status;
+                        const cls = label === 'active' ? 'bg-emerald-900/40 text-emerald-300'
+                          : label === 'snoozed' ? 'bg-sky-900/40 text-sky-300'
+                          : label === 'paused' ? 'bg-amber-900/40 text-amber-300'
+                          : 'bg-gray-800 text-gray-300';
+                        return (
+                          <div className="space-y-1">
+                            <span className={`rounded-full px-2.5 py-1 text-xs ${cls}`}>{label}</span>
+                            {snoozed && <div className="text-[10px] text-gray-500">until {new Date(rule.snoozed_until as string).toLocaleString()}</div>}
+                          </div>
+                        );
+                      })()}
+                    </td>
                     <td className="whitespace-nowrap px-4 py-3 text-gray-400">{new Date(rule.created_at).toLocaleDateString()}</td>
                     <td className="px-4 py-3">
                       <div className="flex gap-2">
-                        <button type="button" aria-label={`${rule.status === 'active' ? 'Pause' : 'Resume'} rule for ${rule.symbol}`} disabled={togglingId === rule.id || rule.status === 'deleted'} onClick={() => void toggleRule(rule)} className="min-h-10 rounded-lg border border-amber-900/60 px-3 text-xs font-medium text-amber-200 hover:bg-amber-950/40 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">{togglingId === rule.id ? 'Saving…' : rule.status === 'active' ? 'Pause' : 'Resume'}</button>
+                        {(() => { const snoozed = !!rule.snoozed_until && new Date(rule.snoozed_until).getTime() > Date.now(); const label = togglingId === rule.id ? 'Saving…' : (rule.status === 'active' && !snoozed ? 'Pause' : (snoozed ? 'Unsnooze' : 'Resume')); return (
+                        <button type="button" aria-label={`${label} rule for ${rule.symbol}`} disabled={togglingId === rule.id || rule.status === 'deleted'} onClick={() => void toggleRule(rule)} className="min-h-10 rounded-lg border border-amber-900/60 px-3 text-xs font-medium text-amber-200 hover:bg-amber-950/40 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">{label}</button>
+                        ); })()}
                         <button type="button" aria-label={`Backtest rule for ${rule.symbol}`} disabled={backtestingId === rule.id} onClick={() => void runBacktest(rule)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400">{backtestingId === rule.id ? 'Queueing…' : 'Test'}</button>
                         <button type="button" aria-label={`Optimize rule for ${rule.symbol}`} onClick={() => setOptimizingRule(rule)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400">Optimize</button>
+                        <select aria-label={`Snooze rule for ${rule.symbol}`} disabled={snoozingId === rule.id || rule.status === 'deleted'} defaultValue="" onChange={(e) => { const v = Number(e.target.value); if (v) void snoozeRule(rule, v); e.currentTarget.value = ''; }} className="min-h-10 rounded-lg border border-sky-900/60 bg-gray-900 px-2 text-xs font-medium text-sky-200 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400">
+                          <option value="">{snoozingId === rule.id ? 'Snoozing…' : 'Snooze…'}</option>
+                          <option value="3600">1 hour</option>
+                          <option value="28800">8 hours</option>
+                          <option value="86400">24 hours</option>
+                        </select>
                         <button type="button" aria-label={`Duplicate rule for ${rule.symbol}`} disabled={duplicatingId === rule.id} onClick={() => void duplicateRule(rule)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400">{duplicatingId === rule.id ? 'Copying…' : 'Duplicate'}</button>
                         <button type="button" aria-label={`Notify rule for ${rule.symbol}`} onClick={() => void openRouting(rule)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400">Notify</button>
                         <button type="button" aria-label={`Delete rule for ${rule.symbol}`} disabled={deletingId === rule.id} onClick={() => void removeRule(rule)} className="min-h-10 rounded-lg border border-rose-900 px-3 text-xs font-medium text-rose-300 hover:bg-rose-950/60 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400">{deletingId === rule.id ? 'Deleting…' : 'Delete'}</button>

@@ -36,6 +36,8 @@ class AlertRule:
     # Optional paper action on trigger: "buy" or "sell" on the portfolio.
     paper_action: str | None = None
     paper_portfolio_id: str | None = None
+    # When set, the rule is snoozed until this time and must not fire.
+    snoozed_until: datetime | None = None
 
 
 @dataclass

@@ -162,7 +162,7 @@ A rule may also carry one paper action: `paper_action` (`buy` or `sell`) plus `p
 | Method and path | Purpose |
 | --- | --- |
 | `POST /v1/alert-rules` | Create an alert rule (command-service); requires `Idempotency-Key`; optional `paper_action` (`buy`/`sell`) and `paper_portfolio_id` attach an automatic paper order; returns `201 {"id": string}` |
-| `PATCH /v1/alert-rules/{rule_id}` | Pause or resume one of the caller's alert rules (command-service); body `{"status":"active"|"paused"}`; returns `200 {"id","status"}`; a deleted or foreign rule is `404` |
+| `PATCH /v1/alert-rules/{rule_id}` | Pause, resume, or snooze one of the caller's alert rules (command-service); body `{"status":"active"|"paused","snooze_seconds"?:<60..2592000>}`; snoozing keeps the rule active but sets `snoozed_until` so it resumes automatically, resuming clears the snooze; returns `200 {"id","status","snoozed_until"}`; a deleted or foreign rule is `404` |
 | `POST /v1/alert-rules/{rule_id}/duplicate` | Clone one of the caller's alert rules into a new active rule (command-service); requires `Idempotency-Key`; returns `201 {"id": string}`; a deleted or foreign rule is `404` |
 | `DELETE /v1/alert-rules/{rule_id}` | Soft-delete an alert rule (command-service) |
 | `GET /v1/alert-templates` | List built-in rule templates (command-service) |

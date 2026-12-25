@@ -151,6 +151,11 @@ class AlertRule(Base):
     window_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cooldown_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=300)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    # When set, the rule is snoozed until this time; alert-service skips it
+    # while the snooze is in the future and resumes automatically after.
+    snoozed_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # Composite rules store the AND/OR/NOT tree; flat rules leave this NULL and
     # keep the single-node contract byte-compatible with older readers.
     expression: Mapped[dict[str, Any] | None] = mapped_column(

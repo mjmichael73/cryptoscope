@@ -1542,3 +1542,24 @@ class TestImbalanceRules:
 
         assert len(producer.published) == 1
         assert trader.calls == [], "a depth trigger has no candle price to fill at"
+
+
+def test_is_snoozed_respects_future_and_past() -> None:
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    base = AlertRule(
+        id="r1",
+        tenant_id="t1",
+        symbol="BTCUSDT",
+        comparator=Comparator.ABOVE,
+        threshold=1.0,
+        status=AlertRuleStatus.ACTIVE,
+        created_at=now,
+        updated_at=now,
+    )
+    assert AlertEngine._is_snoozed(base, now) is False
+
+    future = AlertRule(**{**base.__dict__, "snoozed_until": now + timedelta(hours=1)})
+    assert AlertEngine._is_snoozed(future, now) is True
+
+    past = AlertRule(**{**base.__dict__, "snoozed_until": now - timedelta(seconds=1)})
+    assert AlertEngine._is_snoozed(past, now) is False

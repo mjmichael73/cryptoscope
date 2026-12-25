@@ -23,6 +23,7 @@ class AlertRuleOut(BaseModel):
     schema_version: int = 1
     paper_action: str | None = None
     paper_portfolio_id: str | None = None
+    snoozed_until: datetime | None = None
 
 
 class AlertTriggerOut(BaseModel):

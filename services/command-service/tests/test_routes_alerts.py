@@ -86,16 +86,18 @@ async def test_pause_and_resume_alert_rule(client, db) -> None:
 
     paused = await client.patch(f"/v1/alert-rules/{rule_id}", headers=HEADERS, json={"status": "paused"})
     assert paused.status_code == 200
-    assert paused.json() == {"id": rule_id, "status": "paused"}
+    assert paused.json() == {"id": rule_id, "status": "paused", "snoozed_until": None}
 
     async with db[0]() as session:
         rule = await session.get(AlertRule, rule_id)
         assert rule is not None
         assert rule.status == "paused"
+        assert rule.snoozed_until is None
 
     resumed = await client.patch(f"/v1/alert-rules/{rule_id}", headers=HEADERS, json={"status": "active"})
     assert resumed.status_code == 200
     assert resumed.json()["status"] == "active"
+    assert resumed.json()["snoozed_until"] is None
 
 
 async def test_pause_rejects_invalid_status(client) -> None:
@@ -116,6 +118,39 @@ async def test_pause_requires_tenant_and_ownership(client) -> None:
     other = {**HEADERS, "X-Tenant-Id": "99999999-2222-3333-4444-555555555555"}
     missing = await client.patch(f"/v1/alert-rules/{rule_id}", headers=other, json={"status": "paused"})
     assert missing.status_code == 404
+
+
+async def test_snooze_and_unsnooze_alert_rule(client, db) -> None:
+    created = await client.post("/v1/alert-rules", headers=_headers("snooze-1"), json=RULE)
+    rule_id = created.json()["id"]
+
+    snoozed = await client.patch(
+        f"/v1/alert-rules/{rule_id}",
+        headers=HEADERS,
+        json={"status": "paused", "snooze_seconds": 3600},
+    )
+    assert snoozed.status_code == 200
+    body = snoozed.json()
+    assert body["id"] == rule_id
+    # snooze keeps the rule active (auto-resume) but records snoozed_until
+    assert body["status"] == "active"
+    assert body["snoozed_until"] is not None
+
+    async with db[0]() as session:
+        rule = await session.get(AlertRule, rule_id)
+        assert rule is not None
+        assert rule.status == "active"
+        assert rule.snoozed_until is not None
+
+    resumed = await client.patch(f"/v1/alert-rules/{rule_id}", headers=HEADERS, json={"status": "active"})
+    assert resumed.status_code == 200
+    assert resumed.json()["status"] == "active"
+    assert resumed.json()["snoozed_until"] is None
+
+    async with db[0]() as session:
+        rule = await session.get(AlertRule, rule_id)
+        assert rule is not None
+        assert rule.snoozed_until is None
 
 
 async def test_cannot_resume_deleted_rule(client) -> None:

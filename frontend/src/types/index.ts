@@ -808,6 +808,7 @@ export interface AlertRule {
   schema_version?: number;
   paper_action?: string | null;
   paper_portfolio_id?: string | null;
+  snoozed_until?: string | null;
 }
 
 export interface AlertTrigger {
