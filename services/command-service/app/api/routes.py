@@ -53,6 +53,7 @@ from app.api.schemas import (
     CreateShareLinkRequest,
     CreateStrategyRequest,
     CreateWatchlistRequest,
+    ImportWatchlistRequest,
     JournalCountOut,
     JournalInsightsOut,
     PaperPortfolioOut,
@@ -74,7 +75,7 @@ from app.api.schemas import (
     UpdateWatchlistRequest,
     WatchlistOut,
 )
-from app.domain import copilot
+from app.domain import copilot, watchlist_import
 from app.domain import share as share_tokens
 from app.domain.commands import (
     AddPortfolioPosition,
@@ -229,6 +230,32 @@ async def create_watchlist(
             idempotency_key=idempotency_key,
             name=body.name,
             symbols=body.symbols,
+        )
+    )
+    return CreatedResponse(id=watchlist_id)
+
+
+@router.post(
+    "/watchlists/import",
+    response_model=CreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def import_watchlist(
+    body: ImportWatchlistRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CreatedResponse:
+    try:
+        name, symbols = watchlist_import.parse(body.content, body.name, body.format)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from None
+    watchlist_id = await service.create_watchlist(
+        CreateWatchlist(
+            tenant_id=tenant.id,
+            idempotency_key=idempotency_key,
+            name=name,
+            symbols=symbols,
         )
     )
     return CreatedResponse(id=watchlist_id)

@@ -1072,6 +1072,17 @@ export const client = {
     });
   },
 
+  importWatchlist(
+    content: string,
+    name?: string,
+    format: 'auto' | 'csv' | 'json' = 'auto',
+  ): Promise<{ id: string }> {
+    return api('/v1/watchlists/import', {
+      method: 'POST',
+      body: JSON.stringify({ content, name, format }),
+    });
+  },
+
   listWatchlists(): Promise<Watchlist[]> {
     return api('/v1/watchlists');
   },

@@ -145,6 +145,11 @@ export default function Watchlists() {
   const [pairs, setPairs] = useState<CorrelationPair[]>([]);
   const [perfRows, setPerfRows] = useState<Record<string, ScreenerRow>>({});
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importContent, setImportContent] = useState('');
+  const [importName, setImportName] = useState('');
+  const [importFormat, setImportFormat] = useState<'auto' | 'csv' | 'json'>('auto');
+  const [importing, setImporting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -216,6 +221,30 @@ export default function Watchlists() {
       setError(reason instanceof Error ? reason.message : 'Watchlist could not be created');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleImport = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!importContent.trim()) return;
+    setImporting(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const result = await client.importWatchlist(
+        importContent,
+        importName.trim() || undefined,
+        importFormat,
+      );
+      setSuccess(`Watchlist imported (${result.id.slice(0, 8)})`);
+      setImportContent('');
+      setImportName('');
+      setImportOpen(false);
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Watchlist could not be imported');
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -304,6 +333,64 @@ export default function Watchlists() {
           {creating ? 'Creating…' : 'Create Watchlist'}
         </button>
       </form>
+
+      <section className="rounded-xl border border-gray-800 bg-gray-900 p-5">
+        <button
+          type="button"
+          aria-expanded={importOpen}
+          onClick={() => setImportOpen((open) => !open)}
+          className="min-h-10 text-sm font-semibold text-violet-300 hover:text-violet-200"
+        >
+          {importOpen ? 'Hide CSV / JSON import' : 'Import from CSV or JSON'}
+        </button>
+        {importOpen && (
+          <form onSubmit={handleImport} className="mt-3 space-y-3">
+            <p className="text-xs text-gray-400">
+              Paste a JSON object with name and symbols, a plain symbol list, or a CSV exported from a watchlist. Duplicate symbols are removed (max 50).
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <label className="text-xs text-gray-300">
+                Name (optional)
+                <input
+                  aria-label="Import watchlist name"
+                  value={importName}
+                  onChange={(event) => setImportName(event.target.value)}
+                  className="ml-2 rounded-lg border border-gray-700 bg-gray-800 px-2 py-1 text-sm text-gray-100"
+                  placeholder="From CSV/JSON"
+                />
+              </label>
+              <label className="text-xs text-gray-300">
+                Format
+                <select
+                  aria-label="Import format"
+                  value={importFormat}
+                  onChange={(event) => setImportFormat(event.target.value as 'auto' | 'csv' | 'json')}
+                  className="ml-2 rounded-lg border border-gray-700 bg-gray-800 px-2 py-1 text-sm text-gray-100"
+                >
+                  <option value="auto">Auto</option>
+                  <option value="csv">CSV</option>
+                  <option value="json">JSON</option>
+                </select>
+              </label>
+            </div>
+            <textarea
+              aria-label="Watchlist CSV or JSON content"
+              value={importContent}
+              onChange={(event) => setImportContent(event.target.value)}
+              rows={5}
+              className="w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 font-mono text-xs text-gray-100"
+              placeholder={'{"name": "Majors", "symbols": ["BTCUSDT", "ETHUSDT"]}'}
+            />
+            <button
+              type="submit"
+              disabled={importing || !importContent.trim()}
+              className="min-h-10 rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
+            >
+              {importing ? 'Importing…' : 'Import Watchlist'}
+            </button>
+          </form>
+        )}
+      </section>
 
       {error && <p role="alert" className="rounded-lg border border-rose-900 bg-rose-950/50 px-4 py-3 text-sm text-rose-200">{error}</p>}
       {success && <p role="status" className="rounded-lg border border-emerald-900 bg-emerald-950/40 px-4 py-3 text-sm text-emerald-200">{success}</p>}

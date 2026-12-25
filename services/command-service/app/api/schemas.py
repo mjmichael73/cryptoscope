@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
+from app.domain import watchlist_import
 from cryptoscope_shared.comparators import ALLOWED_INTERVALS
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -12,6 +13,12 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 class CreateWatchlistRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     symbols: list[str] = Field(default_factory=list)
+
+
+class ImportWatchlistRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=watchlist_import.MAX_CONTENT_LENGTH)
+    name: str | None = Field(default=None, max_length=watchlist_import.MAX_NAME_LENGTH)
+    format: Literal["auto", "csv", "json"] = "auto"
 
 
 class CreateAlertRuleRequest(BaseModel):
