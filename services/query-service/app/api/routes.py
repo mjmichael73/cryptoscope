@@ -139,10 +139,13 @@ from app.api.schemas import (
     PriceActionOut,
     PortfolioPositionValuationOut,
     PortfolioRiskOut,
+    PortfolioStressOut,
     RebalanceIn,
     RebalanceOut,
     RebalanceRowOut,
     PortfolioRiskRequest,
+    PortfolioStressRequest,
+    StressPositionOut,
     PortfolioValuationOut,
     PortfolioValuationRequest,
     AnomalyOut,
@@ -2862,6 +2865,61 @@ async def portfolio_risk(
         var_95=result.var_95,
         beta=result.beta,
         benchmark=result.benchmark,
+        missing_symbols=list(result.missing_symbols),
+    )
+
+
+@router.post("/portfolio-stress", response_model=PortfolioStressOut)
+async def portfolio_stress(
+    body: PortfolioStressRequest,
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+) -> PortfolioStressOut:
+    """Reprice holdings under a benchmark shock and per-symbol overrides.
+
+    Like valuation and risk, this prices the positions the page reads from
+    command-service; no orders are placed and unknown symbols are reported in
+    ``missing_symbols`` rather than valued at zero.
+    """
+    result = await _service(request).portfolio_stress(
+        tenant.id,
+        [
+            portfolio.Holding(
+                symbol=holding.symbol,
+                side=holding.side,
+                quantity=holding.quantity,
+                average_cost=holding.average_cost,
+            )
+            for holding in body.positions
+        ],
+        body.interval,
+        body.benchmark,
+        body.benchmark_shock_pct,
+        body.shocks,
+    )
+    return PortfolioStressOut(
+        as_of_ms=result.as_of_ms,
+        benchmark=result.benchmark,
+        benchmark_shock_pct=result.benchmark_shock_pct,
+        positions=[
+            StressPositionOut(
+                symbol=row.symbol,
+                side=row.side,
+                quantity=row.quantity,
+                base_price=row.base_price,
+                shocked_price=row.shocked_price,
+                base_value=row.base_value,
+                shocked_value=row.shocked_value,
+                pnl=row.pnl,
+                base_weight_pct=row.base_weight_pct,
+                shocked_weight_pct=row.shocked_weight_pct,
+            )
+            for row in result.positions
+        ],
+        base_market_value=result.base_market_value,
+        stressed_market_value=result.stressed_market_value,
+        pnl=result.pnl,
+        pnl_pct=result.pnl_pct,
         missing_symbols=list(result.missing_symbols),
     )
 

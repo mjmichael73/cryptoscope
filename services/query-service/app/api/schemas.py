@@ -1456,6 +1456,41 @@ class PortfolioRiskOut(BaseModel):
     missing_symbols: list[str]
 
 
+class PortfolioStressRequest(BaseModel):
+    """Holdings to stress, with a market-wide shock and optional per-symbol overrides."""
+
+    positions: list[PortfolioHoldingIn]
+    benchmark: str = "BTCUSDT"
+    interval: str = "1m"
+    benchmark_shock_pct: float | None = None
+    shocks: dict[str, float] = Field(default_factory=dict)
+
+
+class StressPositionOut(BaseModel):
+    symbol: str
+    side: str
+    quantity: float
+    base_price: float
+    shocked_price: float
+    base_value: float
+    shocked_value: float
+    pnl: float
+    base_weight_pct: float
+    shocked_weight_pct: float
+
+
+class PortfolioStressOut(BaseModel):
+    as_of_ms: int
+    benchmark: str
+    benchmark_shock_pct: float | None
+    positions: list[StressPositionOut]
+    base_market_value: float
+    stressed_market_value: float
+    pnl: float
+    pnl_pct: float
+    missing_symbols: list[str]
+
+
 class AnomalyOut(BaseModel):
     """One ranked anomaly: what kind, when, and how many sigma out."""
 

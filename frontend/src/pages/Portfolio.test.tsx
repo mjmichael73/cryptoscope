@@ -14,6 +14,7 @@ const {
   updatePortfolioPosition,
   closePortfolioPosition,
   deletePortfolio,
+  stressPortfolio,
 } = vi.hoisted(() => ({
   listPortfolios: vi.fn(),
   createPortfolio: vi.fn(),
@@ -25,6 +26,7 @@ const {
   updatePortfolioPosition: vi.fn(),
   closePortfolioPosition: vi.fn(),
   deletePortfolio: vi.fn(),
+  stressPortfolio: vi.fn(),
 }));
 
 vi.mock('../api/client', () => ({
@@ -39,6 +41,7 @@ vi.mock('../api/client', () => ({
     updatePortfolioPosition,
     closePortfolioPosition,
     deletePortfolio,
+    stressPortfolio,
   },
 }));
 
@@ -120,6 +123,17 @@ beforeEach(() => {
   updatePortfolioPosition.mockReset().mockResolvedValue(position);
   closePortfolioPosition.mockReset().mockResolvedValue(position);
   deletePortfolio.mockReset().mockResolvedValue(undefined);
+  stressPortfolio.mockReset().mockResolvedValue({
+    as_of_ms: 1_700_000_060_000,
+    benchmark: 'BTCUSDT',
+    benchmark_shock_pct: -20,
+    positions: [],
+    base_market_value: 240,
+    stressed_market_value: 192,
+    pnl: -48,
+    pnl_pct: -20,
+    missing_symbols: [],
+  });
   vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
 });
 
@@ -219,6 +233,21 @@ describe('Portfolio page', () => {
 
     expect(window.confirm).toHaveBeenCalled();
     await waitFor(() => expect(deletePortfolio).toHaveBeenCalledWith('pf-1'));
+  });
+
+  it('runs a stress test on open positions', async () => {
+    const user = userEvent.setup();
+    render(<PortfolioPage />);
+    await screen.findByRole('article', { name: 'Position BTCUSDT long' });
+
+    await user.click(screen.getByRole('button', { name: 'Run stress test' }));
+
+    await waitFor(() =>
+      expect(stressPortfolio).toHaveBeenCalledWith(
+        [{ symbol: 'BTCUSDT', side: 'long', quantity: 2, average_cost: 120 }],
+        { benchmark: 'BTCUSDT', benchmark_shock_pct: -20 },
+      ),
+    );
   });
 
   it('shows API errors', async () => {

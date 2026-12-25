@@ -29,7 +29,7 @@ Five new features that add forward-looking portfolio stress testing, alert conte
 
 | Phase | Status | Scope | Done when |
 | --- | --- | --- | --- |
-| P51 Portfolio stress-test simulator | Planned | Apply a benchmark shock or per-symbol shocks to a manual portfolio's holdings and rank the PnL impact. | `POST /v1/portfolio-stress` returns stressed values, PnL, before/after weights, and top contributors (tenant-scoped, stateless, bounded), and the Portfolio page offers a stress panel, with tests. |
+| P51 Portfolio stress-test simulator | Delivered | Apply a benchmark shock or per-symbol shocks to a manual portfolio's holdings and rank the PnL impact. | `POST /v1/portfolio-stress` returns stressed values, PnL, before/after weights, and top contributors (tenant-scoped, stateless, bounded), and the Portfolio page offers a stress panel, with tests. |
 | P52 Alert trigger markers on the chart | Planned | Draw recent tenant alert triggers on the Market Data candle chart. | `GET /v1/trigger-markers?symbol=` returns bounded tenant-scoped trigger time/price/rule markers, the gateway proxies it, and the chart draws them behind an off-by-default toggle, with tests. |
 | P53 Saved dashboard layouts | Planned | Save, load, and delete named tenant-owned dashboard widget layouts. | `GET/POST /v1/dashboards` and `GET/PATCH/DELETE /v1/dashboards/{id}` persist tenant-owned layouts in PostgreSQL (new migration), the gateway proxies them, and the Dashboard page offers save/load/delete controls, with tests. |
 | P54 Alert rule import | Planned | Create tenant-owned alert rules from pasted JSON matching the export shape. | `POST /v1/alert-rules/import` validates, dedupes by name, and creates up to 25 rules idempotently, the gateway proxies it, and the Alert Rules page offers an Import control, with tests. |
@@ -257,6 +257,8 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-25.** Funding carry simulator (phase P48): `GET /v1/funding-carry` projects carry PnL, annualized funding, break-even adverse price move, and sign consistency from up to 200 stored 8h funding samples for a bounded horizon, and the Funding arbitrage panel embeds the simulator. Also fixed the stale paper-portfolio test namespace missing `name`.
 
 - **2026-12-25.** Volatility-aware position sizing (phase P47): `POST /v1/position-sizing` computes ATR-based stop distance, quantity, notional, risk amount, optional notional cap, and 1R/2R/3R targets from stored candles (tenant-scoped, stateless), and Strategy Lab has a sizing calculator panel.
+
+- **2026-12-25.** Portfolio stress-test simulator (phase P51): `POST /v1/portfolio-stress` reprices signed holdings under a benchmark-wide shock plus per-symbol overrides from the caller's tenant candles, reporting base/stressed values, PnL, absolute-value weights, contributors ranked by absolute PnL, and `missing_symbols`; the Portfolio page renders a stress panel.
 
 - **2026-12-25.** Momentum rotation heatmap (phase P46): `GET /v1/momentum-rotation` ranks up to 30 tenant-scoped symbols by 1h/24h/7d close-to-close returns and a recency-weighted hourly score with explicit horizon coverage, and the Screener page renders a heatmap table. Also fixed the missing `Field` import in `services/query-service/app/api/schemas.py` and the missing frontend `apiBlob`/`PortfolioSnapshot` references so the full test suites run clean.
 ## Conventions

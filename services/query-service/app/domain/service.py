@@ -44,6 +44,7 @@ from app.domain import (
     patterns,
     portfolio,
     portfolio_risk,
+    portfolio_stress,
     position_sizing,
     regime,
     replay,
@@ -231,6 +232,43 @@ class QueryService:
         if report.bars < 2:
             raise ValidationError("not enough aligned candles for a risk read")
         return report
+
+    async def portfolio_stress(
+        self,
+        tenant_id: str,
+        holdings: list[portfolio.Holding],
+        interval: str = "1m",
+        benchmark: str = "BTCUSDT",
+        benchmark_shock_pct: float | None = None,
+        shocks: dict[str, float] | None = None,
+    ) -> portfolio_stress.StressReport:
+        """Reprice holdings under a benchmark shock plus per-symbol overrides.
+
+        One latest-candle read prices every holding under the caller's tenant;
+        symbols without a positive close are reported as missing.
+        """
+        self._check_interval(interval)
+        normalized = self._normalized_holdings(holdings)
+        benchmark = benchmark.strip().upper()
+        if not benchmark:
+            raise ValidationError("benchmark is required")
+        symbols = list(dict.fromkeys(h.symbol for h in normalized))
+        candles = await self._repo.latest_candles(tenant_id, symbols, interval)
+        if not candles:
+            raise ValidationError("no candles for the requested symbols")
+        prices = {
+            symbol: candle.close
+            for symbol, candle in candles.items()
+            if candle.close > 0
+        }
+        return portfolio_stress.build_stress(
+            normalized,
+            prices,
+            as_of_ms=max(candle.open_time_ms for candle in candles.values()),
+            benchmark=benchmark,
+            benchmark_shock_pct=benchmark_shock_pct,
+            shocks=shocks,
+        )
 
     @staticmethod
     def _normalized_holdings(

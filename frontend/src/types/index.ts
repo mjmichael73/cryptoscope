@@ -2140,3 +2140,29 @@ export interface MarketDigestSettings {
   enabled: boolean;
   hour: number;
 }
+
+/** What-if stress read for manually tracked holdings. */
+export interface PortfolioStressPosition {
+  symbol: string;
+  side: PortfolioSide;
+  quantity: number;
+  base_price: number;
+  shocked_price: number;
+  base_value: number;
+  shocked_value: number;
+  pnl: number;
+  base_weight_pct: number;
+  shocked_weight_pct: number;
+}
+
+export interface PortfolioStress {
+  as_of_ms: number;
+  benchmark: string;
+  benchmark_shock_pct: number | null;
+  positions: PortfolioStressPosition[];
+  base_market_value: number;
+  stressed_market_value: number;
+  pnl: number;
+  pnl_pct: number;
+  missing_symbols: string[];
+}

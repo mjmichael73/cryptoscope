@@ -79,6 +79,7 @@ import type {
   PortfolioPosition,
   PortfolioRisk,
   PortfolioSnapshot,
+  PortfolioStress,
   PortfolioSide,
   PortfolioValuation,
   PriceActionReport,
@@ -1571,6 +1572,27 @@ export const client = {
         benchmark: options.benchmark,
         interval: options.interval,
         lookback: options.lookback,
+      }),
+    });
+  },
+
+  stressPortfolio(
+    positions: { symbol: string; side: PortfolioSide; quantity: number; average_cost: number }[],
+    options: {
+      benchmark?: string;
+      interval?: string;
+      benchmark_shock_pct?: number;
+      shocks?: Record<string, number>;
+    } = {},
+  ): Promise<PortfolioStress> {
+    return api('/v1/portfolio-stress', {
+      method: 'POST',
+      body: JSON.stringify({
+        positions,
+        benchmark: options.benchmark,
+        interval: options.interval,
+        benchmark_shock_pct: options.benchmark_shock_pct,
+        shocks: options.shocks,
       }),
     });
   },
