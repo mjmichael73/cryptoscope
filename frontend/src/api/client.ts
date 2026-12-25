@@ -1181,6 +1181,13 @@ export const client = {
     return api(`/v1/dashboards/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
+  importAlertRules(rules: unknown[]): Promise<{ created: number; skipped: number; ids: string[] }> {
+    return api('/v1/alert-rules/import', {
+      method: 'POST',
+      body: JSON.stringify({ rules }),
+    });
+  },
+
   createAlertRule(input: {
     symbol?: string;
     symbol_b?: string | null;

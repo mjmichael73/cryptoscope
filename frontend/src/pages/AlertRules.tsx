@@ -265,6 +265,29 @@ export default function AlertRules() {
     }
   };
 
+  const importRules = async () => {
+    const raw = window.prompt('Paste alert rules JSON (array or {"rules":[...]})');
+    if (!raw) return;
+    setError(null);
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      const rulesPayload = Array.isArray(parsed)
+        ? parsed
+        : (parsed && typeof parsed === 'object' && Array.isArray((parsed as { rules?: unknown }).rules))
+          ? (parsed as { rules: unknown[] }).rules
+          : null;
+      if (!rulesPayload) {
+        setError('Import JSON must be an array of rules or {"rules":[...]}');
+        return;
+      }
+      const result = await client.importAlertRules(rulesPayload);
+      setSuccess(`Imported ${result.created} rule${result.created === 1 ? '' : 's'} (${result.skipped} skipped)`);
+      load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Import failed');
+    }
+  };
+
   const runBacktest = async (rule: AlertRule) => {
     setBacktestError(null);
     setSuccess(null);
@@ -791,6 +814,7 @@ export default function AlertRules() {
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => void exportRules('csv')} className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-200 hover:bg-gray-800">Export CSV</button>
             <button type="button" onClick={() => void exportRules('json')} className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-200 hover:bg-gray-800">Export JSON</button>
+            <button type="button" onClick={() => void importRules()} className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-200 hover:bg-gray-800">Import JSON</button>
             <label className="flex items-center gap-2 text-xs text-gray-400">
               Backtest lookback
               <select

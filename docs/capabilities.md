@@ -69,7 +69,7 @@ The Market Data page renders the candle chart with overlays and panes, depth lad
 
 | Capability | Endpoint(s) | Notes |
 | --- | --- | --- |
-| Alert rule management | `POST/PATCH/DELETE /v1/alert-rules`, `GET /v1/alert-rules` (+ `/{id}`, `/duplicate`, `/export`) | Tenant-owned in PostgreSQL; rules can be paused/resumed, snoozed for a duration, duplicated without rebuilding config, and exported as CSV/JSON |
+| Alert rule management | `POST/PATCH/DELETE /v1/alert-rules`, `GET /v1/alert-rules` (+ `/{id}`, `/duplicate`, `/export`, `/import`) | Tenant-owned in PostgreSQL; rules can be paused/resumed, snoozed for a duration, duplicated without rebuilding config, and exported/imported as CSV/JSON |
 | Rule templates | `GET /v1/alert-templates` | Offered in the Alert Rules builder |
 | Comparator families | in the rule payload | Price (`above`, `below`, crossings, percent change), momentum (`rsi_*`), order flow (`delta_divergence`, `absorption`), cross-venue spread (`spread_*`), funding (`funding_above/below`), liquidations (`liquidation_above/below`, net forced-order notional over a rolling window), book imbalance (`book_imbalance_above/below`, `[-1, 1]` depth pressure), large prints (`large_print_above/below`, net large-print notional over a rolling window), drawdown (`drawdown_pct_above/below`, % drop from the rolling peak over a window), volume spike (`volume_spike_above/below`, current volume as a multiple of average volume over a window) |
 | Composite rules | rule `expression` | AND/OR/NOT tree, bounded (10 nodes, depth 3, 5 symbols) |

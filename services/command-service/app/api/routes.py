@@ -56,6 +56,8 @@ from app.api.schemas import (
     CreateStrategyRequest,
     CreateWatchlistRequest,
     ImportWatchlistRequest,
+    ImportAlertRulesRequest,
+    ImportAlertRulesOut,
     JournalCountOut,
     JournalInsightsOut,
     PaperPortfolioOut,
@@ -294,6 +296,50 @@ async def create_alert_rule(
         )
     )
     return CreatedResponse(id=rule_id)
+
+
+@router.post("/alert-rules/import", response_model=ImportAlertRulesOut)
+async def import_alert_rules(
+    body: ImportAlertRulesRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> ImportAlertRulesOut:
+    """Create alert rules from an export-shaped payload.
+
+    Each rule is validated by the normal create path. Replays of the same
+    import (same idempotency key and payload) return the original ids.
+    """
+    import hashlib
+
+    ids: list[str] = []
+    seen: set[str] = set()
+    for index, rule in enumerate(body.rules):
+        fingerprint = hashlib.sha256(
+            json.dumps(rule.model_dump(mode="json"), sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()[:16]
+        if fingerprint in seen:
+            continue
+        seen.add(fingerprint)
+        rule_id = await service.create_alert_rule(
+            CreateAlertRule(
+                tenant_id=tenant.id,
+                idempotency_key=f"{idempotency_key}:{index}:{fingerprint}",
+                symbol=rule.symbol,
+                symbol_b=rule.symbol_b,
+                comparator=rule.comparator,
+                threshold=rule.threshold,
+                interval=rule.interval,
+                window_seconds=rule.window_seconds,
+                cooldown_seconds=rule.cooldown_seconds,
+                expression=rule.expression,
+                paper_action=rule.paper_action,
+                paper_portfolio_id=rule.paper_portfolio_id,
+            )
+        )
+        ids.append(rule_id)
+    created = len(ids)
+    return ImportAlertRulesOut(created=created, skipped=len(body.rules) - created, ids=ids)
 
 
 @router.get("/alert-templates", response_model=list[AlertTemplateOut])

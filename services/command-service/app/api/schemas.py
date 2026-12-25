@@ -79,6 +79,16 @@ class AlertTemplateOut(BaseModel):
     cooldown_seconds: int
 
 
+class ImportAlertRulesRequest(BaseModel):
+    rules: list[CreateAlertRuleRequest] = Field(min_length=1, max_length=25)
+
+
+class ImportAlertRulesOut(BaseModel):
+    created: int
+    skipped: int
+    ids: list[str]
+
+
 class CreatedResponse(BaseModel):
     id: str
 

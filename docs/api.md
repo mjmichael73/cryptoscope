@@ -173,6 +173,7 @@ A rule may also carry one paper action: `paper_action` (`buy` or `sell`) plus `p
 | Method and path | Purpose |
 | --- | --- |
 | `POST /v1/alert-rules` | Create an alert rule (command-service); requires `Idempotency-Key`; optional `paper_action` (`buy`/`sell`) and `paper_portfolio_id` attach an automatic paper order; returns `201 {"id": string}` |
+| `POST /v1/alert-rules/import` | Import alert rules (command-service); requires `Idempotency-Key`; body `{"rules":[<CreateAlertRuleRequest>, ...]}` (1–25). Each rule is validated by the normal create path; duplicate payloads within the same import are skipped and the import is idempotent by idempotency key. Returns `{"created","skipped","ids"}`. |
 | `PATCH /v1/alert-rules/{rule_id}` | Pause, resume, or snooze one of the caller's alert rules (command-service); body `{"status":"active"|"paused","snooze_seconds"?:<60..2592000>}`; snoozing keeps the rule active but sets `snoozed_until` so it resumes automatically, resuming clears the snooze; returns `200 {"id","status","snoozed_until"}`; a deleted or foreign rule is `404` |
 | `POST /v1/alert-rules/{rule_id}/duplicate` | Clone one of the caller's alert rules into a new active rule (command-service); requires `Idempotency-Key`; returns `201 {"id": string}`; a deleted or foreign rule is `404` |
 | `DELETE /v1/alert-rules/{rule_id}` | Soft-delete an alert rule (command-service) |
