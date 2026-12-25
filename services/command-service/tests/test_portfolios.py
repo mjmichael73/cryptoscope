@@ -446,3 +446,42 @@ async def test_portfolio_snapshot_create_list_and_tenant_scope(client: AsyncClie
         },
     )
     assert missing.status_code == 404
+
+
+async def test_export_portfolio_positions_csv_and_json(client: AsyncClient) -> None:
+    created = await client.post(
+        "/v1/portfolios",
+        headers={**HEADERS, "Idempotency-Key": "exp-portfolio"},
+        json={"name": "Export me"},
+    )
+    assert created.status_code == 201
+    portfolio_id = created.json()["id"]
+
+    added = await client.post(
+        f"/v1/portfolios/{portfolio_id}/positions",
+        headers=HEADERS,
+        json={"symbol": "BTCUSDT", "side": "long", "quantity": 1.5, "price": 100.0},
+    )
+    assert added.status_code == 201
+
+    csv_resp = await client.get(
+        f"/v1/portfolios/{portfolio_id}/positions/export?format=csv", headers=HEADERS
+    )
+    assert csv_resp.status_code == 200
+    assert "text/csv" in csv_resp.headers["content-type"]
+    assert "BTCUSDT" in csv_resp.text
+    assert "position_id" in csv_resp.text
+
+    json_resp = await client.get(
+        f"/v1/portfolios/{portfolio_id}/positions/export?format=json", headers=HEADERS
+    )
+    assert json_resp.status_code == 200
+    body = json_resp.json()
+    assert body["portfolio_id"] == portfolio_id
+    assert body["positions"][0]["symbol"] == "BTCUSDT"
+
+    other = {"X-Tenant-Id": OTHER_TENANT, "X-Tenant-Slug": "other"}
+    forbidden = await client.get(
+        f"/v1/portfolios/{portfolio_id}/positions/export?format=csv", headers=other
+    )
+    assert forbidden.status_code == 404

@@ -57,7 +57,7 @@ Five features that add a volume signal and make key workspace objects portable a
 | P37 Watchlist export | Delivered | Download a watchlist's symbols as CSV or JSON. | `GET /v1/watchlists/{id}/export` returns the tenant-owned watchlist as CSV/JSON, and the Watchlists page has export controls, with tests. |
 | P38 Paper portfolio export | Delivered | Download a paper portfolio's summary, positions, and fills as CSV or JSON. | `GET /v1/paper-portfolios/{id}/export` returns tenant-scoped portfolio detail as CSV/JSON, and Strategy Lab has an export control, with tests. |
 | P39 Compare export | Delivered | Download normalized comparison series as CSV or JSON. | `GET /v1/compare/export` returns the same normalized series as CSV/JSON (tenant-scoped, bounded), and the Market Data compare panel has export controls, with tests. |
-| P40 Portfolio positions export | Planned | Download a manual portfolio's positions as CSV or JSON. | `GET /v1/portfolios/{id}/positions/export` returns tenant-owned positions as CSV/JSON, and the Portfolio page has export controls, with tests. |
+| P40 Portfolio positions export | Delivered | Download a manual portfolio's positions as CSV or JSON. | `GET /v1/portfolios/{id}/positions/export` returns tenant-owned positions as CSV/JSON, and the Portfolio page has export controls, with tests. |
 
 #### New feature phases (approved 2026-12-21)
 
@@ -201,6 +201,8 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-25.** Paper portfolio export (phase P38): `GET /v1/paper-portfolios/{id}/export` downloads a tenant-scoped paper portfolio summary, open position, and fills as CSV or JSON, and Strategy Lab exposes export controls.
 
 - **2026-12-25.** Compare export (phase P39): `GET /v1/compare/export` downloads the same tenant-scoped normalized comparison series as CSV or JSON, and the Market Data compare panel exposes export controls.
+
+- **2026-12-25.** Portfolio positions export (phase P40): `GET /v1/portfolios/{id}/positions/export` downloads a tenant-owned portfolio's positions as CSV or JSON, and the Portfolio page exposes export controls.
 ## Conventions
 
 - Record completed work in the delivered-milestones section above, condensed, not as a new essay. Keep the capability inventory current in the same change that ships a feature.

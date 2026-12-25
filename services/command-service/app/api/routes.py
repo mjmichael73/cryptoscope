@@ -1441,6 +1441,47 @@ async def list_portfolio_positions(
     return [_position_out(position) for position in positions]
 
 
+@router.get("/portfolios/{portfolio_id}/positions/export")
+async def export_portfolio_positions(
+    portfolio_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+    fmt: str = Query("csv", alias="format", pattern="^(csv|json)$"),
+) -> Response:
+    portfolio = await service.get_portfolio(tenant.id, portfolio_id)
+    positions = await service.list_portfolio_positions(tenant.id, portfolio_id)
+    rows = [
+        {
+            "portfolio_id": portfolio.id,
+            "portfolio_name": portfolio.name,
+            "position_id": p.id,
+            "symbol": p.symbol,
+            "side": p.side,
+            "quantity": p.quantity,
+            "average_cost": p.average_cost,
+            "realized_pnl": p.realized_pnl,
+            "opened_at": p.opened_at.isoformat(),
+            "updated_at": p.updated_at.isoformat(),
+        }
+        for p in positions
+    ]
+    if fmt == "json":
+        return Response(
+            content=json.dumps({"portfolio_id": portfolio.id, "name": portfolio.name, "positions": rows}, indent=2),
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="portfolio-{portfolio.id}-positions.json"'},
+        )
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=["portfolio_id","portfolio_name","position_id","symbol","side","quantity","average_cost","realized_pnl","opened_at","updated_at"])
+    writer.writeheader()
+    writer.writerows(rows)
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="portfolio-{portfolio.id}-positions.csv"'},
+    )
+
+
 @router.put(
     "/portfolios/{portfolio_id}/positions/{position_id}",
     response_model=PortfolioPositionOut,

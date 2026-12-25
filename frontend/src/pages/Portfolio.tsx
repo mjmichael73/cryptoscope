@@ -570,7 +570,29 @@ export default function PortfolioPage() {
           </form>
 
           <div className="space-y-3">
-            <h4 className="text-sm font-semibold text-gray-200">Open positions</h4>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold text-gray-200">Open positions</h4>
+              <div className="flex gap-2">
+                {(['csv','json'] as const).map((fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    disabled={!selectedId}
+                    onClick={async () => {
+                      if (!selectedId) return;
+                      try {
+                        const blob = await client.exportPortfolioPositions(selectedId, fmt);
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url; a.download = `portfolio-positions-${selectedId}.${fmt}`; a.click();
+                        URL.revokeObjectURL(url);
+                      } catch (err) { setError(err instanceof Error ? err.message : 'Export failed'); }
+                    }}
+                    className="min-h-9 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50"
+                  >Export {fmt.toUpperCase()}</button>
+                ))}
+              </div>
+            </div>
             {openPositions.length === 0 ? (
               <p className="text-sm text-gray-500">No open positions.</p>
             ) : (
