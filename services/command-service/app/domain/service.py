@@ -213,6 +213,33 @@ class CommandService:
 
         await self._publisher.publish(events.watchlist_deleted(tenant_id, watchlist.id))
 
+    async def duplicate_watchlist(
+        self, tenant_id: str, watchlist_id: str, idempotency_key: str
+    ) -> str:
+        existing = await self._repo.resource_for_key(tenant_id, idempotency_key)
+        if existing is not None:
+            return existing
+        source = await self._repo.get_watchlist(tenant_id, watchlist_id)
+        if source is None:
+            raise NotFoundError("watchlist not found")
+
+        watchlist = Watchlist(
+            id=str(uuid.uuid4()),
+            tenant_id=tenant_id,
+            name=f"Copy of {source.name}".strip(),
+            symbols=list(source.symbols),
+        )
+        await self._repo.add_watchlist(watchlist)
+        await self._repo.record_command(tenant_id, idempotency_key, watchlist.id)
+        await self._repo.commit()
+
+        await self._publisher.publish(
+            events.watchlist_created(
+                tenant_id, watchlist.id, watchlist.name, list(watchlist.symbols)
+            )
+        )
+        return watchlist.id
+
     async def delete_alert_rule(self, tenant_id: str, rule_id: str) -> None:
         rule = await self._repo.get_alert_rule(tenant_id, rule_id)
         if rule is None:

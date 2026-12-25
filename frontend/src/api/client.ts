@@ -1070,6 +1070,10 @@ export const client = {
     });
   },
 
+  duplicateWatchlist(id: string): Promise<{ id: string }> {
+    return api(`/v1/watchlists/${encodeURIComponent(id)}/duplicate`, { method: 'POST' });
+  },
+
   listChartWorkspaces(): Promise<ChartWorkspace[]> {
     return api('/v1/chart-workspaces');
   },

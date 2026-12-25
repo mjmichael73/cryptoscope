@@ -66,7 +66,7 @@ Five workflow features that make day-to-day workspace management faster and safe
 | Phase | Status | Scope | Done when |
 | --- | --- | --- | --- |
 | P41 Alert rules export | Delivered | Download alert rule configurations as CSV or JSON. | `GET /v1/alert-rules/export` returns the tenant's alert rules as CSV/JSON (including condition/status/routing-relevant fields), and the Alert Rules page has export controls, with tests. |
-| P42 Watchlist duplicate | Planned | Clone a watchlist's name and symbols into a new watchlist. | `POST /v1/watchlists/{id}/duplicate` copies the watchlist for the same tenant (idempotent), and the Watchlists page has a Duplicate action, with tests. |
+| P42 Watchlist duplicate | Delivered | Clone a watchlist's name and symbols into a new watchlist. | `POST /v1/watchlists/{id}/duplicate` copies the watchlist for the same tenant (idempotent), and the Watchlists page has a Duplicate action, with tests. |
 | P43 Portfolio snapshot delete | Planned | Delete a saved valuation snapshot. | `DELETE /v1/portfolios/{id}/snapshots/{snapshot_id}` removes a tenant-owned snapshot (404 on foreign/missing), and the Portfolio page has a delete control, with tests. |
 | P44 Paper portfolio rename | Planned | Rename a paper portfolio. | `PATCH /v1/paper-portfolios/{id}` updates the portfolio name for the owning tenant (validation + 404 on foreign/missing), and Strategy Lab exposes a rename control, with tests. |
 | P45 Trigger bulk acknowledge | Planned | Acknowledge all unacknowledged triggers in one action. | `POST /v1/triggers/ack-all` acknowledges the tenant's unacknowledged triggers (optional `rule_id`/`symbol` filters), returns the count acknowledged, and the Alert Triggers page has an "Acknowledge all" action, with tests. |
@@ -217,6 +217,8 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-25.** Portfolio positions export (phase P40): `GET /v1/portfolios/{id}/positions/export` downloads a tenant-owned portfolio's positions as CSV or JSON, and the Portfolio page exposes export controls.
 
 - **2026-12-25.** Alert rules export (phase P41): `GET /v1/alert-rules/export` downloads the tenant's alert rules as CSV or JSON (condition, status, schedule/routing-relevant fields), and the Alert Rules page exposes export controls.
+
+- **2026-12-25.** Watchlist duplicate (phase P42): `POST /v1/watchlists/{id}/duplicate` clones a tenant watchlist's name and symbols into a new watchlist (idempotent), and the Watchlists page exposes a Duplicate action.
 ## Conventions
 
 - Record completed work in the delivered-milestones section above, condensed, not as a new essay. Keep the capability inventory current in the same change that ships a feature.

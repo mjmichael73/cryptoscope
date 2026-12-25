@@ -58,7 +58,7 @@ The Market Data page renders the candle chart with overlays and panes, depth lad
 
 | Capability | Endpoint(s) | UI |
 | --- | --- | --- |
-| Watchlist CRUD and export | `/v1/watchlists` (+ `/{id}`, `/{id}/export`) | Watchlists page, with a per-watchlist performance snapshot (filtered screener), concentration warning when two symbols correlate at 0.80+, and CSV/JSON export |
+| Watchlist CRUD and export | `/v1/watchlists` (+ `/{id}`, `/{id}/duplicate`, `/{id}/export`) | Watchlists page, with a per-watchlist performance snapshot (filtered screener), concentration warning when two symbols correlate at 0.80+, CSV/JSON export, and duplicate |
 | Saved chart workspaces | `/v1/chart-workspaces` (+ `/{id}`) | Market Data page |
 | Chart notes (journal) | `/v1/chart-notes` (+ `/{id}`), `GET /v1/journal-insights`, `GET /v1/chart-notes/export` | Market Data notes panel; list/export filter by symbol/interval/tag, CSV/JSON export |
 | Share links | `POST/GET /v1/shares`, `DELETE /v1/shares/{id}`, public `GET /v1/public/shares/{token}` | Share dialog; `/share/:token` renders a signed snapshot without login |

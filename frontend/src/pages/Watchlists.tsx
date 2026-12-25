@@ -144,6 +144,7 @@ export default function Watchlists() {
   const [sharing, setSharing] = useState<Watchlist | null>(null);
   const [pairs, setPairs] = useState<CorrelationPair[]>([]);
   const [perfRows, setPerfRows] = useState<Record<string, ScreenerRow>>({});
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -270,6 +271,21 @@ export default function Watchlists() {
     }
   };
 
+  const duplicate = async (watchlist: Watchlist) => {
+    setDuplicatingId(watchlist.id);
+    setError(null);
+    setSuccess(null);
+    try {
+      await client.duplicateWatchlist(watchlist.id);
+      setSuccess(`Watchlist "${watchlist.name}" duplicated`);
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Watchlist could not be duplicated');
+    } finally {
+      setDuplicatingId(null);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <header>
@@ -331,6 +347,7 @@ export default function Watchlists() {
                   <div className="flex gap-2">
                     <button type="button" aria-label={`Export ${watchlist.name} CSV`} onClick={() => void exportWatchlist(watchlist, 'csv')} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Export CSV</button>
                     <button type="button" aria-label={`Export ${watchlist.name} JSON`} onClick={() => void exportWatchlist(watchlist, 'json')} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Export JSON</button>
+                    <button type="button" aria-label={`Duplicate ${watchlist.name}`} disabled={duplicatingId === watchlist.id} onClick={() => void duplicate(watchlist)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">{duplicatingId === watchlist.id ? 'Duplicating…' : 'Duplicate'}</button>
                     <button type="button" aria-label={`Share ${watchlist.name}`} onClick={() => setSharing(watchlist)} className="min-h-10 rounded-lg border border-violet-800 px-3 text-sm text-violet-200 hover:bg-violet-950/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Share</button>
                     <button type="button" aria-label={`Edit ${watchlist.name}`} onClick={() => beginEdit(watchlist)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Edit</button>
                     <button type="button" aria-label={`Delete ${watchlist.name}`} onClick={() => void remove(watchlist)} className="min-h-10 rounded-lg border border-rose-900 px-3 text-sm text-rose-300 hover:bg-rose-950/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400">Delete</button>

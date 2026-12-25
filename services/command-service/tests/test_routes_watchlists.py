@@ -247,3 +247,41 @@ async def test_export_watchlist_other_tenant_returns_404(client: AsyncClient, db
     await _seed(db, _watchlist("wl-9", OTHER_TENANT, "Theirs", ["BTCUSDT"]))
     resp = await client.get("/v1/watchlists/wl-9/export?format=csv", headers=HEADERS)
     assert resp.status_code == 404
+
+
+async def test_duplicate_watchlist_copies_name_and_symbols(client: AsyncClient, db) -> None:
+    await _seed(db, _watchlist("wl-dup-1", DEMO_TENANT, "Majors", ["BTCUSDT", "ETHUSDT"]))
+    resp = await client.post(
+        "/v1/watchlists/wl-dup-1/duplicate",
+        headers={**HEADERS, "Idempotency-Key": "dup-watchlist-1"},
+    )
+    assert resp.status_code == 201
+    new_id = resp.json()["id"]
+    assert new_id != "wl-dup-1"
+
+    listed = await client.get("/v1/watchlists", headers=HEADERS)
+    assert listed.status_code == 200
+    names = {w["name"] for w in listed.json()}
+    assert "Copy of Majors" in names
+    copy = next(w for w in listed.json() if w["id"] == new_id)
+    assert copy["symbols"] == ["BTCUSDT", "ETHUSDT"]
+    assert copy["tenant_id"] == DEMO_TENANT
+
+
+async def test_duplicate_watchlist_other_tenant_returns_404(client: AsyncClient, db) -> None:
+    await _seed(db, _watchlist("wl-dup-9", OTHER_TENANT, "Theirs", ["BTCUSDT"]))
+    resp = await client.post(
+        "/v1/watchlists/wl-dup-9/duplicate",
+        headers={**HEADERS, "Idempotency-Key": "dup-watchlist-9"},
+    )
+    assert resp.status_code == 404
+
+
+async def test_duplicate_watchlist_is_idempotent(client: AsyncClient, db) -> None:
+    await _seed(db, _watchlist("wl-dup-2", DEMO_TENANT, "Majors", ["BTCUSDT"]))
+    headers = {**HEADERS, "Idempotency-Key": "dup-watchlist-2"}
+    first = await client.post("/v1/watchlists/wl-dup-2/duplicate", headers=headers)
+    second = await client.post("/v1/watchlists/wl-dup-2/duplicate", headers=headers)
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert first.json()["id"] == second.json()["id"]

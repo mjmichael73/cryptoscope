@@ -343,6 +343,21 @@ async def export_watchlist(
     )
 
 
+@router.post(
+    "/watchlists/{watchlist_id}/duplicate",
+    response_model=CreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def duplicate_watchlist(
+    watchlist_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CreatedResponse:
+    new_id = await service.duplicate_watchlist(tenant.id, watchlist_id, idempotency_key)
+    return CreatedResponse(id=new_id)
+
+
 @router.put("/watchlists/{watchlist_id}", response_model=WatchlistOut)
 async def update_watchlist(
     watchlist_id: str,

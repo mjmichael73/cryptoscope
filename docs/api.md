@@ -126,6 +126,8 @@ Command-service routes are proxied by the gateway. The Admin page searches activ
 | `POST /v1/watchlists` | Create; requires `Idempotency-Key`; body `{ "name": string, "symbols": string[] }`; returns `201 {"id": string}` |
 | `GET /v1/watchlists` | List tenant watchlists |
 | `GET /v1/watchlists/{watchlist_id}` | Fetch a tenant watchlist |
+| `GET /v1/watchlists/{watchlist_id}/export` | Download a tenant watchlist as CSV or JSON (`?format=csv|json`, default `csv`) |
+| `POST /v1/watchlists/{watchlist_id}/duplicate` | Clone a tenant watchlist's name and symbols into a new watchlist; requires `Idempotency-Key`; returns `201 {"id": string}` |
 | `PUT /v1/watchlists/{watchlist_id}` | Replace name and symbols |
 | `DELETE /v1/watchlists/{watchlist_id}` | Delete a tenant watchlist; `204` on success |
 | `POST /v1/screener-screens` | Save a named screener filter set; requires `Idempotency-Key`; body `{ "name": string, "filters": object }`; returns `201 {"id": string}` |
