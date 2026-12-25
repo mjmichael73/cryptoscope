@@ -71,6 +71,18 @@ Five workflow features that make day-to-day workspace management faster and safe
 | P44 Paper portfolio rename | Delivered | Rename a paper portfolio. | `PATCH /v1/paper-portfolios/{id}` updates the portfolio name for the owning tenant (validation + 404 on foreign/missing), and Strategy Lab exposes a rename control, with tests. |
 | P45 Trigger bulk acknowledge | Delivered | Acknowledge all unacknowledged triggers in one action. | `POST /v1/triggers/ack-all` acknowledges the tenant's unacknowledged triggers (optional `rule_id`/`symbol` filters), returns the count acknowledged, and the Alert Triggers page has an "Acknowledge all" action, with tests. |
 
+#### Research & workflow expansion (P46–P50, approved 2026-12-25)
+
+Five new features that add multi-horizon momentum, risk-based sizing, funding carry projection, watchlist import, and alert coverage visibility. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P46 Momentum rotation heatmap | Planned | Rank tracked symbols by 1h/24h/7d returns and momentum acceleration in one bounded read. | `GET /v1/momentum-rotation` returns tenant-scoped multi-horizon returns, score, and rank for up to 30 symbols with explicit coverage, and the Screener page renders a heatmap table, with tests. |
+| P47 Volatility-aware position sizing | Planned | Size a paper position from account equity, risk budget, and ATR-derived stop distance. | `POST /v1/position-sizing` returns stop distance, quantity, notional, risk amount, and R-multiple targets (bounded, tenant-scoped), and Strategy Lab offers a sizing calculator panel, with tests. |
+| P48 Funding carry simulator | Planned | Project carry PnL and break-even price move from stored funding samples. | `GET /v1/funding-carry` returns annualized funding, projected carry, break-even move, and sample consistency over a bounded horizon (tenant-scoped), and the Funding arbitrage panel offers a simulator, with tests. |
+| P49 Watchlist import | Planned | Create a watchlist from a pasted CSV or JSON symbol list. | `POST /v1/watchlists/import` validates and dedupes symbols into a new tenant-owned watchlist, the gateway proxies it, and the Watchlists page offers an Import control, with tests. |
+| P50 Alert coverage matrix | Planned | Show which symbols have active, paused, or snoozed alert rules and when they last fired. | `GET /v1/alert-coverage?symbols=` returns per-symbol rule counts, snooze expiry, last trigger time, and an uncovered flag (tenant-scoped, bounded), the gateway proxies it, and the Watchlists page shows coverage for a watchlist, with tests. |
+
 #### New feature phases (approved 2026-12-21)
 
 Five features were approved on 2026-12-21. Each is shipped independently, in order, with its own tests, docs, and commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
