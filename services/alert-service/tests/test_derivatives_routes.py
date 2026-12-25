@@ -197,6 +197,35 @@ class TestFundingArbitrageRoute:
 
         assert resp.status_code == 422
 
+    async def test_export_csv_and_json(self, monkeypatch, headers) -> None:
+        rows = [
+            DerivativeSample("ETHUSDT", 3, -0.0004, mark_price=2_200.0),
+            DerivativeSample("BTCUSDT", 2, 0.0001, mark_price=42_000.0),
+        ]
+        application = self._app(monkeypatch, rows)
+        async with AsyncClient(
+            transport=ASGITransport(app=application), base_url="http://test"
+        ) as client:
+            csv_resp = await client.get(
+                "/v1/funding-arbitrage/export",
+                params={"format": "csv"},
+                headers=headers,
+            )
+            assert csv_resp.status_code == 200
+            assert "text/csv" in csv_resp.headers["content-type"]
+            lines = csv_resp.text.strip().splitlines()
+            assert lines[0].startswith("symbol,ts_ms,funding_rate")
+            assert lines[1].startswith("ETHUSDT,")
+
+            json_resp = await client.get(
+                "/v1/funding-arbitrage/export",
+                params={"format": "json"},
+                headers=headers,
+            )
+            assert json_resp.status_code == 200
+            body = json_resp.json()
+            assert [row["symbol"] for row in body] == ["ETHUSDT", "BTCUSDT"]
+
 
 class TestListSamples:
     async def test_orders_the_newest_page_oldest_first_and_filters(self) -> None:

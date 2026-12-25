@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import csv
+import io
+import json
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -9,7 +12,7 @@ import httpx
 from cryptoscope_shared.comparators import spread_pair_required, validate_rule_params
 from cryptoscope_shared.expressions import ExpressionError, canonical_expression, expression_symbols, primary_condition
 from cryptoscope_shared.tenant import TenantIdentity
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -1962,6 +1965,24 @@ async def list_derivative_samples(
     return [_derivative_out(row) for row in rows]
 
 
+def _funding_rows(samples: list[Any]) -> list[dict[str, Any]]:
+    from app.domain.derivatives import annualized_funding_pct
+
+    return [
+        {
+            "symbol": sample.symbol,
+            "ts_ms": sample.ts_ms,
+            "funding_rate": sample.funding_rate,
+            "annualized_funding_pct": annualized_funding_pct(sample.funding_rate),
+            "mark_price": sample.mark_price,
+            "open_interest": sample.open_interest,
+            "long_short_ratio": sample.long_short_ratio,
+            "source": sample.source,
+        }
+        for sample in samples
+    ]
+
+
 @router.get("/v1/funding-arbitrage", response_model=list[DerivativeSampleOut])
 async def list_funding_arbitrage(
     session_factory: SessionFactory,
@@ -1976,24 +1997,49 @@ async def list_funding_arbitrage(
     so every tenant sees the same ranking, but the tenant header is still
     required.
     """
-    from app.domain.derivatives import annualized_funding_pct, rank_funding
+    from app.domain.derivatives import rank_funding
     from app.infra.derivatives_store import latest_samples
 
     async with session_factory() as session:
         samples = await latest_samples(session)
-    return [
-        DerivativeSampleOut(
-            symbol=sample.symbol,
-            ts_ms=sample.ts_ms,
-            funding_rate=sample.funding_rate,
-            annualized_funding_pct=annualized_funding_pct(sample.funding_rate),
-            mark_price=sample.mark_price,
-            open_interest=sample.open_interest,
-            long_short_ratio=sample.long_short_ratio,
-            source=sample.source,
+    ranked = rank_funding(samples)[:limit]
+    return [DerivativeSampleOut(**row) for row in _funding_rows(ranked)]
+
+
+@router.get("/v1/funding-arbitrage/export")
+async def export_funding_arbitrage(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    limit: int = Query(default=50, ge=1, le=200),
+    fmt: str = Query(default="csv", alias="format"),
+) -> Response:
+    """Download the funding-arbitrage ranking as CSV or JSON."""
+    from app.domain.derivatives import rank_funding
+    from app.infra.derivatives_store import latest_samples
+
+    async with session_factory() as session:
+        samples = await latest_samples(session)
+    rows = _funding_rows(rank_funding(samples)[:limit])
+    if fmt == "json":
+        return Response(
+            content=json.dumps(rows, indent=2),
+            media_type="application/json",
+            headers={"Content-Disposition": 'attachment; filename="funding-arbitrage.json"'},
         )
-        for sample in rank_funding(samples)[:limit]
+
+    fieldnames = [
+        "symbol", "ts_ms", "funding_rate", "annualized_funding_pct",
+        "mark_price", "open_interest", "long_short_ratio", "source",
     ]
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=fieldnames)
+    writer.writeheader()
+    writer.writerows(rows)
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="funding-arbitrage.csv"'},
+    )
 
 
 def _market_digest_out(row: Any) -> MarketDigestOut:

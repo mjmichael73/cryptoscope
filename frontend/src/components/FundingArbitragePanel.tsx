@@ -27,6 +27,21 @@ export default function FundingArbitragePanel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const download = async (format: 'csv' | 'json') => {
+    setError(null);
+    try {
+      const blob = await client.exportFundingArbitrage(50, format);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `funding-arbitrage.${format}`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : 'export failed');
+    }
+  };
+
   useEffect(() => {
     let cancelled = false;
     client
@@ -49,12 +64,18 @@ export default function FundingArbitragePanel() {
 
   return (
     <section className="rounded-xl border border-gray-800 bg-gray-900/60 p-4">
-      <header className="mb-3">
-        <h2 className="text-sm font-semibold text-gray-200">Funding arbitrage</h2>
-        <p className="text-xs text-gray-500">
-          Perpetuals ranked by absolute annualized funding from the newest
-          derivatives sample. Positive funding: longs pay shorts.
-        </p>
+      <header className="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold text-gray-200">Funding arbitrage</h2>
+          <p className="text-xs text-gray-500">
+            Perpetuals ranked by absolute annualized funding from the newest
+            derivatives sample. Positive funding: longs pay shorts.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" aria-label="Export funding arbitrage CSV" onClick={() => void download('csv')} className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700">CSV</button>
+          <button type="button" aria-label="Export funding arbitrage JSON" onClick={() => void download('json')} className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700">JSON</button>
+        </div>
       </header>
       {loading && <p className="text-xs text-gray-500">Loading funding…</p>}
       {error && (

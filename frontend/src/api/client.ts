@@ -1383,6 +1383,17 @@ export const client = {
     return api(`/v1/funding-arbitrage?limit=${limit}`);
   },
 
+  exportFundingArbitrage(limit: number, format: 'csv' | 'json'): Promise<Blob> {
+    const p = new URLSearchParams({ limit: String(limit), format });
+    const headers = new Headers();
+    const session = loadSession();
+    if (session) headers.set('Authorization', `Bearer ${session.accessToken}`);
+    return fetch(`${GATEWAY}/v1/funding-arbitrage/export?${p}`, { headers }).then((res) => {
+      if (!res.ok) throw new Error(`Export failed: ${res.status}`);
+      return res.blob();
+    });
+  },
+
   createShareLink(input: {
     target_type: string;
     target_id?: string | null;
