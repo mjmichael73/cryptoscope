@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from app.domain.evaluation import (
+    Bar,
     evaluate,
     evaluate_expression,
     evaluate_spread,
@@ -651,3 +652,61 @@ def test_drawdown_stays_untriggered_without_window_baseline() -> None:
     result = evaluate_expression(tree, {"BTCUSDT": series})
     assert result.ready is False
     assert result.triggered is False
+
+
+def test_volume_spike_above_fires_when_volume_is_multiple_of_average() -> None:
+    # Baseline bars average volume = 100; current = 350 => 3.5x.
+    series = bars(
+        (100.0, 0.0, 100.0),
+        (100.0, 0.0, 100.0),
+        (100.0, 0.0, 100.0),
+        (100.0, 0.0, 350.0),
+    )
+    closes = [(bar.open_time_ms, bar.close) for bar in series]
+    triggered, value = evaluate("volume_spike_above", 3.0, 600, closes, series)
+    assert triggered is True
+    assert value == pytest.approx(3.5)
+
+
+def test_volume_spike_above_does_not_fire_when_volume_is_normal() -> None:
+    series = bars(
+        (100.0, 0.0, 100.0),
+        (100.0, 0.0, 100.0),
+        (100.0, 0.0, 150.0),
+    )
+    closes = [(bar.open_time_ms, bar.close) for bar in series]
+    triggered, value = evaluate("volume_spike_above", 3.0, 600, closes, series)
+    assert triggered is False
+    assert value == pytest.approx(1.5)
+
+
+def test_volume_spike_below_fires_when_volume_is_unusually_quiet() -> None:
+    series = bars(
+        (100.0, 0.0, 100.0),
+        (100.0, 0.0, 100.0),
+        (100.0, 0.0, 20.0),
+    )
+    closes = [(bar.open_time_ms, bar.close) for bar in series]
+    triggered, value = evaluate("volume_spike_below", 0.5, 600, closes, series)
+    assert triggered is True
+    assert value == pytest.approx(0.2)
+
+
+def test_volume_spike_uses_window_and_ignores_old_baseline() -> None:
+    # Old huge-volume bar is outside the 60s window; baseline is just the 100 bar.
+    series = [
+        Bar(open_time_ms=0, close=100.0, buy_volume=0.0, volume=1000.0),
+        Bar(open_time_ms=60_000, close=100.0, buy_volume=0.0, volume=100.0),
+        Bar(open_time_ms=120_000, close=100.0, buy_volume=0.0, volume=250.0),
+    ]
+    closes = [(bar.open_time_ms, bar.close) for bar in series]
+    triggered, value = evaluate("volume_spike_above", 2.0, 60, closes, series)
+    assert triggered is True
+    assert value == pytest.approx(2.5)
+
+
+def test_volume_spike_stays_untriggered_without_baseline() -> None:
+    series = bars((100.0, 0.0, 500.0))
+    closes = [(bar.open_time_ms, bar.close) for bar in series]
+    triggered, _ = evaluate("volume_spike_above", 2.0, 600, closes, series)
+    assert triggered is False

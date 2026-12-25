@@ -44,13 +44,14 @@ function isPercentThreshold(value: string): boolean {
   return value.startsWith("pct_change") || value.startsWith("drawdown_pct_");
 }
 
-// Percent-change, liquidation, large-print, and drawdown rules read a rolling time window.
+// Percent-change, liquidation, large-print, drawdown, and volume-spike rules read a rolling time window.
 function needsWindow(value: string): boolean {
   return (
     isPctChange(value) ||
     value.startsWith("liquidation_") ||
     value.startsWith("large_print_") ||
-    value.startsWith("drawdown_pct_")
+    value.startsWith("drawdown_pct_") ||
+    value.startsWith("volume_spike_")
   );
 }
 

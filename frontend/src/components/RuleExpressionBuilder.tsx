@@ -26,6 +26,8 @@ export const COMPARATORS: { value: Comparator; label: string }[] = [
   { value: "large_print_below", label: "Large-print net below (quote)" },
   { value: "drawdown_pct_above", label: "Drawdown ≥ % (from peak)" },
   { value: "drawdown_pct_below", label: "Drawdown < % (from peak)" },
+  { value: "volume_spike_above", label: "Volume spike ≥ (× avg)" },
+  { value: "volume_spike_below", label: "Volume spike ≤ (× avg)" },
 ];
 
 const MAX_DEPTH = 3;
@@ -38,13 +40,14 @@ function isPctChange(comparator: Comparator): boolean {
   return comparator.startsWith("pct_change");
 }
 
-// Percent-change, liquidation, large-print, and drawdown rules read a rolling time window.
+// Percent-change, liquidation, large-print, drawdown, and volume-spike rules read a rolling time window.
 function needsWindow(comparator: Comparator): boolean {
   return (
     isPctChange(comparator) ||
     comparator.startsWith("liquidation_") ||
     comparator.startsWith("large_print_") ||
-    comparator.startsWith("drawdown_pct_")
+    comparator.startsWith("drawdown_pct_") ||
+    comparator.startsWith("volume_spike_")
   );
 }
 

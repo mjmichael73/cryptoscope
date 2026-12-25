@@ -125,6 +125,7 @@ async def test_create_alert_rule_accepts_every_shared_comparator(repo, publisher
         or comparator.startswith("liquidation")
         or comparator.startswith("large_print")
         or comparator.startswith("drawdown_pct")
+        or comparator.startswith("volume_spike")
         else None
     )
     pair = {"symbol_b": "BTCUSD"} if comparator.startswith("spread_") else {}

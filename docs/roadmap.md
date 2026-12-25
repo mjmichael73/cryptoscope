@@ -47,6 +47,18 @@ Five features that add risk signals, pair analytics, portfolio planning, and exp
 | P34 Chart journal export & tag filter | Delivered | Export chart notes and filter them by tag. | `GET /v1/chart-notes/export` returns tenant-owned notes as CSV/JSON with `symbol`/`interval`/`tag` filters, list supports `tag`, and the notes UI has export controls, with tests. |
 | P35 Alert triggers export | Delivered | Download trigger history as CSV or JSON. | `GET /v1/triggers/export` returns tenant-scoped triggers as CSV/JSON with the existing filters, and the Alert Triggers page has export controls, with tests. |
 
+#### Signal & export tooling (P36–P40, approved 2026-12-25)
+
+Five features that add a volume signal and make key workspace objects portable as CSV/JSON. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P36 Volume spike alert comparators | Delivered | Alert when bar volume is an unusual multiple of recent average volume. | `volume_spike_above` / `volume_spike_below` comparators evaluate volume / avg(volume over window) over a rolling window, work in live engine/preview/backtest/optimizer, pass command-service validation, and the Alert Rules builder offers them, with tests. |
+| P37 Watchlist export | Planned | Download a watchlist's symbols as CSV or JSON. | `GET /v1/watchlists/{id}/export` returns the tenant-owned watchlist as CSV/JSON, and the Watchlists page has export controls, with tests. |
+| P38 Paper portfolio export | Planned | Download a paper portfolio's summary, positions, and fills as CSV or JSON. | `GET /v1/paper-portfolios/{id}/export` returns tenant-scoped portfolio detail as CSV/JSON, and Strategy Lab has an export control, with tests. |
+| P39 Compare export | Planned | Download normalized comparison series as CSV or JSON. | `GET /v1/compare/export` returns the same normalized series as CSV/JSON (tenant-scoped, bounded), and the Market Data compare panel has export controls, with tests. |
+| P40 Portfolio positions export | Planned | Download a manual portfolio's positions as CSV or JSON. | `GET /v1/portfolios/{id}/positions/export` returns tenant-owned positions as CSV/JSON, and the Portfolio page has export controls, with tests. |
+
 #### New feature phases (approved 2026-12-21)
 
 Five features were approved on 2026-12-21. Each is shipped independently, in order, with its own tests, docs, and commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
@@ -82,6 +94,18 @@ Five features that make paper trading an honest research loop: realistic costs, 
 | P13 Strategy comparison | Delivered | Run several saved strategies over the same window in one request and rank them by return, max drawdown, and Sharpe. | A comparison read returns ranked results per strategy, and Strategy Lab can select strategies, run the comparison, and show the ranking. |
 | P14 Portfolio risk analytics | Delivered | Risk reads for a manual portfolio: concentration (top-holding weight, HHI), historical VaR, and beta against a benchmark symbol. | The risk endpoint is tenant-scoped, computed from stored closes, rendered on the Portfolio page, and covered by tests. |
 | P15 Discord notification channel | Delivered | Deliver alert and digest notifications to Discord webhooks beside email, Slack, Telegram, and generic webhooks. | A Discord channel can be created, tested, and used for delivery, with the notifier unit-tested and the frontend offering the channel kind. |
+
+#### Workspace productivity (P21–P25, approved 2026-12-25)
+
+Five workflow features that reduce friction in daily use: quieter rule management, portable screener/funding data, fast rule iteration, and portfolio value history. Same conventions as above: shipped independently, in order, each with tests, docs, and its own commit.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P21 Alert rule pause & resume | Planned | Pause a noisy rule without deleting it and resume it later. | `PATCH /v1/alert-rules/{id}` toggles status active/paused in command-service, the alert engine ignores paused rules, and the Alert Rules page shows a Pause/Resume control with tests. |
+| P22 Screener export | Planned | Download the current screener snapshot as CSV or JSON. | `GET /v1/screener/export` returns the same snapshot as CSV/JSON (tenant-scoped), and the Screener page has a download control, with tests. |
+| P23 Funding arbitrage export | Planned | Download the funding-arbitrage ranking as CSV or JSON. | `GET /v1/funding-arbitrage/export` returns the ranking as CSV/JSON, and the Funding arbitrage panel has a download control, with tests. |
+| P24 Alert rule duplicate | Planned | Clone an existing rule's configuration into a new active rule. | `POST /v1/alert-rules/{id}/duplicate` copies the rule config for the same tenant, and the Alert Rules page has a Duplicate action, with tests. |
+| P25 Portfolio valuation snapshots | Planned | Save point-in-time portfolio valuations and chart value over time. | Snapshot create/list endpoints persist valuations per portfolio (tenant-owned), and the Portfolio page charts value history, with tests. |
 
 #### Workspace productivity (P21–P25, approved 2026-12-25)
 
@@ -169,6 +193,8 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-25.** Chart journal export & tag filter (phase P34): `GET /v1/chart-notes/export` downloads tenant-owned notes as CSV/JSON with symbol/interval/tag filters, `GET /v1/chart-notes` accepts `tag`, and the notes panel exposes export controls.
 
 - **2026-12-25.** Alert triggers export (phase P35): `GET /v1/triggers/export` downloads tenant-scoped trigger history as CSV or JSON (gateway-proxied), and the Alert Triggers page exposes export controls.
+
+- **2026-12-25.** Volume spike alert comparators (phase P36): `volume_spike_above` / `volume_spike_below` compare the current bar's volume to the average volume over a rolling window (a multiple), wired through the shared comparator vocabulary, alert evaluation/backtests, command-service validation, and the Alert Rules builder, with tests.
 ## Conventions
 
 - Record completed work in the delivered-milestones section above, condensed, not as a new essay. Keep the capability inventory current in the same change that ships a feature.

@@ -803,7 +803,9 @@ export type Comparator =
   | "large_print_above"
   | "large_print_below"
   | "drawdown_pct_above"
-  | "drawdown_pct_below";
+  | "drawdown_pct_below"
+  | "volume_spike_above"
+  | "volume_spike_below";
 
 export type RuleCondition = {
   type: "condition";

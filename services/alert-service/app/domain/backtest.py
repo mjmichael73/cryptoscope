@@ -132,6 +132,9 @@ def _required_bars(
     if comparator in ("pct_change_above", "pct_change_below"):
         window_ms = max(window_seconds or 0, 0) * 1000
         return max(2, window_ms // INTERVAL_MS[interval] + 2)
+    if comparator in ("drawdown_pct_above", "drawdown_pct_below", "volume_spike_above", "volume_spike_below"):
+        window_ms = max(window_seconds or 0, 0) * 1000
+        return max(2, window_ms // INTERVAL_MS[interval] + 2)
     if comparator.startswith("spread_"):
         # Aligned pairs a spread comparator needs before it can produce a
         # value, matching the live engine's readiness checks.

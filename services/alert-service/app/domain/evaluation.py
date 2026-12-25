@@ -108,6 +108,9 @@ def evaluate(
     if comparator in ("drawdown_pct_above", "drawdown_pct_below"):
         return _evaluate_drawdown(comparator, threshold, window_seconds, closes)
 
+    if comparator in ("volume_spike_above", "volume_spike_below"):
+        return _evaluate_volume_spike(comparator, threshold, window_seconds, bars or [])
+
     # Unknown comparator: never fire rather than crash the engine.
     return False, closes[-1][1]
 
@@ -317,6 +320,39 @@ def _evaluate_drawdown(
     if comparator == "drawdown_pct_above":
         return drawdown >= threshold, drawdown
     return drawdown < threshold, drawdown
+
+
+def _evaluate_volume_spike(
+    comparator: str,
+    threshold: float,
+    window_seconds: int | None,
+    bars: list[Bar],
+) -> tuple[bool, float]:
+    """Current bar volume as a multiple of average volume over ``window_seconds``.
+
+    The baseline is the mean volume of bars in the window excluding the
+    current bar, so the current bar is compared against recent history rather
+    than itself. Insufficient baseline or a zero average stays untriggered.
+    """
+    if not bars:
+        return False, 0.0
+    window_ms = (window_seconds or 0) * 1000
+    current = bars[-1]
+    cutoff = current.open_time_ms - window_ms
+    baseline = [
+        bar.volume
+        for bar in bars[:-1]
+        if bar.open_time_ms >= cutoff
+    ]
+    if not baseline:
+        return False, current.volume
+    mean_volume = sum(baseline) / len(baseline)
+    if mean_volume <= 0:
+        return False, current.volume
+    ratio = current.volume / mean_volume
+    if comparator == "volume_spike_above":
+        return ratio >= threshold, ratio
+    return ratio < threshold, ratio
 
 
 # ---------------------------------------------------------------------------
