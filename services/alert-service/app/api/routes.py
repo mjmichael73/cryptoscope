@@ -1792,6 +1792,71 @@ async def paper_portfolio_analytics(
     return _analytics_out(a, view.portfolio_id, benchmark)
 
 
+@router.get("/v1/paper-portfolios/{portfolio_id}/analytics/export")
+async def export_paper_portfolio_analytics(
+    portfolio_id: str,
+    request: Request,
+    tenant: Tenant,
+    fmt: str = Query(default="csv", alias="format"),
+) -> Response:
+    """Download a paper portfolio's analytics summary and equity curve."""
+    view = await request.app.state.paper_trader.analytics(tenant.id, portfolio_id)
+    if view is None:
+        raise HTTPException(status_code=404, detail="paper portfolio not found")
+    a = view.analytics
+    summary = {
+        "portfolio_id": view.portfolio_id,
+        "initial_equity": a.initial_equity,
+        "equity": a.equity,
+        "realized_pnl": a.realized_pnl,
+        "unrealized_pnl": a.unrealized_pnl,
+        "total_return_pct": a.total_return_pct,
+        "closed_trades": a.closed_trades,
+        "wins": a.wins,
+        "losses": a.losses,
+        "win_rate_pct": a.win_rate_pct,
+        "avg_win": a.avg_win,
+        "avg_loss": a.avg_loss,
+        "profit_factor": a.profit_factor,
+        "expectancy": a.expectancy,
+        "average_r": a.average_r,
+        "max_drawdown_pct": a.max_drawdown_pct,
+        "sharpe": a.sharpe,
+        "fees_paid": a.fees_paid,
+        "slippage_paid": a.slippage_paid,
+    }
+    curve = [
+        {"step": i, "equity": p.equity, "realized_pnl": p.realized_pnl}
+        for i, p in enumerate(a.equity_curve)
+    ]
+    if fmt == "json":
+        payload = {**summary, "equity_curve": curve}
+        return Response(
+            content=json.dumps(payload, indent=2),
+            media_type="application/json",
+            headers={
+                "Content-Disposition": f'attachment; filename="paper-analytics-{portfolio_id}.json"'
+            },
+        )
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["metric", "value"])
+    for k, v in summary.items():
+        writer.writerow([k, v])
+    writer.writerow([])
+    writer.writerow(["step", "equity", "realized_pnl"])
+    for row in curve:
+        writer.writerow([row["step"], row["equity"], row["realized_pnl"]])
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": f'attachment; filename="paper-analytics-{portfolio_id}.csv"'
+        },
+    )
+
+
 @router.get("/v1/notification-settings", response_model=NotificationSettingsOut)
 async def get_notification_settings(
     tenant: Tenant, session_factory: SessionFactory

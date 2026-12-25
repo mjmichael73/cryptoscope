@@ -802,6 +802,27 @@ export default function StrategyLab() {
                 </div>
                 {analytics && (
                   <div className="mt-3 rounded bg-gray-800/40 p-2 text-xs text-gray-400">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-gray-300">Analytics</span>
+                      <div className="flex gap-2">
+                        {(['csv','json'] as const).map((fmt) => (
+                          <button
+                            key={fmt}
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const blob = await client.exportPaperAnalytics(portfolio.id, fmt);
+                                const url = URL.createObjectURL(blob);
+                                const a = document.createElement('a');
+                                a.href = url; a.download = `paper-analytics-${portfolio.id}.${fmt}`; a.click();
+                                URL.revokeObjectURL(url);
+                              } catch (err) { setError(err instanceof Error ? err.message : 'Export failed'); }
+                            }}
+                            className="rounded border border-gray-700 px-2 py-1 text-[10px] text-gray-300 hover:bg-gray-800"
+                          >Export {fmt.toUpperCase()}</button>
+                        ))}
+                      </div>
+                    </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-1">
                       <span>
                         Trades{" "}

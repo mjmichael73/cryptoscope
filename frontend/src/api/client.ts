@@ -743,6 +743,17 @@ export const client = {
     return api(`/v1/paper-portfolios/${encodeURIComponent(id)}/analytics`);
   },
 
+  exportPaperAnalytics(id: string, format: 'csv' | 'json'): Promise<Blob> {
+    const p = new URLSearchParams({ format });
+    const headers = new Headers();
+    const session = loadSession();
+    if (session) headers.set('Authorization', `Bearer ${session.accessToken}`);
+    return fetch(`${GATEWAY}/v1/paper-portfolios/${encodeURIComponent(id)}/analytics/export?${p}`, { headers }).then(async (res) => {
+      if (!res.ok) throw new Error(await res.text() || 'export failed');
+      return res.blob();
+    });
+  },
+
   getPaperFills(symbol: string, limit = 200): Promise<PaperFillMarker[]> {
     const p = new URLSearchParams({ symbol, limit: String(limit) });
     return api(`/v1/paper-fills?${p}`);
