@@ -184,6 +184,7 @@ def _rule(**overrides: Any) -> SimpleNamespace:
         "schema_version": 1,
         "paper_action": None,
         "paper_portfolio_id": None,
+        "snoozed_until": None,
     }
     defaults.update(overrides)
     return SimpleNamespace(**defaults)

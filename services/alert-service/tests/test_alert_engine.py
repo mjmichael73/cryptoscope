@@ -264,6 +264,7 @@ def rule_dict(**overrides: Any) -> dict[str, Any]:
         "expression": None,
         "paper_action": None,
         "paper_portfolio_id": None,
+        "snoozed_until": None,
         "created_at": now,
         "updated_at": now,
     }

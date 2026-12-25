@@ -40,9 +40,18 @@ function isPctChange(value: string): boolean {
   return value.startsWith("pct_change");
 }
 
-// Percent-change and liquidation rules both read a rolling time window.
+function isPercentThreshold(value: string): boolean {
+  return value.startsWith("pct_change") || value.startsWith("drawdown_pct_");
+}
+
+// Percent-change, liquidation, large-print, and drawdown rules read a rolling time window.
 function needsWindow(value: string): boolean {
-  return isPctChange(value) || value.startsWith("liquidation_");
+  return (
+    isPctChange(value) ||
+    value.startsWith("liquidation_") ||
+    value.startsWith("large_print_") ||
+    value.startsWith("drawdown_pct_")
+  );
 }
 
 function isSpread(value: string): boolean {
@@ -683,7 +692,7 @@ export default function AlertRules() {
           </div>
           <div>
             <label className="block text-xs text-gray-500 mb-1">
-              {isPctChange(comparator) ? "Threshold (%)" : "Threshold"}
+              {isPercentThreshold(comparator) ? "Threshold (%)" : "Threshold"}
             </label>
             <input
               className="w-full bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm"
@@ -691,7 +700,7 @@ export default function AlertRules() {
               step="any"
               value={threshold}
               onChange={(e) => setThreshold(e.target.value)}
-              placeholder={isPctChange(comparator) ? "5.0" : "10000.0"}
+              placeholder={isPercentThreshold(comparator) ? "5.0" : "10000.0"}
               required
             />
           </div>
@@ -805,7 +814,7 @@ export default function AlertRules() {
                       {rule.expression ? summarizeExpression(rule.expression) : "Single condition"}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-gray-300">{comparatorLabel(rule.comparator)}</td>
-                    <td className="whitespace-nowrap px-4 py-3 font-mono text-gray-200">{rule.threshold}{rule.comparator.startsWith('pct_change') ? '%' : ''}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-mono text-gray-200">{rule.threshold}{(rule.comparator.startsWith('pct_change') || rule.comparator.startsWith('drawdown_pct_')) ? '%' : ''}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-gray-300">{rule.interval}</td>
                     <td className="px-4 py-3">
                       {(() => {

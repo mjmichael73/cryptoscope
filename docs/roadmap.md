@@ -41,7 +41,7 @@ Five features that add risk signals, pair analytics, portfolio planning, and exp
 
 | Phase | Status | Scope | Done when |
 | --- | --- | --- | --- |
-| P31 Drawdown alert comparators | Planned | Alert when drawdown from a rolling peak exceeds a threshold (%). | `drawdown_pct_above` / `drawdown_pct_below` comparators evaluate over price history (windowed), work in live engine/preview/backtest/optimizer, pass command-service validation, and the Alert Rules builder offers them, with tests. |
+| P31 Drawdown alert comparators | Delivered | Alert when drawdown from a rolling peak exceeds a threshold (%). | `drawdown_pct_above` / `drawdown_pct_below` comparators evaluate over price history (windowed), work in live engine/preview/backtest/optimizer, pass command-service validation, and the Alert Rules builder offers them, with tests. |
 | P32 Pair basis study | Planned | Chart the basis/spread between two symbols over a window. | `GET /v1/basis` returns tenant-scoped aligned bps-spread and ratio series plus summary stats (bounded), and the Market Data page renders a basis panel, with tests. |
 | P33 Portfolio rebalance planner | Planned | Compute buy/sell deltas to reach target weights. | `POST /v1/portfolio-rebalance` returns current weights, targets, and suggested trades for equal-weight or supplied targets (stateless), and the Portfolio page shows a rebalance plan panel, with tests. |
 | P34 Chart journal export & tag filter | Planned | Export chart notes and filter them by tag. | `GET /v1/chart-notes/export` returns tenant-owned notes as CSV/JSON with `symbol`/`interval`/`tag` filters, list supports `tag`, and the notes UI has export controls, with tests. |
@@ -159,6 +159,8 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 
 - **2026-12-25.** Alert rule snooze (phase P26): `PATCH /v1/alert-rules/{id}` accepts `snooze_seconds` to snooze a rule for a bounded duration. Command-service stores `snoozed_until` (migration `0035_alert_rule_snooze`) and keeps the rule active so it resumes automatically when the snooze expires; alert-service skips active rules whose `snoozed_until` is still in the future. The Alert Rules page adds a Snooze control and shows the snooze state.
 
+
+- **2026-12-25.** Drawdown alert comparators (phase P31): `drawdown_pct_above` / `drawdown_pct_below` compare the percent drop from the rolling peak close over a window, wired through the shared comparator vocabulary, alert evaluation/engine, command-service validation, and the Alert Rules builder; price-history based so preview/backtests/optimizer work unchanged.
 ## Conventions
 
 - Record completed work in the delivered-milestones section above, condensed, not as a new essay. Keep the capability inventory current in the same change that ships a feature.

@@ -45,6 +45,10 @@ Semantics (evaluated by the alert service over a rolling series of closes):
   the last ``window_seconds`` (taker buys minus sells: positive is aggressive
   buying) vs threshold. Evaluated on large-print events, not the candle
   stream.
+- ``drawdown_pct_above`` / ``drawdown_pct_below`` — percentage drawdown of the
+  current close from the rolling peak close over ``window_seconds``
+  (``(peak - current) / peak * 100``) vs threshold. Evaluated on candle
+  events like other price-history comparators.
 
 Spread comparators need a second symbol (``symbol_b``) and never take a
 ``window_seconds`` baseline; the baseline is the aligned history both series
@@ -89,6 +93,9 @@ class Comparator(str, Enum):
     BOOK_IMBALANCE_BELOW = "book_imbalance_below"
     LARGE_PRINT_ABOVE = "large_print_above"
     LARGE_PRINT_BELOW = "large_print_below"
+
+    DRAWDOWN_PCT_ABOVE = "drawdown_pct_above"
+    DRAWDOWN_PCT_BELOW = "drawdown_pct_below"
 
 
 SPREAD_COMPARATORS = {
@@ -141,6 +148,13 @@ LARGE_PRINT_COMPARATORS = {
     Comparator.LARGE_PRINT_BELOW.value,
 }
 
+# Drawdown comparators read rolling closes and compare the current percentage
+# drop from the peak over a window, so they are price-history comparators.
+DRAWDOWN_COMPARATORS = {
+    Comparator.DRAWDOWN_PCT_ABOVE.value,
+    Comparator.DRAWDOWN_PCT_BELOW.value,
+}
+
 
 def orderflow_required(comparator: str) -> bool:
     """Whether the comparator needs volume and taker-split history."""
@@ -161,6 +175,8 @@ def window_required(comparator: str) -> bool:
         Comparator.LIQUIDATION_BELOW.value,
         Comparator.LARGE_PRINT_ABOVE.value,
         Comparator.LARGE_PRINT_BELOW.value,
+        Comparator.DRAWDOWN_PCT_ABOVE.value,
+        Comparator.DRAWDOWN_PCT_BELOW.value,
     )
 
 
@@ -204,6 +220,13 @@ def validate_rule_params(
         and not -1.0 <= threshold <= 1.0
     ):
         raise ValueError(f"{comparator} threshold must be between -1 and 1")
+
+    if (
+        comparator in DRAWDOWN_COMPARATORS
+        and threshold is not None
+        and threshold < 0
+    ):
+        raise ValueError(f"{comparator} threshold must not be negative")
 
     if window_required(comparator):
         if window_seconds is None:

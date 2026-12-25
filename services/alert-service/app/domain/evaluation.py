@@ -105,6 +105,9 @@ def evaluate(
     if comparator in ("rsi_above", "rsi_below"):
         return _evaluate_rsi(comparator, threshold, closes)
 
+    if comparator in ("drawdown_pct_above", "drawdown_pct_below"):
+        return _evaluate_drawdown(comparator, threshold, window_seconds, closes)
+
     # Unknown comparator: never fire rather than crash the engine.
     return False, closes[-1][1]
 
@@ -288,6 +291,32 @@ def _evaluate_rsi(
     if comparator == "rsi_above":
         return value > threshold, value
     return value < threshold, value
+
+def _evaluate_drawdown(
+    comparator: str,
+    threshold: float,
+    window_seconds: int | None,
+    closes: list[Close],
+) -> tuple[bool, float]:
+    """Percentage drop from the rolling peak close over ``window_seconds``.
+
+    The peak is the highest close at or after ``current_time - window``; the
+    drawdown is ``(peak - current) / peak * 100``. A missing window or a
+    non-positive peak stays untriggered.
+    """
+    window_ms = (window_seconds or 0) * 1000
+    current_time, current = closes[-1]
+    cutoff = current_time - window_ms
+    window = [close for open_time_ms, close in closes if open_time_ms >= cutoff]
+    if not window:
+        return False, current
+    peak = max(window)
+    if peak <= 0:
+        return False, current
+    drawdown = (peak - current) / peak * 100.0
+    if comparator == "drawdown_pct_above":
+        return drawdown >= threshold, drawdown
+    return drawdown < threshold, drawdown
 
 
 # ---------------------------------------------------------------------------
@@ -481,6 +510,12 @@ def _leaf_ready(
     if comparator in ("crosses_above", "crosses_below"):
         return len(closes) >= 2
     if comparator in ("pct_change_above", "pct_change_below"):
+        window_ms = (window_seconds or 0) * 1000
+        current_time = closes[-1][0]
+        return any(
+            open_time_ms <= current_time - window_ms for open_time_ms, _ in closes[:-1]
+        )
+    if comparator in ("drawdown_pct_above", "drawdown_pct_below"):
         window_ms = (window_seconds or 0) * 1000
         current_time = closes[-1][0]
         return any(

@@ -26,7 +26,7 @@ class CreateAlertRuleRequest(BaseModel):
     symbol_b: str | None = Field(default=None, min_length=1, max_length=32)
     comparator: str | None = Field(
         default=None,
-        pattern="^(above|below|crosses_above|crosses_below|pct_change_above|pct_change_below|rsi_above|rsi_below|spread_above|spread_below|spread_zscore_above|spread_percentile_above|spread_percentile_below|delta_divergence|absorption|funding_above|funding_below|liquidation_above|liquidation_below|book_imbalance_above|book_imbalance_below)$",
+        pattern="^(above|below|crosses_above|crosses_below|pct_change_above|pct_change_below|rsi_above|rsi_below|spread_above|spread_below|spread_zscore_above|spread_percentile_above|spread_percentile_below|delta_divergence|absorption|funding_above|funding_below|liquidation_above|liquidation_below|book_imbalance_above|book_imbalance_below|large_print_above|large_print_below|drawdown_pct_above|drawdown_pct_below)$",
     )
     threshold: float | None = None
     interval: str = "1m"

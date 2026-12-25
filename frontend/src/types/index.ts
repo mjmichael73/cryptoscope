@@ -774,7 +774,9 @@ export type Comparator =
   | "book_imbalance_above"
   | "book_imbalance_below"
   | "large_print_above"
-  | "large_print_below";
+  | "large_print_below"
+  | "drawdown_pct_above"
+  | "drawdown_pct_below";
 
 export type RuleCondition = {
   type: "condition";

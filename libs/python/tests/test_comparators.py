@@ -39,6 +39,8 @@ def test_comparator_covers_every_kind() -> None:
         "book_imbalance_below",
         "large_print_above",
         "large_print_below",
+        "drawdown_pct_above",
+        "drawdown_pct_below",
     }
 
 
@@ -93,6 +95,8 @@ def test_spread_comparator_takes_no_window() -> None:
         ("liquidation_below", True),
         ("large_print_above", True),
         ("large_print_below", True),
+        ("drawdown_pct_above", True),
+        ("drawdown_pct_below", True),
     ],
 )
 def test_window_required_by_comparator(comparator: str, expected: bool) -> None:
@@ -159,3 +163,18 @@ def test_allowed_intervals_match_stream_processor_output() -> None:
     # The stream-processor aggregates 1m, 5m and 1h candles; a rule for any
     # other interval would never be evaluated.
     assert ALLOWED_INTERVALS == {"1m", "5m", "1h"}
+
+
+def test_validate_accepts_drawdown_comparators_with_window() -> None:
+    validate_rule_params("drawdown_pct_above", 3600, 10.0)
+    validate_rule_params("drawdown_pct_below", 3600, 10.0)
+
+
+def test_validate_rejects_drawdown_comparator_without_window() -> None:
+    with pytest.raises(ValueError):
+        validate_rule_params("drawdown_pct_above", None, 10.0)
+
+
+def test_drawdown_threshold_must_not_be_negative() -> None:
+    with pytest.raises(ValueError, match="must not be negative"):
+        validate_rule_params("drawdown_pct_above", 3600, -1.0)

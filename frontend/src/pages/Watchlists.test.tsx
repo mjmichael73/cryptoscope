@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Watchlists from './Watchlists';
 
-const { listWatchlists, listSymbols, createWatchlist, updateWatchlist, deleteWatchlist, searchAssets, getCorrelation } = vi.hoisted(() => ({
+const { listWatchlists, listSymbols, createWatchlist, updateWatchlist, deleteWatchlist, searchAssets, getCorrelation, getScreener } = vi.hoisted(() => ({
   listWatchlists: vi.fn(),
   listSymbols: vi.fn(),
   createWatchlist: vi.fn(),
@@ -11,8 +11,9 @@ const { listWatchlists, listSymbols, createWatchlist, updateWatchlist, deleteWat
   deleteWatchlist: vi.fn(),
   searchAssets: vi.fn(),
   getCorrelation: vi.fn(),
+  getScreener: vi.fn(),
 }));
-vi.mock('../api/client', () => ({ client: { listWatchlists, listSymbols, createWatchlist, updateWatchlist, deleteWatchlist, searchAssets, getCorrelation } }));
+vi.mock('../api/client', () => ({ client: { listWatchlists, listSymbols, createWatchlist, updateWatchlist, deleteWatchlist, searchAssets, getCorrelation, getScreener } }));
 
 const watchlist = { id: 'wl-1', tenant_id: 'tenant-1', name: 'Core assets', symbols: ['BTCUSDT', 'ETHUSDT'], created_at: '2026-11-14T12:00:00Z' };
 
@@ -46,6 +47,7 @@ beforeEach(() => {
     ],
   });
   getCorrelation.mockReset().mockResolvedValue(correlation([]));
+  getScreener.mockReset().mockResolvedValue({ rows: [] });
   vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
 });
 
@@ -53,8 +55,8 @@ describe('Watchlists page', () => {
   it('renders fetched watchlists and their symbols', async () => {
     render(<Watchlists />);
     expect(await screen.findByRole('heading', { name: 'Core assets' })).toBeInTheDocument();
-    expect(screen.getByText('BTCUSDT')).toBeInTheDocument();
-    expect(screen.getByText('ETHUSDT')).toBeInTheDocument();
+    expect(screen.getAllByText('BTCUSDT').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('ETHUSDT').length).toBeGreaterThan(0);
     expect(listWatchlists).toHaveBeenCalledTimes(1);
   });
 

@@ -596,3 +596,58 @@ def test_expression_orderflow_condition_fires_with_bars() -> None:
         {"BTCUSDT": series},
     )
     assert result.triggered is True
+
+
+def test_drawdown_pct_above_fires_when_drop_from_peak_exceeds_threshold() -> None:
+    # Peak 100, current 85 => 15% drawdown, over a 10-min window.
+    series = [
+        (0, 90.0),
+        (60_000, 100.0),
+        (120_000, 95.0),
+        (180_000, 85.0),
+    ]
+    triggered, value = evaluate("drawdown_pct_above", 10.0, 600, series)
+    assert triggered is True
+    assert value == pytest.approx(15.0)
+
+
+def test_drawdown_pct_above_does_not_fire_when_drop_is_small() -> None:
+    series = [(0, 100.0), (60_000, 100.0), (120_000, 95.0)]
+    triggered, value = evaluate("drawdown_pct_above", 10.0, 600, series)
+    assert triggered is False
+    assert value == pytest.approx(5.0)
+
+
+def test_drawdown_pct_below_fires_when_drawdown_is_under_threshold() -> None:
+    series = [(0, 100.0), (60_000, 100.0), (120_000, 97.0)]
+    triggered, value = evaluate("drawdown_pct_below", 5.0, 600, series)
+    assert triggered is True
+    assert value == pytest.approx(3.0)
+
+
+def test_drawdown_uses_peak_within_window_not_old_peak() -> None:
+    # Old peak 200 is outside the 2-min window; window peak is 100.
+    series = [
+        (0, 200.0),
+        (60_000, 80.0),
+        (120_000, 100.0),
+        (180_000, 90.0),
+    ]
+    triggered, value = evaluate("drawdown_pct_above", 15.0, 120, series)
+    assert triggered is False
+    assert value == pytest.approx(10.0)
+
+
+def test_drawdown_stays_untriggered_without_window_baseline() -> None:
+    # No point at or before window start -> not ready/warm enough.
+    series = [(60_000, 100.0), (120_000, 80.0)]
+    tree = {
+        "type": "condition",
+        "symbol": "BTCUSDT",
+        "comparator": "drawdown_pct_above",
+        "threshold": 10.0,
+        "window_seconds": 300,
+    }
+    result = evaluate_expression(tree, {"BTCUSDT": series})
+    assert result.ready is False
+    assert result.triggered is False
