@@ -65,6 +65,7 @@ from app.domain.models import (
     PaperPortfolio,
     Portfolio,
     PortfolioPosition,
+    PortfolioSnapshot,
     ReplayFill,
     ReplayPosition,
     ReplaySession,
@@ -683,6 +684,45 @@ class CommandService:
     ) -> list[PortfolioPosition]:
         await self.get_portfolio(tenant_id, portfolio_id)
         return await self._repo.list_portfolio_positions(tenant_id, portfolio_id)
+
+    async def create_portfolio_snapshot(
+        self,
+        tenant_id: str,
+        portfolio_id: str,
+        idempotency_key: str,
+        *,
+        total_market_value: float,
+        total_cost_basis: float,
+        total_unrealized_pnl: float,
+        as_of_ms: int,
+    ) -> PortfolioSnapshot:
+        existing = await self._repo.resource_for_key(tenant_id, idempotency_key)
+        if existing is not None:
+            snap = await self._repo.get_portfolio_snapshot(tenant_id, portfolio_id, existing)
+            if snap is not None:
+                return snap
+            # fall through if somehow mismatched; create new record is unsafe so just return not found
+        await self.get_portfolio(tenant_id, portfolio_id)
+        snapshot = PortfolioSnapshot(
+            id=str(uuid.uuid4()),
+            tenant_id=tenant_id,
+            portfolio_id=portfolio_id,
+            total_market_value=total_market_value,
+            total_cost_basis=total_cost_basis,
+            total_unrealized_pnl=total_unrealized_pnl,
+            as_of_ms=as_of_ms,
+        )
+        await self._repo.add_portfolio_snapshot(snapshot)
+        await self._repo.record_command(tenant_id, idempotency_key, snapshot.id)
+        await self._repo.commit()
+        return snapshot
+
+    async def list_portfolio_snapshots(
+        self, tenant_id: str, portfolio_id: str, limit: int = 200
+    ) -> list[PortfolioSnapshot]:
+        await self.get_portfolio(tenant_id, portfolio_id)
+        limit = max(1, min(limit, 1000))
+        return await self._repo.list_portfolio_snapshots(tenant_id, portfolio_id, limit)
 
     async def get_portfolio_position(
         self, tenant_id: str, portfolio_id: str, position_id: str

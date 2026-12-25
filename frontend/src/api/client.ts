@@ -73,6 +73,7 @@ import type {
   PortfolioDetail,
   PortfolioPosition,
   PortfolioRisk,
+  PortfolioSnapshot,
   PortfolioSide,
   PortfolioValuation,
   PriceActionReport,
@@ -1315,6 +1316,20 @@ export const client = {
 
   deletePortfolio(id: string): Promise<void> {
     return api(`/v1/portfolios/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  createPortfolioSnapshot(
+    portfolioId: string,
+    input: { total_market_value: number; total_cost_basis: number; total_unrealized_pnl: number; as_of_ms: number },
+  ): Promise<PortfolioSnapshot> {
+    return api(`/v1/portfolios/${encodeURIComponent(portfolioId)}/snapshots`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  listPortfolioSnapshots(portfolioId: string, limit = 200): Promise<PortfolioSnapshot[]> {
+    return api(`/v1/portfolios/${encodeURIComponent(portfolioId)}/snapshots?limit=${limit}`);
   },
 
   addPortfolioPosition(

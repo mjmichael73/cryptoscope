@@ -399,3 +399,50 @@ class TestPortfolioRoutes:
         )
 
         assert response.status_code == 422
+
+async def test_portfolio_snapshot_create_list_and_tenant_scope(client: AsyncClient) -> None:
+    created = await client.post(
+        "/v1/portfolios",
+        headers={**HEADERS, "Idempotency-Key": "snap-portfolio"},
+        json={"name": "Snapshots"},
+    )
+    assert created.status_code == 201
+    portfolio_id = created.json()["id"]
+
+    snap = await client.post(
+        f"/v1/portfolios/{portfolio_id}/snapshots",
+        headers={**HEADERS, "Idempotency-Key": "snap-1"},
+        json={
+            "total_market_value": 12500.5,
+            "total_cost_basis": 10000.0,
+            "total_unrealized_pnl": 2500.5,
+            "as_of_ms": 1717200000000,
+        },
+    )
+    assert snap.status_code == 201
+    body = snap.json()
+    assert body["portfolio_id"] == portfolio_id
+    assert body["total_market_value"] == pytest.approx(12500.5)
+    assert body["as_of_ms"] == 1717200000000
+
+    listed = await client.get(f"/v1/portfolios/{portfolio_id}/snapshots", headers=HEADERS)
+    assert listed.status_code == 200
+    rows = listed.json()
+    assert len(rows) == 1
+    assert rows[0]["id"] == body["id"]
+
+    other = {"X-Tenant-Id": OTHER_TENANT, "X-Tenant-Slug": "other"}
+    forbidden = await client.get(f"/v1/portfolios/{portfolio_id}/snapshots", headers=other)
+    assert forbidden.status_code == 404
+
+    missing = await client.post(
+        f"/v1/portfolios/{portfolio_id}/snapshots",
+        headers={**other, "Idempotency-Key": "snap-other"},
+        json={
+            "total_market_value": 1.0,
+            "total_cost_basis": 1.0,
+            "total_unrealized_pnl": 0.0,
+            "as_of_ms": 1,
+        },
+    )
+    assert missing.status_code == 404

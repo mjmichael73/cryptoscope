@@ -1920,6 +1920,16 @@ export interface PortfolioRisk {
   missing_symbols: string[];
 }
 
+export interface PortfolioSnapshot {
+  id: string;
+  portfolio_id: string;
+  total_market_value: number;
+  total_cost_basis: number;
+  total_unrealized_pnl: number;
+  as_of_ms: number;
+  created_at: string;
+}
+
 export type AnomalyKind =
   | 'volume_spike'
   | 'volatility_burst'

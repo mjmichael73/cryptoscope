@@ -56,6 +56,8 @@ from app.api.schemas import (
     PortfolioDetailOut,
     PortfolioOut,
     PortfolioPositionOut,
+    PortfolioSnapshotOut,
+    CreatePortfolioSnapshotRequest,
     PublicShareOut,
     ReplayFillOut,
     ReplayOrderRequest,
@@ -1412,6 +1414,56 @@ async def close_portfolio_position(
         )
     )
     return _position_out(position)
+
+
+def _portfolio_snapshot_out(snapshot):  # type: ignore[no-untyped-def]
+    return PortfolioSnapshotOut(
+        id=snapshot.id,
+        portfolio_id=snapshot.portfolio_id,
+        total_market_value=snapshot.total_market_value,
+        total_cost_basis=snapshot.total_cost_basis,
+        total_unrealized_pnl=snapshot.total_unrealized_pnl,
+        as_of_ms=snapshot.as_of_ms,
+        created_at=snapshot.created_at,
+    )
+
+
+@router.post(
+    "/portfolios/{portfolio_id}/snapshots",
+    response_model=PortfolioSnapshotOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_portfolio_snapshot(
+    portfolio_id: str,
+    body: CreatePortfolioSnapshotRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> PortfolioSnapshotOut:
+    snapshot = await service.create_portfolio_snapshot(
+        tenant.id,
+        portfolio_id,
+        idempotency_key,
+        total_market_value=body.total_market_value,
+        total_cost_basis=body.total_cost_basis,
+        total_unrealized_pnl=body.total_unrealized_pnl,
+        as_of_ms=body.as_of_ms,
+    )
+    return _portfolio_snapshot_out(snapshot)
+
+
+@router.get(
+    "/portfolios/{portfolio_id}/snapshots",
+    response_model=list[PortfolioSnapshotOut],
+)
+async def list_portfolio_snapshots(
+    portfolio_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+    limit: int = Query(default=200, ge=1, le=1000),
+) -> list[PortfolioSnapshotOut]:
+    snapshots = await service.list_portfolio_snapshots(tenant.id, portfolio_id, limit)
+    return [_portfolio_snapshot_out(snapshot) for snapshot in snapshots]
 
 
 def _share_out(link: ShareLink, secret: str) -> ShareLinkOut:

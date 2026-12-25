@@ -66,6 +66,8 @@ export default function PortfolioPage() {
   const [valuation, setValuation] = useState<PortfolioValuation | null>(null);
   const [risk, setRisk] = useState<PortfolioRisk | null>(null);
   const [history, setHistory] = useState<Record<string, CandlePoint[]>>({});
+  const [snapshots, setSnapshots] = useState<PortfolioSnapshot[]>([]);
+  const [savingSnapshot, setSavingSnapshot] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -108,6 +110,11 @@ export default function PortfolioPage() {
     try {
       const portfolio = await client.getPortfolio(id);
       setDetail(portfolio);
+      try {
+        setSnapshots(await client.listPortfolioSnapshots(id));
+      } catch {
+        setSnapshots([]);
+      }
       const open = portfolio.positions.filter(
         (position) => position.closed_at === null && position.quantity > 0,
       );
@@ -217,6 +224,26 @@ export default function PortfolioPage() {
       setError(reason instanceof Error ? reason.message : 'Portfolio could not be created');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const saveSnapshot = async () => {
+    if (!selectedId || !valuation) return;
+    setSavingSnapshot(true);
+    setError(null);
+    try {
+      await client.createPortfolioSnapshot(selectedId, {
+        total_market_value: valuation.total_market_value,
+        total_cost_basis: valuation.total_cost_basis,
+        total_unrealized_pnl: valuation.total_unrealized_pnl,
+        as_of_ms: valuation.as_of_ms,
+      });
+      setSnapshots(await client.listPortfolioSnapshots(selectedId));
+      setSuccess('Valuation snapshot saved');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Snapshot could not be saved');
+    } finally {
+      setSavingSnapshot(false);
     }
   };
 
@@ -438,6 +465,52 @@ export default function PortfolioPage() {
               No prices yet for {valuation.missing_symbols.join(', ')}
             </p>
           )}
+
+          <section className="space-y-3 rounded-lg border border-gray-800 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-semibold text-gray-200">Valuation history</h4>
+                <p className="text-xs text-gray-500">Save point-in-time portfolio values and track them over time.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void saveSnapshot()}
+                disabled={!valuation || savingSnapshot}
+                className="min-h-9 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50"
+              >
+                {savingSnapshot ? 'Saving…' : 'Save snapshot'}
+              </button>
+            </div>
+            {snapshots.length > 0 ? (
+              <>
+                <Sparkline values={[...snapshots].reverse().map((s) => s.total_market_value)} />
+                <div className="overflow-x-auto">
+                  <table aria-label="Portfolio valuation history" className="w-full text-left text-xs">
+                    <thead className="text-gray-500">
+                      <tr>
+                        <th className="py-1 pr-3 font-medium">Time</th>
+                        <th className="py-1 pr-3 font-medium">Market value</th>
+                        <th className="py-1 pr-3 font-medium">Cost basis</th>
+                        <th className="py-1 font-medium">Unrealized</th>
+                      </tr>
+                    </thead>
+                    <tbody className="text-gray-300">
+                      {snapshots.slice(0, 10).map((snapshot) => (
+                        <tr key={snapshot.id} className="border-t border-gray-800">
+                          <td className="py-1 pr-3 text-gray-400">{new Date(snapshot.as_of_ms).toLocaleString()}</td>
+                          <td className="py-1 pr-3">{money(snapshot.total_market_value)}</td>
+                          <td className="py-1 pr-3">{money(snapshot.total_cost_basis)}</td>
+                          <td className={`py-1 ${tone(snapshot.total_unrealized_pnl)}`}>{money(snapshot.total_unrealized_pnl)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-gray-500">No snapshots yet. Save one to start tracking value over time.</p>
+            )}
+          </section>
 
           <form onSubmit={handleAdd} className="space-y-3 rounded-lg border border-gray-800 p-4">
             <h4 className="text-sm font-semibold text-gray-200">Add a position</h4>

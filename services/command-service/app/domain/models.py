@@ -604,6 +604,27 @@ class PortfolioPosition(Base):
     )
 
 
+class PortfolioSnapshot(Base):
+    """A point-in-time valuation snapshot for a portfolio."""
+
+    __tablename__ = "portfolio_snapshots"
+
+    id: Mapped[str] = mapped_column(UUIDType(), primary_key=True, default=_uuid)
+    tenant_id: Mapped[str] = mapped_column(UUIDType(), nullable=False)
+    portfolio_id: Mapped[str] = mapped_column(
+        UUIDType(), ForeignKey("portfolios.id", ondelete="CASCADE"), nullable=False
+    )
+    total_market_value: Mapped[float] = mapped_column(Float, nullable=False)
+    total_cost_basis: Mapped[float] = mapped_column(Float, nullable=False)
+    total_unrealized_pnl: Mapped[float] = mapped_column(Float, nullable=False)
+    as_of_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    __table_args__ = (
+        Index("ix_portfolio_snapshot_portfolio_time", "portfolio_id", "as_of_ms"),
+    )
+
+
 class ShareLink(Base):
     """A revocable, optionally expiring read-only link to a snapshot.
 

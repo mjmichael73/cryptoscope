@@ -23,6 +23,7 @@ from app.domain.models import (
     PaperPortfolio,
     Portfolio,
     PortfolioPosition,
+    PortfolioSnapshot,
     ProcessedCommand,
     ReplayFill,
     ReplayPosition,
@@ -416,6 +417,36 @@ class SqlAlchemyWriteRepository:
             .order_by(Portfolio.created_at.desc())
         )
         return list(result.scalars().all())
+
+    async def add_portfolio_snapshot(self, snapshot: PortfolioSnapshot) -> None:
+        self._session.add(snapshot)
+        await self._session.flush()
+
+    async def list_portfolio_snapshots(
+        self, tenant_id: str, portfolio_id: str, limit: int = 200
+    ) -> list[PortfolioSnapshot]:
+        result = await self._session.execute(
+            select(PortfolioSnapshot)
+            .where(
+                PortfolioSnapshot.tenant_id == tenant_id,
+                PortfolioSnapshot.portfolio_id == portfolio_id,
+            )
+            .order_by(PortfolioSnapshot.as_of_ms.desc(), PortfolioSnapshot.created_at.desc())
+            .limit(limit)
+        )
+        return list(result.scalars().all())
+
+    async def get_portfolio_snapshot(
+        self, tenant_id: str, portfolio_id: str, snapshot_id: str
+    ) -> PortfolioSnapshot | None:
+        result = await self._session.execute(
+            select(PortfolioSnapshot).where(
+                PortfolioSnapshot.id == snapshot_id,
+                PortfolioSnapshot.tenant_id == tenant_id,
+                PortfolioSnapshot.portfolio_id == portfolio_id,
+            )
+        )
+        return result.scalar_one_or_none()
 
     async def get_portfolio(self, tenant_id: str, portfolio_id: str) -> Portfolio | None:
         result = await self._session.execute(

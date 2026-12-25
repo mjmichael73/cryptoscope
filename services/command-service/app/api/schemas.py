@@ -424,6 +424,23 @@ class PortfolioDetailOut(PortfolioOut):
     positions: list[PortfolioPositionOut]
 
 
+class CreatePortfolioSnapshotRequest(BaseModel):
+    total_market_value: float
+    total_cost_basis: float
+    total_unrealized_pnl: float
+    as_of_ms: int = Field(ge=0)
+
+
+class PortfolioSnapshotOut(BaseModel):
+    id: str
+    portfolio_id: str
+    total_market_value: float
+    total_cost_basis: float
+    total_unrealized_pnl: float
+    as_of_ms: int
+    created_at: datetime
+
+
 class AddPortfolioPositionRequest(BaseModel):
     """Enter a holding; the same side and symbol is averaged in."""
 

@@ -96,7 +96,7 @@ The Market Data page renders the candle chart with overlays and panes, depth lad
 | Paper portfolio comparison | `GET /v1/paper-portfolios/comparison?ids=...` | 2–10 portfolios ranked by total return in one read; Strategy Lab has a comparison panel |
 | Paper fills on the chart | `GET /v1/paper-fills?symbol=` | Market Data overlay draws the tenant's paper buys/sells at their fill price; toggle defaults off |
 | Replay practice trading | `/v1/replay-sessions` (+ `/orders`, `/close`) | Replay page; discretionary paper account filled at the replayed price with optional fee and slippage, one long position per session |
-| Manual portfolios | `/v1/portfolios` (+ positions/close), `POST /v1/portfolio-valuation`, `POST /v1/portfolio-risk` | Portfolio page; holdings marked against the newest close, with concentration (top holding, HHI), historical VaR, and benchmark beta beside the valuation |
+| Manual portfolios | `/v1/portfolios` (+ positions/close/snapshots), `POST /v1/portfolio-valuation`, `POST /v1/portfolio-risk` | Portfolio page; holdings marked against the newest close, with concentration (top holding, HHI), historical VaR, and benchmark beta beside the valuation, plus saved valuation history snapshots |
 
 ## 6. Market copilot
 
