@@ -7,6 +7,8 @@ to the application service, and map domain errors to status codes.
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import json
 from collections.abc import AsyncIterator
 from datetime import datetime
@@ -14,7 +16,7 @@ from typing import Annotated, Any
 
 import httpx
 from cryptoscope_shared.tenant import TenantIdentity
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -1469,6 +1471,45 @@ async def list_portfolio_snapshots(
 ) -> list[PortfolioSnapshotOut]:
     snapshots = await service.list_portfolio_snapshots(tenant.id, portfolio_id, limit)
     return [_portfolio_snapshot_out(snapshot) for snapshot in snapshots]
+
+
+@router.get("/portfolios/{portfolio_id}/snapshots/export")
+async def export_portfolio_snapshots(
+    portfolio_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+    limit: int = Query(default=1000, ge=1, le=5000),
+    fmt: str = Query(default="csv", alias="format"),
+) -> Response:
+    snapshots = await service.list_portfolio_snapshots(tenant.id, portfolio_id, limit)
+    rows = [
+        {
+            "id": s.id,
+            "portfolio_id": s.portfolio_id,
+            "total_market_value": s.total_market_value,
+            "total_cost_basis": s.total_cost_basis,
+            "total_unrealized_pnl": s.total_unrealized_pnl,
+            "as_of_ms": s.as_of_ms,
+            "created_at": s.created_at.isoformat(),
+        }
+        for s in snapshots
+    ]
+    if fmt == "json":
+        return Response(
+            content=json.dumps(rows, indent=2),
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="portfolio-snapshots-{portfolio_id}.json"'},
+        )
+    buf = io.StringIO()
+    fieldnames = ["id", "portfolio_id", "total_market_value", "total_cost_basis", "total_unrealized_pnl", "as_of_ms", "created_at"]
+    writer = csv.DictWriter(buf, fieldnames=fieldnames)
+    writer.writeheader()
+    writer.writerows(rows)
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="portfolio-snapshots-{portfolio_id}.csv"'},
+    )
 
 
 def _share_out(link: ShareLink, secret: str) -> ShareLinkOut:

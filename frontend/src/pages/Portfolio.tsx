@@ -472,14 +472,34 @@ export default function PortfolioPage() {
                 <h4 className="text-sm font-semibold text-gray-200">Valuation history</h4>
                 <p className="text-xs text-gray-500">Save point-in-time portfolio values and track them over time.</p>
               </div>
-              <button
-                type="button"
-                onClick={() => void saveSnapshot()}
-                disabled={!valuation || savingSnapshot}
-                className="min-h-9 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50"
-              >
-                {savingSnapshot ? 'Saving…' : 'Save snapshot'}
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => void saveSnapshot()}
+                  disabled={!valuation || savingSnapshot}
+                  className="min-h-9 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50"
+                >
+                  {savingSnapshot ? 'Saving…' : 'Save snapshot'}
+                </button>
+                {(['csv','json'] as const).map((fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    disabled={!selectedId || snapshots.length === 0}
+                    onClick={async () => {
+                      if (!selectedId) return;
+                      try {
+                        const blob = await client.exportPortfolioSnapshots(selectedId, fmt);
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url; a.download = `portfolio-snapshots-${selectedId}.${fmt}`; a.click();
+                        URL.revokeObjectURL(url);
+                      } catch (err) { setError(err instanceof Error ? err.message : 'Export failed'); }
+                    }}
+                    className="min-h-9 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50"
+                  >Export {fmt.toUpperCase()}</button>
+                ))}
+              </div>
             </div>
             {snapshots.length > 0 ? (
               <>
