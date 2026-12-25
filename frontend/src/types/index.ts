@@ -532,6 +532,39 @@ export interface MomentumRotationResponse {
   rows: MomentumRow[];
 }
 
+export interface PositionSizingRequest {
+  symbol: string;
+  interval?: string;
+  equity: number;
+  risk_pct?: number;
+  atr_period?: number;
+  atr_multiple?: number;
+  stop_pct?: number;
+  max_notional_pct?: number;
+  side?: 'long' | 'short';
+}
+
+export interface PositionSizingResponse {
+  symbol: string;
+  interval: string;
+  side: string;
+  latest_close: number;
+  latest_time_ms: number;
+  atr: number | null;
+  stop_source: string;
+  stop_distance: number;
+  stop_distance_pct: number;
+  stop_price: number;
+  equity: number;
+  risk_pct: number;
+  requested_risk: number;
+  risk_amount: number;
+  quantity: number;
+  notional: number;
+  capped: boolean;
+  targets: { r_multiple: number; price: number }[];
+}
+
 export interface StrategyComparisonRow {
   strategy_id: string;
   name: string;

@@ -92,6 +92,9 @@ from app.api.schemas import (
     PatternHorizonOut,
     PatternStatsOut,
     PatternsOut,
+    PositionSizingIn,
+    PositionSizingOut,
+    SizingTargetOut,
     RegimeCountOut,
     RegimeOut,
     RegimeSegmentOut,
@@ -1989,6 +1992,50 @@ async def get_momentum_rotation(
                 latest_time_ms=r.latest_time_ms,
             )
             for r in result.rows
+        ],
+    )
+
+
+@router.post("/position-sizing", response_model=PositionSizingOut)
+async def get_position_sizing(
+    request: Request,
+    body: PositionSizingIn,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+) -> PositionSizingOut:
+    """Size a paper position from stored candles, equity, and a risk budget."""
+    result = await _service(request).position_sizing(
+        tenant.id,
+        body.symbol,
+        body.interval,
+        body.equity,
+        body.risk_pct,
+        body.atr_period,
+        body.atr_multiple,
+        body.stop_pct,
+        body.max_notional_pct,
+        body.side,
+    )
+    return PositionSizingOut(
+        symbol=result.symbol,
+        interval=result.interval,
+        side=result.side,
+        latest_close=result.latest_close,
+        latest_time_ms=result.latest_time_ms,
+        atr=result.atr,
+        stop_source=result.stop_source,
+        stop_distance=result.stop_distance,
+        stop_distance_pct=result.stop_distance_pct,
+        stop_price=result.stop_price,
+        equity=result.equity,
+        risk_pct=result.risk_pct,
+        requested_risk=result.requested_risk,
+        risk_amount=result.risk_amount,
+        quantity=result.quantity,
+        notional=result.notional,
+        capped=result.capped,
+        targets=[
+            SizingTargetOut(r_multiple=t.r_multiple, price=t.price)
+            for t in result.targets
         ],
     )
 

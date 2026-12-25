@@ -246,6 +246,44 @@ class MomentumRotationOut(BaseModel):
     rows: list[MomentumRowOut]
 
 
+class PositionSizingIn(BaseModel):
+    symbol: str = Field(min_length=1)
+    interval: str = "1h"
+    equity: float = Field(gt=0)
+    risk_pct: float = Field(default=1.0, gt=0, le=100)
+    atr_period: int = Field(default=14, ge=1, le=100)
+    atr_multiple: float = Field(default=2.0, ge=0.1, le=10)
+    stop_pct: float | None = Field(default=None, gt=0, le=50)
+    max_notional_pct: float | None = Field(default=None, gt=0, le=100)
+    side: str = "long"
+
+
+class SizingTargetOut(BaseModel):
+    r_multiple: float
+    price: float
+
+
+class PositionSizingOut(BaseModel):
+    symbol: str
+    interval: str
+    side: str
+    latest_close: float
+    latest_time_ms: int
+    atr: float | None
+    stop_source: str
+    stop_distance: float
+    stop_distance_pct: float
+    stop_price: float
+    equity: float
+    risk_pct: float
+    requested_risk: float
+    risk_amount: float
+    quantity: float
+    notional: float
+    capped: bool
+    targets: list[SizingTargetOut]
+
+
 class ScreenerOut(BaseModel):
     """A screener snapshot; rows are ranked by 24-hour return, strongest first."""
 

@@ -55,6 +55,8 @@ import type {
   MarketDigestDetail,
   MarketDigestSettings,
   MomentumRotationResponse,
+  PositionSizingRequest,
+  PositionSizingResponse,
   MonteCarloReport,
   MtfAlignmentReport,
   NotificationChannel,
@@ -986,6 +988,10 @@ export const client = {
       if (!res.ok) throw new Error(await res.text() || 'export failed');
       return res.blob();
     });
+  },
+
+  positionSizing(input: PositionSizingRequest): Promise<PositionSizingResponse> {
+    return api('/v1/position-sizing', { method: 'POST', body: JSON.stringify(input) });
   },
 
   getMomentumRotation(interval = '1h', symbols?: string[]): Promise<MomentumRotationResponse> {

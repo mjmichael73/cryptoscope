@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { client } from "../api/client";
 import PortfolioComparisonPanel from "../components/PortfolioComparisonPanel";
+import PositionSizingPanel from "../components/PositionSizingPanel";
 import StrategyOptimizerPanel from "../components/StrategyOptimizerPanel";
 import type {
   Comparator,
@@ -982,6 +983,9 @@ export default function StrategyLab() {
             <PortfolioComparisonPanel portfolios={portfolios} />
           </div>
         )}
+        <div className="mt-4">
+          <PositionSizingPanel />
+        </div>
       </div>
     </div>
   );

@@ -44,6 +44,7 @@ from app.domain import (
     patterns,
     portfolio,
     portfolio_risk,
+    position_sizing,
     regime,
     replay,
     risk,
@@ -1746,6 +1747,42 @@ class QueryService:
             from_ms=from_ms,
             to_ms=end_ms,
             rows=momentum.build(normalized, candles_by_symbol, interval),
+        )
+
+    async def position_sizing(
+        self,
+        tenant_id: str,
+        symbol: str,
+        interval: str,
+        equity: float,
+        risk_pct: float = position_sizing.DEFAULT_RISK_PCT,
+        atr_period: int = position_sizing.DEFAULT_ATR_PERIOD,
+        atr_multiple: float = position_sizing.DEFAULT_ATR_MULTIPLE,
+        stop_pct: float | None = None,
+        max_notional_pct: float | None = None,
+        side: str = "long",
+    ) -> position_sizing.SizingResult:
+        """Size a paper position from stored candle volatility and a risk budget."""
+        self._check_interval(interval)
+        if not symbol.strip():
+            raise ValidationError("symbol is required")
+        end_ms = int(time.time() * 1000)
+        step = momentum.INTERVAL_MS[interval]
+        from_ms = max(0, end_ms - position_sizing.MAX_LOOKBACK_BARS * step)
+        candles = await self._repo.candles(
+            tenant_id, symbol.strip().upper(), interval, from_ms, end_ms
+        )
+        return position_sizing.size(
+            symbol.strip().upper(),
+            candles,
+            interval,
+            equity,
+            risk_pct,
+            atr_period,
+            atr_multiple,
+            stop_pct,
+            max_notional_pct,
+            side,
         )
 
     async def list_symbols(self, tenant_id: str) -> list[str]:
