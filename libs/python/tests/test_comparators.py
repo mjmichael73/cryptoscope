@@ -41,6 +41,8 @@ def test_comparator_covers_every_kind() -> None:
         "large_print_below",
         "drawdown_pct_above",
         "drawdown_pct_below",
+        "volume_spike_above",
+        "volume_spike_below",
     }
 
 

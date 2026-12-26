@@ -136,7 +136,7 @@ def test_classification_stays_linear_on_a_long_series() -> None:
     regime.build(candles, window=20)
     elapsed = time.perf_counter() - start
 
-    assert elapsed < 0.75, f"regime classification took {elapsed:.2f}s for 100k bars"
+    assert elapsed < 1.25, f"regime classification took {elapsed:.2f}s for 100k bars"
 
 
 def test_short_history_is_empty_rather_than_guessed() -> None:

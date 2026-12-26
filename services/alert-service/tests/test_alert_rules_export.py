@@ -17,6 +17,9 @@ from app.infra.db import AlertRuleModel
 DSN = os.getenv("TEST_POSTGRES_DSN") or os.getenv("POSTGRES_DSN")
 TENANT = "11111111-1111-1111-1111-111111111111"
 OTHER = "22222222-2222-2222-2222-222222222222"
+RULE1 = "00000000-0000-0000-0000-000000000011"
+RULE2 = "00000000-0000-0000-0000-000000000022"
+RULE_CSV = "00000000-0000-0000-0000-000000000033"
 
 
 @pytest.fixture
@@ -73,8 +76,8 @@ def headers() -> dict[str, str]:
 async def test_export_alert_rules_json(app_ctx, headers) -> None:
     app, factory = app_ctx
     async with factory() as session:
-        session.add(_rule("r1-export", TENANT, "BTCUSDT"))
-        session.add(_rule("r2-export", OTHER, "ETHUSDT"))
+        session.add(_rule(RULE1, TENANT, "BTCUSDT"))
+        session.add(_rule(RULE2, OTHER, "ETHUSDT"))
         await session.commit()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         resp = await client.get("/v1/alert-rules/export", params={"format": "json"}, headers=headers)
@@ -82,9 +85,9 @@ async def test_export_alert_rules_json(app_ctx, headers) -> None:
     assert resp.headers["content-type"].startswith("application/json")
     body = resp.json()
     ids = [r["id"] for r in body]
-    assert "r1-export" in ids
-    assert "r2-export" not in ids
-    row = next(r for r in body if r["id"] == "r1-export")
+    assert RULE1 in ids
+    assert RULE2 not in ids
+    row = next(r for r in body if r["id"] == RULE1)
     assert row["symbol"] == "BTCUSDT"
     assert row["status"] == "active"
 
@@ -92,7 +95,7 @@ async def test_export_alert_rules_json(app_ctx, headers) -> None:
 async def test_export_alert_rules_csv(app_ctx, headers) -> None:
     app, factory = app_ctx
     async with factory() as session:
-        session.add(_rule("r1-csv", TENANT, "BTCUSDT"))
+        session.add(_rule(RULE_CSV, TENANT, "BTCUSDT"))
         await session.commit()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         resp = await client.get("/v1/alert-rules/export", params={"format": "csv"}, headers=headers)
@@ -102,7 +105,7 @@ async def test_export_alert_rules_csv(app_ctx, headers) -> None:
     lines = resp.text.strip().splitlines()
     assert "id" in lines[0]
     assert "symbol" in lines[0]
-    assert any("r1-csv" in line and "BTCUSDT" in line for line in lines[1:])
+    assert any(RULE_CSV in line and "BTCUSDT" in line for line in lines[1:])
 
 
 async def test_export_alert_rules_rejects_bad_format(app_ctx, headers) -> None:

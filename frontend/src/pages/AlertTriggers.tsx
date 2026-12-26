@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { client } from "../api/client";
 import AlertInsightsPanel from "../components/AlertInsightsPanel";
-import type { AlertTrigger, TriggerSummary } from "../types";
+import type { AlertTrigger, TriggerStats, TriggerSummary } from "../types";
 
 type Filter = "all" | "unacked";
 
@@ -51,6 +51,7 @@ export default function AlertTriggers() {
   const [clearing, setClearing] = useState(false);
   const [clearMessage, setClearMessage] = useState<string | null>(null);
   const [summary, setSummary] = useState<TriggerSummary | null>(null);
+  const [stats, setStats] = useState<TriggerStats | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -66,6 +67,7 @@ export default function AlertTriggers() {
   useEffect(() => {
     load();
     client.getTriggerSummary(7).then(setSummary).catch(() => {});
+    client.getTriggerStats(7).then(setStats).catch(() => {});
   }, [load]);
 
   const clearHistory = async (acknowledgedOnly: boolean) => {

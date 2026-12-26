@@ -288,7 +288,8 @@ describe('StrategyLab page', () => {
     render(<StrategyLab />);
     await screen.findByText('Breakout');
 
-    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    // The page renders a strategy Delete and a paper-portfolio Delete.
+    await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]);
 
     expect(deleteStrategy).toHaveBeenCalledWith('strategy-1');
     expect(listStrategies).toHaveBeenCalledTimes(2);

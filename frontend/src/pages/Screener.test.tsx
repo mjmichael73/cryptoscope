@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenerRow } from "../types";
 import Screener from "./Screener";
 
-const { getScreener, getCorrelation, getDivergences, getDataQuality, getPatternStats, getFundingArbitrage, getMomentumRotation } =
+const { getScreener, getCorrelation, getDivergences, getDataQuality, getPatternStats, getFundingArbitrage, getMomentumRotation, getBreakouts } =
   vi.hoisted(() => ({
     getScreener: vi.fn(),
     getCorrelation: vi.fn(),
@@ -13,6 +13,7 @@ const { getScreener, getCorrelation, getDivergences, getDataQuality, getPatternS
     getPatternStats: vi.fn(),
     getFundingArbitrage: vi.fn(),
     getMomentumRotation: vi.fn(),
+    getBreakouts: vi.fn(),
   }));
 
 vi.mock("../api/client", () => ({
@@ -24,6 +25,7 @@ vi.mock("../api/client", () => ({
     getPatternStats,
     getFundingArbitrage,
     getMomentumRotation,
+    getBreakouts,
   },
 }));
 
@@ -126,6 +128,13 @@ beforeEach(() => {
         latest_time_ms: 1,
       },
     ],
+  });
+  getBreakouts.mockReset().mockResolvedValue({
+    interval: "1h",
+    lookback: 20,
+    from_ms: 0,
+    to_ms: 1,
+    rows: [],
   });
 });
 

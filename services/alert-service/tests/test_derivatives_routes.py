@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import os
 from types import SimpleNamespace
 from typing import Any, Self
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.api.routes import router
 from app.domain.derivatives import DerivativeSample
 from app.infra.db import DerivativeSampleModel
 from app.infra.derivatives_store import latest_samples, list_samples
+
+DSN = os.getenv("TEST_POSTGRES_DSN") or os.getenv("POSTGRES_DSN")
 
 TENANT = "11111111-1111-1111-1111-111111111111"
 
@@ -113,11 +117,14 @@ class TestDerivativesRoute:
 
 class TestLatestSamples:
     async def test_keeps_only_the_newest_row_per_symbol(self) -> None:
-        engine = create_async_engine("sqlite+aiosqlite://")
+        if not DSN:
+            pytest.skip("no PostgreSQL DSN (set TEST_POSTGRES_DSN or POSTGRES_DSN)")
+        engine = create_async_engine(DSN, pool_pre_ping=True)
         async with engine.begin() as connection:
-            await connection.run_sync(DerivativeSampleModel.__table__.create)
-        factory = async_sessionmaker(engine, expire_on_commit=False)
+            await connection.run_sync(DerivativeSampleModel.__table__.create, checkfirst=True)
+        factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
         async with factory() as session:
+            await session.execute(delete(DerivativeSampleModel))
             for symbol, ts in (
                 ("BTCUSDT", 100),
                 ("BTCUSDT", 300),
@@ -138,6 +145,8 @@ class TestLatestSamples:
                 ("BTCUSDT", 300),
                 ("ETHUSDT", 400),
             ]
+            await session.execute(delete(DerivativeSampleModel))
+            await session.commit()
         await engine.dispose()
 
 
@@ -229,11 +238,14 @@ class TestFundingArbitrageRoute:
 
 class TestListSamples:
     async def test_orders_the_newest_page_oldest_first_and_filters(self) -> None:
-        engine = create_async_engine("sqlite+aiosqlite://")
+        if not DSN:
+            pytest.skip("no PostgreSQL DSN (set TEST_POSTGRES_DSN or POSTGRES_DSN)")
+        engine = create_async_engine(DSN, pool_pre_ping=True)
         async with engine.begin() as connection:
-            await connection.run_sync(DerivativeSampleModel.__table__.create)
-        factory = async_sessionmaker(engine, expire_on_commit=False)
+            await connection.run_sync(DerivativeSampleModel.__table__.create, checkfirst=True)
+        factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
         async with factory() as session:
+            await session.execute(delete(DerivativeSampleModel))
             for symbol, ts in (
                 ("BTCUSDT", 100),
                 ("BTCUSDT", 300),
@@ -255,4 +267,6 @@ class TestListSamples:
 
             rows = await list_samples(session, "BTCUSDT", 10, since_ms=200)
             assert [row.ts_millis for row in rows] == [200, 300]
+            await session.execute(delete(DerivativeSampleModel))
+            await session.commit()
         await engine.dispose()

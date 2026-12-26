@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AlertTriggers from './AlertTriggers';
 
-const { listTriggers, ackTrigger, clearTriggers, getAlertInsights } = vi.hoisted(() => ({ listTriggers: vi.fn(), ackTrigger: vi.fn(), clearTriggers: vi.fn(), getAlertInsights: vi.fn() }));
-vi.mock('../api/client', () => ({ client: { listTriggers, ackTrigger, clearTriggers, getAlertInsights } }));
+const { listTriggers, ackTrigger, clearTriggers, getAlertInsights, getTriggerSummary, getTriggerStats } = vi.hoisted(() => ({ listTriggers: vi.fn(), ackTrigger: vi.fn(), clearTriggers: vi.fn(), getAlertInsights: vi.fn(), getTriggerSummary: vi.fn(), getTriggerStats: vi.fn() }));
+vi.mock('../api/client', () => ({ client: { listTriggers, ackTrigger, clearTriggers, getAlertInsights, getTriggerSummary, getTriggerStats } }));
 
 const triggers = [
   { id: 'trg-1', tenant_id: 'tenant-1', rule_id: 'rule-1', symbol: 'BTCUSDT', comparator: 'above', threshold: 65000, current_value: 66000, triggered_at: '2026-11-14T12:00:00Z', acknowledged: true, interval: '5m', window_seconds: null },
@@ -24,6 +24,21 @@ beforeEach(() => {
     rules: [],
     symbols: [],
     hours: Array(24).fill(0),
+  });
+  getTriggerSummary.mockReset().mockResolvedValue({
+    days: 7,
+    from_ms: 0,
+    to_ms: 1,
+    total: 0,
+    by_day: [],
+    symbols: [],
+  });
+  getTriggerStats.mockReset().mockResolvedValue({
+    days: 7,
+    from_ms: 0,
+    to_ms: 1,
+    total: 0,
+    rules: [],
   });
   vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
 });

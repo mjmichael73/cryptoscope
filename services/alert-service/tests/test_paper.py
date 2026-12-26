@@ -817,6 +817,7 @@ class TestPaperFillsBySymbol:
     ETH_A = "cccccccc-cccc-cccc-cccc-ccccccccccc3"
 
     async def _factory(self) -> Any:
+        pytest.importorskip("aiosqlite")
         engine = create_async_engine("sqlite+aiosqlite://")
         async with engine.begin() as connection:
             await connection.run_sync(PaperPortfolioModel.__table__.create)
