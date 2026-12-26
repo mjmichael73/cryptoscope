@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from httpx import AsyncClient
 
-from app.domain.commands import CreateDashboardLayout, UpdateDashboardLayout
+from app.domain.commands import CreateDashboardLayout, RenameDashboardLayout, UpdateDashboardLayout
 from app.domain.errors import NotFoundError, ValidationError
 from app.domain.service import CommandService
 from tests.conftest import TENANT_ID
@@ -148,6 +148,26 @@ class TestDashboardLayoutRoutes:
 
 
 class TestDashboardLayoutDuplicate:
+    async def test_rename_updates_name_only(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        layout_id = await service.create_dashboard_layout(command())
+
+        renamed = await service.rename_dashboard_layout(
+            RenameDashboardLayout(tenant_id=TENANT, layout_id=layout_id, name="  Evening  ")
+        )
+        assert renamed.name == "Evening"
+        assert renamed.symbol == "BTCUSDT"
+        assert renamed.widgets == ["stats", "watchlist"]
+
+        with pytest.raises(NotFoundError):
+            await service.rename_dashboard_layout(
+                RenameDashboardLayout(tenant_id=OTHER_TENANT, layout_id=layout_id, name="Nope")
+            )
+        with pytest.raises(ValidationError, match="name"):
+            await service.rename_dashboard_layout(
+                RenameDashboardLayout(tenant_id=TENANT, layout_id=layout_id, name="   ")
+            )
+
     async def test_duplicate_copies_layout(self, repo, publisher) -> None:
         service = CommandService(repo, publisher)
         layout_id = await service.create_dashboard_layout(command())
@@ -206,3 +226,28 @@ class TestDashboardLayoutDuplicate:
             headers={**headers, "Idempotency-Key": "dash-dup-missing"},
         )
         assert missing.status_code == 404
+
+    async def test_rename_route(self, client: AsyncClient) -> None:
+        created = await client.post(
+            "/v1/dashboards",
+            headers={**HEADERS, "Idempotency-Key": "dash-rename"},
+            json={"name": "Main", "symbol": "BTCUSDT", "interval": "1h", "widgets": ["stats"]},
+        )
+        assert created.status_code == 201
+        layout_id = created.json()["id"]
+
+        renamed = await client.patch(
+            f"/v1/dashboards/{layout_id}",
+            headers=HEADERS,
+            json={"name": "Renamed"},
+        )
+        assert renamed.status_code == 200
+        assert renamed.json()["name"] == "Renamed"
+        assert renamed.json()["symbol"] == "BTCUSDT"
+
+        other = await client.patch(
+            f"/v1/dashboards/{layout_id}",
+            headers={"X-Tenant-Id": OTHER_TENANT, "X-Tenant-Slug": "other"},
+            json={"name": "Nope"},
+        )
+        assert other.status_code == 404

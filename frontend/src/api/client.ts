@@ -1294,6 +1294,12 @@ export const client = {
     });
   },
 
+  renameDashboardLayout(id: string, name: string): Promise<DashboardLayout> {
+    return api(`/v1/dashboards/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    });
+  },
 
   importAlertRules(rules: unknown[]): Promise<{ created: number; skipped: number; ids: string[] }> {
     return api('/v1/alert-rules/import', {

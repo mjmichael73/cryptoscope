@@ -364,6 +364,9 @@ class DashboardLayoutRequest(BaseModel):
     widgets: list[str] = Field(default_factory=list, max_length=10)
 
 
+class RenameDashboardLayoutRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+
 
 class DashboardLayoutOut(BaseModel):
     id: str

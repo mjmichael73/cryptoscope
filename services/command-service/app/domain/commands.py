@@ -138,6 +138,13 @@ class UpdateDashboardLayout:
 
 
 @dataclass(frozen=True)
+class RenameDashboardLayout:
+    tenant_id: str
+    layout_id: str
+    name: str
+
+
+@dataclass(frozen=True)
 class CreateChartNote:
     """A trade-journal note anchored to one candle."""
 

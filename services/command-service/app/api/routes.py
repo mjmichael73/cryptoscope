@@ -34,6 +34,7 @@ from app.api.schemas import (
     ChartWorkspaceRequest,
     DashboardLayoutOut,
     DashboardLayoutRequest,
+    RenameDashboardLayoutRequest,
     ClosePortfolioPositionRequest,
     CloseReplaySessionRequest,
     CopilotConversationOut,
@@ -120,6 +121,7 @@ from app.domain.commands import (
     UpdateChartNote,
     UpdateChartWorkspace,
     UpdateDashboardLayout,
+    RenameDashboardLayout,
     UpdatePortfolio,
     UpdatePortfolioPosition,
     UpdateWatchlist,
@@ -1234,6 +1236,19 @@ async def update_dashboard_layout(
         )
     )
     return _dashboard_layout_out(layout)
+
+@router.patch("/dashboards/{layout_id}", response_model=DashboardLayoutOut)
+async def rename_dashboard_layout(
+    layout_id: str,
+    body: RenameDashboardLayoutRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> DashboardLayoutOut:
+    layout = await service.rename_dashboard_layout(
+        RenameDashboardLayout(tenant_id=tenant.id, layout_id=layout_id, name=body.name)
+    )
+    return _dashboard_layout_out(layout)
+
 
 @router.post(
     "/dashboards/{layout_id}/duplicate",

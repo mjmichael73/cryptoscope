@@ -147,6 +147,24 @@ export default function Dashboard() {
     }
   };
 
+  const renameLayout = async () => {
+    const layout = layouts.find((l) => l.id === selectedLayoutId);
+    if (!layout) return;
+    const next = window.prompt('Rename layout', layout.name);
+    if (next === null) return;
+    const name = next.trim();
+    if (!name || name === layout.name) return;
+    try {
+      await client.renameDashboardLayout(layout.id, name);
+      await loadLayouts();
+      setSelectedLayoutId(layout.id);
+      setLayoutName(name);
+      setLayoutMessage(`Renamed layout to "${name}"`);
+    } catch (e) {
+      setLayoutMessage(e instanceof Error ? e.message : 'failed to rename layout');
+    }
+  };
+
   // The screener's 1h closes seed each watchlist row, so the grid shows a trend
   // immediately and the stream only has to extend it.
   const liveSeed = useMemo(() => {
@@ -212,6 +230,7 @@ export default function Dashboard() {
             </select>
           </div>
           <button type="button" onClick={() => void duplicateLayout()} disabled={!selectedLayoutId} className="min-h-9 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 disabled:opacity-50">Duplicate layout</button>
+          <button type="button" onClick={() => void renameLayout()} disabled={!selectedLayoutId} className="min-h-9 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 disabled:opacity-50">Rename layout</button>
           <button type="button" onClick={() => void deleteLayout()} disabled={!selectedLayoutId} className="min-h-9 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 disabled:opacity-50">Delete layout</button>
         </div>
         <div className="flex flex-wrap gap-3">

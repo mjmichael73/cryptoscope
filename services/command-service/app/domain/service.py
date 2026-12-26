@@ -55,6 +55,7 @@ from app.domain.commands import (
     UpdateChartNote,
     UpdateChartWorkspace,
     UpdateDashboardLayout,
+    RenameDashboardLayout,
     UpdatePortfolio,
     UpdatePortfolioPosition,
     UpdateWatchlist,
@@ -1447,6 +1448,23 @@ class CommandService:
         await self._repo.record_command(tenant_id, idempotency_key, layout.id)
         await self._repo.commit()
         return layout.id
+
+    async def rename_dashboard_layout(
+        self, cmd: RenameDashboardLayout
+    ) -> DashboardLayout:
+        layout = await self.get_dashboard_layout(cmd.tenant_id, cmd.layout_id)
+        name = cmd.name.strip()
+        if not name:
+            raise ValidationError("dashboard layout name must not be empty")
+        if len(name) > 64:
+            raise ValidationError("dashboard layout name is too long")
+        await self._reject_duplicate_dashboard_layout(
+            cmd.tenant_id, name, exclude_id=layout.id
+        )
+        layout.name = name
+        await self._repo.update_dashboard_layout(layout)
+        await self._repo.commit()
+        return layout
 
     async def _reject_duplicate_dashboard_layout(
         self, tenant_id: str, name: str, exclude_id: str | None = None
