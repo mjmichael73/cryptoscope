@@ -829,6 +829,12 @@ export const client = {
     });
   },
 
+  deletePaperPortfolio(id: string): Promise<void> {
+    return api(`/v1/paper-portfolios/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
   renamePaperPortfolio(id: string, name: string): Promise<PaperPortfolio> {
     return api(`/v1/paper-portfolios/${encodeURIComponent(id)}`, {
       method: 'PATCH',

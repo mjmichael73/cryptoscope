@@ -332,3 +332,60 @@ async def test_duplicate_paper_portfolio_copies_config(client: AsyncClient) -> N
         headers={**HEADERS, "Idempotency-Key": "route-paper-dup-missing"},
     )
     assert missing.status_code == 404
+
+
+async def test_delete_paper_portfolio_removes_owned_record(repo, publisher) -> None:
+    strategy_id = await _seed_strategy(repo, publisher)
+    service = CommandService(repo, publisher)
+    portfolio_id = await service.create_paper_portfolio(
+        CreatePaperPortfolio(
+            tenant_id=TENANT,
+            idempotency_key="paper-del",
+            strategy_id=strategy_id,
+        )
+    )
+    assert portfolio_id in repo.paper_portfolios
+
+    await service.delete_paper_portfolio(TENANT, portfolio_id)
+
+    assert portfolio_id not in repo.paper_portfolios
+    with pytest.raises(NotFoundError):
+        await service.delete_paper_portfolio(TENANT, portfolio_id)
+    with pytest.raises(NotFoundError):
+        await service.delete_paper_portfolio(OTHER_TENANT, portfolio_id)
+
+
+async def test_delete_paper_portfolio_route(client: AsyncClient) -> None:
+    created_strategy = await client.post(
+        "/v1/strategies",
+        headers={**HEADERS, "Idempotency-Key": "route-strategy-del"},
+        json={
+            "name": "Del paper",
+            "symbol": "BTCUSDT",
+            "entry_expression": {"type": "condition", "symbol": "BTCUSDT", "comparator": "above", "threshold": 100.0},
+            "exit_expression": {"type": "condition", "symbol": "BTCUSDT", "comparator": "below", "threshold": 90.0},
+        },
+    )
+    strategy_id = created_strategy.json()["id"]
+    created = await client.post(
+        "/v1/paper-portfolios",
+        headers={**HEADERS, "Idempotency-Key": "route-paper-del"},
+        json={"strategy_id": strategy_id, "initial_equity": 2500.0},
+    )
+    portfolio_id = created.json()["id"]
+
+    deleted = await client.delete(f"/v1/paper-portfolios/{portfolio_id}", headers=HEADERS)
+    assert deleted.status_code == 204
+
+    missing = await client.delete(f"/v1/paper-portfolios/{portfolio_id}", headers=HEADERS)
+    assert missing.status_code == 404
+
+    other = {**HEADERS, "X-Tenant-Id": OTHER_TENANT}
+    created2 = await client.post(
+        "/v1/paper-portfolios",
+        headers={**HEADERS, "Idempotency-Key": "route-paper-del2"},
+        json={"strategy_id": strategy_id, "initial_equity": 2500.0},
+    )
+    portfolio_id2 = created2.json()["id"]
+    foreign = await client.delete(f"/v1/paper-portfolios/{portfolio_id2}", headers=other)
+    assert foreign.status_code == 404

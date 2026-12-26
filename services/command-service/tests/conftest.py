@@ -200,6 +200,9 @@ class FakeRepository:
         portfolio.status = "active"
         self.paper_portfolios[portfolio.id] = portfolio
 
+    async def delete_paper_portfolio(self, portfolio: PaperPortfolio) -> None:
+        self.paper_portfolios.pop(portfolio.id, None)
+
     async def add_screener_screen(self, screen: ScreenerScreen) -> None:
         self._pending.append(screen)
 

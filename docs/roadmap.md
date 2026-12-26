@@ -23,6 +23,18 @@ This page lists only what is open. What is already delivered is inventoried in t
 
 Open phases are tracked in the tables below; each is independently shippable and ships with its own tests, docs, and commit.
 
+#### Workspace lifecycle & exports (P76–P80, approved 2026-12-26)
+
+Five features that round out workspace lifecycle controls and portable paper-trading data: deleting paper portfolios, duplicating saved dashboard/screener layouts, exporting paper fills, and clearing manual portfolio positions. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P76 Paper portfolio delete | Delivered | Delete a tenant-owned paper portfolio and its fills/positions. | `DELETE /v1/paper-portfolios/{id}` removes a tenant-owned paper portfolio (and its fills/positions, 404 on foreign/missing), the gateway proxies it, and Strategy Lab offers a Delete action with confirmation, with tests. |
+| P77 Dashboard layout duplicate | Planned | Clone a saved dashboard layout into a new layout. | `POST /v1/dashboards/{id}/duplicate` copies a tenant-owned dashboard layout (name/symbol/interval/widgets) into a new layout (idempotent), the gateway proxies it, and the Dashboard offers a Duplicate action, with tests. |
+| P78 Screener screen duplicate | Planned | Clone a saved screener screen into a new screen. | `POST /v1/screener-screens/{id}/duplicate` copies a tenant-owned screener screen (name/filters) into a new screen (idempotent), the gateway proxies it, and the Screener offers a Duplicate action, with tests. |
+| P79 Paper fills export | Planned | Download a paper portfolio's fills as CSV or JSON. | `GET /v1/paper-portfolios/{id}/fills/export?format=` returns tenant-owned paper fills as CSV/JSON (bounded), the gateway proxies it, and Strategy Lab offers fills export controls, with tests. |
+| P80 Portfolio positions clear | Planned | Clear all positions from a manual portfolio. | `DELETE /v1/portfolios/{id}/positions` removes all tenant-owned positions for the portfolio (204, idempotent, keeps the portfolio), the gateway proxies it, and the Portfolio page offers a Clear positions action, with tests. |
+
 #### Workspace housekeeping & portfolio import (P71–P75, approved 2026-12-26)
 
 Five features that round out day-to-day workspace maintenance: watchlist renaming, paper-portfolio lifecycle controls, bulk alert snoozing, and portable manual-portfolio positions. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
@@ -410,3 +422,5 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-26.** Portfolio positions import (phase P74): `POST /v1/portfolios/{id}/positions/import` validates and upserts bounded positions by symbol/side into a tenant-owned manual portfolio, the gateway proxies it, and the Portfolio page offers an Import positions control, with tests.
 
 - **2026-12-26.** Paper portfolio duplicate (phase P75): `POST /v1/paper-portfolios/{id}/duplicate` clones a tenant-owned paper portfolio's configuration into a new active portfolio (idempotent, no fills/position), the gateway proxies it, and Strategy Lab offers a Duplicate action, with tests.
+
+- **2026-12-26.** Paper portfolio delete (phase P76): `DELETE /v1/paper-portfolios/{id}` deletes a tenant-owned paper portfolio and its fills/positions (404 on foreign/missing), the gateway proxies it, and Strategy Lab offers a Delete action with confirmation, with tests.

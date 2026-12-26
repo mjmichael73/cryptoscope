@@ -827,6 +827,15 @@ async def duplicate_paper_portfolio(
     return CreatedResponse(id=new_id)
 
 
+@router.delete("/paper-portfolios/{portfolio_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_paper_portfolio(
+    portfolio_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> None:
+    await service.delete_paper_portfolio(tenant.id, portfolio_id)
+
+
 @router.post(
     "/screener-screens",
     response_model=CreatedResponse,

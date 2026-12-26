@@ -262,6 +262,30 @@ export default function StrategyLab() {
     }
   };
 
+  const deletePaper = async (portfolio: PaperPortfolio) => {
+    if (!window.confirm(`Delete "${portfolio.name ?? portfolio.symbol}"? This removes the portfolio and its fills/positions.`)) return;
+    setPaperBusy(portfolio.id);
+    setError("");
+    try {
+      await client.deletePaperPortfolio(portfolio.id);
+      setPaperDetails((current) => {
+        const next = { ...current };
+        delete next[portfolio.id];
+        return next;
+      });
+      setPaperAnalytics((current) => {
+        const next = { ...current };
+        delete next[portfolio.id];
+        return next;
+      });
+      await refreshPaper();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete paper portfolio");
+    } finally {
+      setPaperBusy("");
+    }
+  };
+
   const renamePaper = async (portfolio: PaperPortfolio) => {
     const next = window.prompt("Rename paper portfolio", portfolio.name ?? `${portfolio.symbol} ${portfolio.interval}`);
     if (next === null) return;
@@ -859,6 +883,14 @@ export default function StrategyLab() {
                         Stop
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => void deletePaper(portfolio)}
+                      disabled={paperBusy === portfolio.id}
+                      className="rounded bg-gray-800 px-2 py-1 text-xs text-red-400 hover:bg-gray-700 disabled:opacity-50"
+                    >
+                      Delete
+                    </button>
                   </div>
                 </div>
                 <ExecutionQualityPanel portfolioId={portfolio.id} />
