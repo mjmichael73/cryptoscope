@@ -235,6 +235,20 @@ export default function StrategyLab() {
     }
   };
 
+  const resetPaper = async (portfolio: PaperPortfolio) => {
+    if (!window.confirm(`Reset "${portfolio.name ?? portfolio.symbol}"? This clears fills and the open position but keeps its configuration.`)) return;
+    setPaperBusy(portfolio.id);
+    setError("");
+    try {
+      await client.resetPaperPortfolio(portfolio.id);
+      await refreshPaper();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not reset paper portfolio");
+    } finally {
+      setPaperBusy("");
+    }
+  };
+
   const renamePaper = async (portfolio: PaperPortfolio) => {
     const next = window.prompt("Rename paper portfolio", portfolio.name ?? `${portfolio.symbol} ${portfolio.interval}`);
     if (next === null) return;
@@ -805,6 +819,14 @@ export default function StrategyLab() {
                       className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50"
                     >
                       Rename
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void resetPaper(portfolio)}
+                      disabled={paperBusy === portfolio.id}
+                      className="rounded bg-gray-800 px-2 py-1 text-xs text-amber-300 hover:bg-gray-700 disabled:opacity-50"
+                    >
+                      Reset
                     </button>
                     {portfolio.status === "active" && (
                       <button

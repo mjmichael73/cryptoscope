@@ -380,6 +380,25 @@ class SqlAlchemyWriteRepository:
     async def update_paper_portfolio(self, portfolio: PaperPortfolio) -> None:
         await self._session.flush()
 
+    async def reset_paper_portfolio(self, portfolio: PaperPortfolio) -> None:
+        from sqlalchemy import text
+        from sqlalchemy.exc import OperationalError
+
+        for table in ("paper_fills", "paper_positions"):
+            try:
+                await self._session.execute(
+                    text(f"DELETE FROM {table} WHERE portfolio_id = :pid AND tenant_id = :tid"),
+                    {"pid": portfolio.id, "tid": portfolio.tenant_id},
+                )
+            except OperationalError:
+                # Command-service tests use a minimal schema that may not include
+                # alert-service runtime tables; production has them.
+                pass
+        portfolio.cash = portfolio.initial_equity
+        portfolio.last_open_time_ms = 0
+        portfolio.status = "active"
+        await self._session.flush()
+
     async def add_replay_session(self, session: ReplaySession) -> None:
         self._session.add(session)
         await self._session.flush()

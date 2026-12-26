@@ -608,6 +608,15 @@ class CommandService:
         await self._repo.commit()
         return portfolio
 
+    async def reset_paper_portfolio(
+        self, tenant_id: str, portfolio_id: str
+    ) -> PaperPortfolio:
+        """Clear fills/positions and restart the portfolio from its initial equity."""
+        portfolio = await self.get_paper_portfolio(tenant_id, portfolio_id)
+        await self._repo.reset_paper_portfolio(portfolio)
+        await self._repo.commit()
+        return portfolio
+
     async def create_screener_screen(self, cmd: CreateScreenerScreen) -> str:
         """Save a named screener filter set, returning the original id on a retry."""
         existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)

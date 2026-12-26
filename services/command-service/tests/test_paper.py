@@ -233,3 +233,60 @@ class TestPaperPortfolioRoutes:
         assert (
             await client.post("/v1/paper-portfolios", headers=HEADERS, json=payload)
         ).status_code == 400
+
+
+async def test_reset_restores_initial_state(repo, publisher) -> None:
+    strategy_id = await _seed_strategy(repo, publisher)
+    service = CommandService(repo, publisher)
+    portfolio_id = await service.create_paper_portfolio(
+        CreatePaperPortfolio(
+            tenant_id=TENANT,
+            idempotency_key="paper-key-reset",
+            strategy_id=strategy_id,
+            initial_equity=5000.0,
+        )
+    )
+    portfolio = repo.paper_portfolios[portfolio_id]
+    portfolio.cash = 123.0
+    portfolio.last_open_time_ms = 999
+    portfolio.status = "stopped"
+
+    reset = await service.reset_paper_portfolio(TENANT, portfolio_id)
+
+    assert reset.cash == 5000.0
+    assert reset.initial_equity == 5000.0
+    assert reset.last_open_time_ms == 0
+    assert reset.status == "active"
+    with pytest.raises(NotFoundError):
+        await service.reset_paper_portfolio(OTHER_TENANT, portfolio_id)
+
+
+async def test_reset_paper_portfolio_route(client: AsyncClient) -> None:
+    created_strategy = await client.post(
+        "/v1/strategies",
+        headers={**HEADERS, "Idempotency-Key": "route-strategy-reset"},
+        json={
+            "name": "Reset paper",
+            "symbol": "BTCUSDT",
+            "entry_expression": {"type": "condition", "symbol": "BTCUSDT", "comparator": "above", "threshold": 100.0},
+            "exit_expression": {"type": "condition", "symbol": "BTCUSDT", "comparator": "below", "threshold": 90.0},
+        },
+    )
+    strategy_id = created_strategy.json()["id"]
+    created = await client.post(
+        "/v1/paper-portfolios",
+        headers={**HEADERS, "Idempotency-Key": "route-paper-reset"},
+        json={"strategy_id": strategy_id, "initial_equity": 2500.0},
+    )
+    portfolio_id = created.json()["id"]
+
+    reset = await client.post(f"/v1/paper-portfolios/{portfolio_id}/reset", headers=HEADERS)
+    assert reset.status_code == 200
+    body = reset.json()
+    assert body["cash"] == 2500.0
+    assert body["initial_equity"] == 2500.0
+    assert body["last_open_time_ms"] == 0
+    assert body["status"] == "active"
+
+    missing = await client.post("/v1/paper-portfolios/nope/reset", headers=HEADERS)
+    assert missing.status_code == 404

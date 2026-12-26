@@ -191,6 +191,15 @@ class FakeRepository:
             return portfolio
         return None
 
+    async def update_paper_portfolio(self, portfolio: PaperPortfolio) -> None:
+        self.paper_portfolios[portfolio.id] = portfolio
+
+    async def reset_paper_portfolio(self, portfolio: PaperPortfolio) -> None:
+        portfolio.cash = portfolio.initial_equity
+        portfolio.last_open_time_ms = 0
+        portfolio.status = "active"
+        self.paper_portfolios[portfolio.id] = portfolio
+
     async def add_screener_screen(self, screen: ScreenerScreen) -> None:
         self._pending.append(screen)
 

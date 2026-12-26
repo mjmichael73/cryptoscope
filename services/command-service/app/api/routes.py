@@ -780,6 +780,17 @@ async def stop_paper_portfolio(
     )
 
 
+@router.post("/paper-portfolios/{portfolio_id}/reset", response_model=PaperPortfolioOut)
+async def reset_paper_portfolio(
+    portfolio_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> PaperPortfolioOut:
+    return _paper_portfolio_out(
+        await service.reset_paper_portfolio(tenant.id, portfolio_id)
+    )
+
+
 @router.post(
     "/screener-screens",
     response_model=CreatedResponse,
