@@ -911,6 +911,15 @@ class CommandService:
         await self._repo.delete_portfolio_snapshot(snapshot)
         await self._repo.commit()
 
+    async def clear_portfolio_snapshots(self, tenant_id: str, portfolio_id: str) -> int:
+        await self.get_portfolio(tenant_id, portfolio_id)
+        snapshots = await self._repo.list_portfolio_snapshots(tenant_id, portfolio_id, 1000)
+        for snap in snapshots:
+            await self._repo.delete_portfolio_snapshot(snap)
+        if snapshots:
+            await self._repo.commit()
+        return len(snapshots)
+
     async def get_portfolio_position(
         self, tenant_id: str, portfolio_id: str, position_id: str
     ) -> PortfolioPosition:

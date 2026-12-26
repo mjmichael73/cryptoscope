@@ -264,6 +264,19 @@ export default function PortfolioPage() {
     }
   };
 
+  const clearSnapshots = async () => {
+    if (!selectedId) return;
+    if (!window.confirm('Clear all valuation snapshots for this portfolio? This cannot be undone.')) return;
+    setError(null);
+    try {
+      await client.clearPortfolioSnapshots(selectedId);
+      setSnapshots([]);
+      setSuccess('Snapshot history cleared');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Snapshot history could not be cleared');
+    }
+  };
+
   const handleAdd = async (event: FormEvent) => {
     event.preventDefault();
     if (!selectedId) return;
@@ -531,6 +544,12 @@ export default function PortfolioPage() {
                     className="min-h-9 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50"
                   >Export {fmt.toUpperCase()}</button>
                 ))}
+                <button
+                  type="button"
+                  disabled={!selectedId || snapshots.length === 0}
+                  onClick={() => void clearSnapshots()}
+                  className="min-h-9 rounded-lg border border-red-900/60 px-3 text-xs font-medium text-red-200 hover:bg-red-950/40 disabled:opacity-50"
+                >Clear history</button>
               </div>
             </div>
             {snapshots.length > 0 ? (

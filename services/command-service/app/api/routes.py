@@ -1923,6 +1923,14 @@ async def list_portfolio_snapshots(
     snapshots = await service.list_portfolio_snapshots(tenant.id, portfolio_id, limit)
     return [_portfolio_snapshot_out(snapshot) for snapshot in snapshots]
 
+@router.delete("/portfolios/{portfolio_id}/snapshots", status_code=status.HTTP_204_NO_CONTENT)
+async def clear_portfolio_snapshots(
+    portfolio_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> None:
+    await service.clear_portfolio_snapshots(tenant.id, portfolio_id)
+
 
 @router.delete(
     "/portfolios/{portfolio_id}/snapshots/{snapshot_id}",

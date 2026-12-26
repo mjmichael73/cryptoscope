@@ -1631,6 +1631,10 @@ export const client = {
     );
   },
 
+  clearPortfolioSnapshots(portfolioId: string): Promise<void> {
+    return api(`/v1/portfolios/${encodeURIComponent(portfolioId)}/snapshots`, { method: 'DELETE' });
+  },
+
   exportPortfolio(portfolioId: string, format: 'csv' | 'json'): Promise<Blob> {
     const p = new URLSearchParams({ format });
     const headers = new Headers();

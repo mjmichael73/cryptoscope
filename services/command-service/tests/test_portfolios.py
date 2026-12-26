@@ -568,3 +568,39 @@ async def test_portfolio_snapshot_delete_and_tenant_scope(client: AsyncClient) -
         headers=HEADERS,
     )
     assert missing.status_code == 404
+
+async def test_clear_portfolio_snapshots_deletes_all_for_owner(client: AsyncClient) -> None:
+    created = await client.post(
+        "/v1/portfolios",
+        headers={**HEADERS, "Idempotency-Key": "snap-clear-portfolio"},
+        json={"name": "Snapshots"},
+    )
+    portfolio_id = created.json()["id"]
+    for i in range(2):
+        resp = await client.post(
+            f"/v1/portfolios/{portfolio_id}/snapshots",
+            headers={**HEADERS, "Idempotency-Key": f"snap-clear-{i}"},
+            json={
+                "total_market_value": 100.0 + i,
+                "total_cost_basis": 80.0,
+                "total_unrealized_pnl": 20.0 + i,
+                "as_of_ms": 1717200000000 + i,
+            },
+        )
+        assert resp.status_code == 201
+
+    other = {"X-Tenant-Id": OTHER_TENANT, "X-Tenant-Slug": "other"}
+    forbidden = await client.delete(f"/v1/portfolios/{portfolio_id}/snapshots", headers=other)
+    assert forbidden.status_code == 404
+
+    cleared = await client.delete(f"/v1/portfolios/{portfolio_id}/snapshots", headers=HEADERS)
+    assert cleared.status_code == 204
+
+    listed = await client.get(f"/v1/portfolios/{portfolio_id}/snapshots", headers=HEADERS)
+    assert listed.status_code == 200
+    assert listed.json() == []
+
+    # idempotent
+    again = await client.delete(f"/v1/portfolios/{portfolio_id}/snapshots", headers=HEADERS)
+    assert again.status_code == 204
+
