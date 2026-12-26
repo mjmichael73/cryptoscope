@@ -1219,6 +1219,22 @@ export interface ScreenerSnapshot {
   rows: ScreenerRow[];
 }
 
+export interface LeaderboardRow {
+  symbol: string;
+  close: number;
+  return_pct: number | null;
+  volume: number;
+}
+
+export interface LeaderboardResult {
+  interval: string;
+  lookback_days: number;
+  direction: string;
+  from_ms: number;
+  to_ms: number;
+  rows: LeaderboardRow[];
+}
+
 /** One pair of the correlation matrix, upper triangle only. */
 export interface CorrelationPair {
   a: string;

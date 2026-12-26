@@ -44,6 +44,7 @@ export default function Dashboard() {
   const [breadth, setBreadth] = useState<MarketBreadth | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [layouts, setLayouts] = useState<DashboardLayout[]>([]);
+  const [leaderboard, setLeaderboard] = useState<import('../types').LeaderboardRow[]>([]);
   const [layoutName, setLayoutName] = useState("");
   const [selectedLayoutId, setSelectedLayoutId] = useState("");
   const [visibleWidgets, setVisibleWidgets] = useState<Set<WidgetKey>>(
@@ -364,6 +365,28 @@ export default function Dashboard() {
           </div>
         )}
       </div>
+
+      {visibleWidgets.has("top_movers") && leaderboard.length > 0 && (
+      <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
+        <div className="mb-3 flex items-baseline justify-between gap-2">
+          <h3 className="text-sm font-medium text-gray-300">Market movers</h3>
+          <span className="text-xs text-gray-500">1h window</span>
+        </div>
+        <ul className="divide-y divide-gray-800/60">
+          {leaderboard.map((row) => (
+            <li key={row.symbol} className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
+              <span className="font-mono text-sm text-gray-200">{row.symbol}</span>
+              <div className="flex items-center gap-3 text-xs">
+                <span className="font-mono text-gray-400">{row.close.toFixed(2)}</span>
+                <span className={`font-mono ${(row.return_pct ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {row.return_pct == null ? '—' : `${row.return_pct >= 0 ? '+' : ''}${row.return_pct.toFixed(2)}%`}
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+      )}
 
       {visibleWidgets.has("top_movers") && (
       <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">

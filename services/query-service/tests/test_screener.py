@@ -303,3 +303,20 @@ async def test_screener_route_accepts_symbols_filter() -> None:
     assert resp.status_code == 200
     body = resp.json()
     assert {row["symbol"] for row in body["rows"]} == {"AAA", "BBB"}
+
+async def test_leaderboard_ranks_gainers_and_losers() -> None:
+    end_ms = _now_ms()
+    repo = FakeReadRepository(
+        screener_series={
+            "UP": _candles([100.0 + i for i in range(50)], end_ms),
+            "DOWN": _candles([100.0 - i for i in range(50)], end_ms),
+        }
+    )
+
+    gainers = await QueryService(repo).leaderboard(TENANT_ID, "1h", 1, "gainers", 10, to_ms=end_ms)
+    losers = await QueryService(repo).leaderboard(TENANT_ID, "1h", 1, "losers", 10, to_ms=end_ms)
+
+    assert [r.symbol for r in gainers.rows][0] == "UP"
+    assert gainers.rows[0].return_pct is not None and gainers.rows[0].return_pct > 0
+    assert [r.symbol for r in losers.rows][0] == "DOWN"
+    assert losers.rows[0].return_pct is not None and losers.rows[0].return_pct < 0

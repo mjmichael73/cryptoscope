@@ -111,6 +111,15 @@ class ScreenerResult:
     to_ms: int
     rows: list[screening.ScreenerRow]
 
+@dataclass(frozen=True)
+class LeaderboardResult:
+    interval: str
+    lookback_days: int
+    direction: str
+    from_ms: int
+    to_ms: int
+    rows: list[screening.LeaderboardRow]
+
 
 @dataclass(frozen=True)
 class CorrelationResult:
@@ -446,6 +455,43 @@ class QueryService:
             from_ms=start_ms,
             to_ms=end_ms,
             rows=screening.rank(rows),
+        )
+
+    async def leaderboard(
+        self,
+        tenant_id: str,
+        interval: str = "1h",
+        lookback_days: int = 1,
+        direction: str = "both",
+        limit: int = 10,
+        to_ms: int | None = None,
+        symbols: list[str] | None = None,
+    ) -> LeaderboardResult:
+        """Rank symbols by return over a bounded window."""
+        window_ms = screening.checked_window(interval, lookback_days)
+        if direction not in {"gainers", "losers", "both"}:
+            raise ValidationError("direction must be gainers, losers, or both")
+        if limit < 1 or limit > 100:
+            raise ValidationError("limit must be between 1 and 100")
+        end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
+        start_ms = end_ms - window_ms - screening.INTERVAL_MS[interval]
+        series = await self._repo.screener_candles(tenant_id, interval, start_ms, end_ms)
+        wanted: set[str] | None = None
+        if symbols is not None:
+            wanted = {s.strip().upper() for s in symbols if s and s.strip()}
+        rows = [
+            screening.leaderboard_row(symbol, candles, interval, lookback_days)
+            for symbol, candles in series.items()
+            if candles and (wanted is None or symbol.upper() in wanted)
+        ]
+        ranked = screening.rank_leaderboard(rows, direction)
+        return LeaderboardResult(
+            interval=interval,
+            lookback_days=lookback_days,
+            direction=direction,
+            from_ms=start_ms,
+            to_ms=end_ms,
+            rows=ranked[:limit],
         )
 
     async def correlation(

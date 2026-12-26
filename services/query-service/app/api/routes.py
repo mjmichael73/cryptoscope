@@ -104,6 +104,8 @@ from app.api.schemas import (
     RegimeSegmentOut,
     RelativeStrengthOut,
     RiskOut,
+    LeaderboardOut,
+    LeaderboardRowOut,
     ScreenerOut,
     SeasonBucketOut,
     SeasonCellOut,
@@ -333,6 +335,38 @@ async def get_screener(
                 return_24h_zscore=row.return_24h_zscore,
                 anomalies=list(row.anomalies),
                 sparkline=list(row.sparkline),
+            )
+            for row in result.rows
+        ],
+    )
+
+
+@router.get("/leaderboard", response_model=LeaderboardOut)
+async def get_leaderboard(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    interval: IntervalParam = "1h",
+    lookback_days: int = Query(default=1, ge=1, le=screening.MAX_DAYS),
+    direction: str = Query(default="both"),
+    limit: int = Query(default=10, ge=1, le=100),
+    symbols: str | None = Query(default=None, description="Comma-separated symbols to include"),
+) -> LeaderboardOut:
+    """Rank symbols by return over a bounded window."""
+    result = await _service(request).leaderboard(
+        tenant.id, interval, lookback_days, direction, limit, symbols=_parse_symbols(symbols)
+    )
+    return LeaderboardOut(
+        interval=result.interval,
+        lookback_days=result.lookback_days,
+        direction=result.direction,
+        from_ms=result.from_ms,
+        to_ms=result.to_ms,
+        rows=[
+            LeaderboardRowOut(
+                symbol=row.symbol,
+                close=row.close,
+                return_pct=row.return_pct,
+                volume=row.volume,
             )
             for row in result.rows
         ],

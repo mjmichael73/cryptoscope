@@ -324,6 +324,22 @@ class PositionSizingOut(BaseModel):
     targets: list[SizingTargetOut]
 
 
+class LeaderboardRowOut(BaseModel):
+    symbol: str
+    close: float
+    return_pct: float | None
+    volume: float
+
+
+class LeaderboardOut(BaseModel):
+    interval: str
+    lookback_days: int
+    direction: str
+    from_ms: int
+    to_ms: int
+    rows: list[LeaderboardRowOut]
+
+
 class ScreenerOut(BaseModel):
     """A screener snapshot; rows are ranked by 24-hour return, strongest first."""
 

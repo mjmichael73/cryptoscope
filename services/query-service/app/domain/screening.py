@@ -142,6 +142,34 @@ def rank(rows: list[ScreenerRow]) -> list[ScreenerRow]:
         ),
     )
 
+@dataclass(frozen=True)
+class LeaderboardRow:
+    symbol: str
+    close: float
+    return_pct: float | None
+    volume: float
+
+
+def leaderboard_row(symbol: str, candles: list[Candle], interval: str, lookback_days: int) -> LeaderboardRow:
+    interval_ms = INTERVAL_MS[interval]
+    window_ms = lookback_days * 86_400_000
+    close = candles[-1].close
+    ret = _return_pct(candles, window_ms, interval_ms)
+    bars_back = max(1, round(window_ms / interval_ms))
+    volume = sum(c.volume for c in candles[-bars_back:])
+    return LeaderboardRow(symbol=symbol, close=close, return_pct=ret, volume=volume)
+
+
+def rank_leaderboard(rows: list[LeaderboardRow], direction: str) -> list[LeaderboardRow]:
+    if direction == "gainers":
+        key = lambda row: (row.return_pct is None, -(row.return_pct or 0.0), row.symbol)
+    elif direction == "losers":
+        key = lambda row: (row.return_pct is None, (row.return_pct or 0.0), row.symbol)
+    else:
+        key = lambda row: (row.return_pct is None, -abs(row.return_pct or 0.0), -(row.return_pct or 0.0), row.symbol)
+    return sorted(rows, key=key)
+
+
 
 def _last_value(points: list) -> float | None:
     return points[-1].value if points else None

@@ -98,6 +98,7 @@ import type {
   SeasonalityReport,
   ScreenerScreen,
   ScreenerSnapshot,
+  LeaderboardResult,
   SessionsReport,
   ShareLink,
   SmcReport,
@@ -1070,6 +1071,23 @@ export const client = {
   getBasis(symbolA: string, symbolB: string, interval: string, fromMs: number, toMs: number): Promise<import('../types').BasisResponse> {
     const p = new URLSearchParams({ symbol_a: symbolA, symbol_b: symbolB, interval, from_ms: String(fromMs), to_ms: String(toMs) });
     return api(`/v1/basis?${p}`);
+  },
+
+  getLeaderboard(
+    interval = '1h',
+    lookbackDays = 1,
+    direction: 'gainers' | 'losers' | 'both' = 'both',
+    limit = 10,
+    symbols?: string[],
+  ): Promise<LeaderboardResult> {
+    const p = new URLSearchParams({
+      interval,
+      lookback_days: String(lookbackDays),
+      direction,
+      limit: String(limit),
+    });
+    if (symbols && symbols.length > 0) p.set('symbols', symbols.join(','));
+    return api(`/v1/leaderboard?${p}`);
   },
 
   getScreener(
