@@ -1744,6 +1744,12 @@ export const client = {
     });
   },
 
+  clearPortfolioPositions(portfolioId: string): Promise<void> {
+    return api(`/v1/portfolios/${encodeURIComponent(portfolioId)}/positions`, {
+      method: 'DELETE',
+    });
+  },
+
   updatePortfolioPosition(
     portfolioId: string,
     positionId: string,

@@ -255,6 +255,16 @@ class FakeRepository:
         ]
         return sorted(mine, key=lambda p: (p.symbol, p.side))
 
+    async def clear_portfolio_positions(self, tenant_id: str, portfolio_id: str) -> int:
+        to_delete = [
+            pid
+            for pid, p in self.portfolio_positions.items()
+            if p.tenant_id == tenant_id and p.portfolio_id == portfolio_id
+        ]
+        for pid in to_delete:
+            del self.portfolio_positions[pid]
+        return len(to_delete)
+
     async def get_portfolio_position(
         self, tenant_id: str, portfolio_id: str, position_id: str
     ) -> PortfolioPosition | None:

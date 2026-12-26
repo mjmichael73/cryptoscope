@@ -555,6 +555,18 @@ class SqlAlchemyWriteRepository:
         )
         return list(result.scalars().all())
 
+    async def clear_portfolio_positions(
+        self, tenant_id: str, portfolio_id: str
+    ) -> int:
+        result = await self._session.execute(
+            delete(PortfolioPosition).where(
+                PortfolioPosition.tenant_id == tenant_id,
+                PortfolioPosition.portfolio_id == portfolio_id,
+            )
+        )
+        await self._session.flush()
+        return int(result.rowcount or 0)
+
     async def get_portfolio_position(
         self, tenant_id: str, portfolio_id: str, position_id: str
     ) -> PortfolioPosition | None:

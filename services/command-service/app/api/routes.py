@@ -1846,6 +1846,15 @@ async def list_portfolio_positions(
     return [_position_out(position) for position in positions]
 
 
+@router.delete("/portfolios/{portfolio_id}/positions", status_code=status.HTTP_204_NO_CONTENT)
+async def clear_portfolio_positions(
+    portfolio_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> None:
+    await service.clear_portfolio_positions(tenant.id, portfolio_id)
+
+
 @router.post(
     "/portfolios/{portfolio_id}/positions/import",
     response_model=ImportPortfolioPositionsOut,

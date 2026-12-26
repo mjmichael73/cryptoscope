@@ -979,6 +979,13 @@ class CommandService:
         await self.get_portfolio(tenant_id, portfolio_id)
         return await self._repo.list_portfolio_positions(tenant_id, portfolio_id)
 
+    async def clear_portfolio_positions(
+        self, tenant_id: str, portfolio_id: str
+    ) -> None:
+        await self.get_portfolio(tenant_id, portfolio_id)
+        await self._repo.clear_portfolio_positions(tenant_id, portfolio_id)
+        await self._repo.commit()
+
     async def create_portfolio_snapshot(
         self,
         tenant_id: str,

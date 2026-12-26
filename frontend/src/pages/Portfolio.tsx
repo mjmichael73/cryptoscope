@@ -277,6 +277,21 @@ export default function PortfolioPage() {
     }
   };
 
+  const clearPositions = async () => {
+    if (!selectedId) return;
+    if (!window.confirm('Clear all positions from this portfolio? This cannot be undone.')) return;
+    setError(null);
+    setSuccess(null);
+    try {
+      await client.clearPortfolioPositions(selectedId);
+      setDetail((prev) => (prev ? { ...prev, positions: [] } : prev));
+      setValuation(null);
+      setSuccess('Positions cleared');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Positions could not be cleared');
+    }
+  };
+
   const handleAdd = async (event: FormEvent) => {
     event.preventDefault();
     if (!selectedId) return;
@@ -682,6 +697,14 @@ export default function PortfolioPage() {
                     className="min-h-9 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50"
                   >Positions {fmt.toUpperCase()}</button>
                 ))}
+                <button
+                  type="button"
+                  disabled={!selectedId}
+                  onClick={() => void clearPositions()}
+                  className="min-h-9 rounded-lg border border-red-800/60 px-3 text-xs font-medium text-red-300 hover:bg-gray-800 disabled:opacity-50"
+                >
+                  Clear positions
+                </button>
               </div>
             </div>
             {openPositions.length === 0 ? (

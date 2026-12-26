@@ -209,6 +209,10 @@ class WriteRepository(Protocol):
         self, tenant_id: str, portfolio_id: str
     ) -> list[PortfolioPosition]: ...
 
+    async def clear_portfolio_positions(
+        self, tenant_id: str, portfolio_id: str
+    ) -> int: ...
+
     async def get_portfolio_position(
         self, tenant_id: str, portfolio_id: str, position_id: str
     ) -> PortfolioPosition | None: ...

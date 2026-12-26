@@ -298,6 +298,7 @@ A portfolio is a tenant-owned book of manually tracked holdings, owned by comman
 | `DELETE /v1/portfolios/{portfolio_id}` | Delete it and its positions; `204` on success |
 | `POST /v1/portfolios/{portfolio_id}/positions` | Add to a holding; body `{ "symbol", "side"?, "quantity", "price" }`; same symbol and side averages into the open position |
 | `GET /v1/portfolios/{portfolio_id}/positions` | List the portfolio's positions |
+| `DELETE /v1/portfolios/{portfolio_id}/positions` | Clear all positions from a tenant-owned portfolio (keeps the portfolio); returns `204`; idempotent; another tenant's or missing portfolio is `404` |
 | `PUT /v1/portfolios/{portfolio_id}/positions/{position_id}` | Reconcile with absolute values: body `{ "quantity", "average_cost" }`; `quantity: 0` closes it |
 | `POST /v1/portfolios/{portfolio_id}/positions/{position_id}/close` | Close part or all; body `{ "quantity", "price" }`; returns the position with accumulated `realized_pnl` |
 | `POST /v1/portfolios/{portfolio_id}/snapshots` | Save a point-in-time valuation snapshot (command-service); requires `Idempotency-Key`; body `{ "total_market_value", "total_cost_basis", "total_unrealized_pnl", "as_of_ms" }`; returns `201` snapshot |

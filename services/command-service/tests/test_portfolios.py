@@ -647,3 +647,34 @@ async def test_import_portfolio_positions_upserts_and_scopes(client: AsyncClient
         json={"positions": [{"symbol": "XRPUSDT", "side": "long", "quantity": 1, "average_cost": 1}]},
     )
     assert forbidden.status_code == 404
+
+
+async def test_clear_portfolio_positions_removes_all_for_owner(client: AsyncClient) -> None:
+    created = await client.post(
+        "/v1/portfolios",
+        headers={**HEADERS, "Idempotency-Key": "pos-clear-portfolio"},
+        json={"name": "Positions"},
+    )
+    portfolio_id = created.json()["id"]
+    for i, sym in enumerate(["BTCUSDT", "ETHUSDT"]):
+        resp = await client.post(
+            f"/v1/portfolios/{portfolio_id}/positions",
+            headers={**HEADERS, "Idempotency-Key": f"pos-clear-{i}"},
+            json={"symbol": sym, "side": "long", "quantity": 1, "price": 100},
+        )
+        assert resp.status_code == 201
+
+    other = {"X-Tenant-Id": OTHER_TENANT, "X-Tenant-Slug": "other"}
+    forbidden = await client.delete(f"/v1/portfolios/{portfolio_id}/positions", headers=other)
+    assert forbidden.status_code == 404
+
+    cleared = await client.delete(f"/v1/portfolios/{portfolio_id}/positions", headers=HEADERS)
+    assert cleared.status_code == 204
+
+    detail = await client.get(f"/v1/portfolios/{portfolio_id}", headers=HEADERS)
+    assert detail.status_code == 200
+    assert detail.json()["positions"] == []
+
+    # idempotent
+    again = await client.delete(f"/v1/portfolios/{portfolio_id}/positions", headers=HEADERS)
+    assert again.status_code == 204
