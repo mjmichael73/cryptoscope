@@ -48,6 +48,7 @@ from app.domain.commands import (
     CreateReplaySession,
     CreateShareLink,
     CreateScreenerScreen,
+    RenameScreenerScreen,
     CreateStrategy,
     CreateWatchlist,
     PlaceReplayOrder,
@@ -734,6 +735,19 @@ class CommandService:
         await self._repo.record_command(tenant_id, idempotency_key, screen.id)
         await self._repo.commit()
         return screen.id
+
+    async def rename_screener_screen(
+        self, cmd: RenameScreenerScreen
+    ) -> ScreenerScreen:
+        screen = await self._repo.get_screener_screen(cmd.tenant_id, cmd.screen_id)
+        if screen is None:
+            raise NotFoundError("screener screen not found")
+        name = cmd.name.strip()
+        if not name:
+            raise ValidationError("screener screen name must not be empty")
+        screen.name = name
+        await self._repo.commit()
+        return screen
 
     async def create_replay_session(self, cmd: CreateReplaySession) -> str:
         """Open a practice account for a replay, returning the original id on retry."""

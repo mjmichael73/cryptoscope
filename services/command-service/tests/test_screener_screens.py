@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from httpx import AsyncClient
 
-from app.domain.commands import CreateScreenerScreen
+from app.domain.commands import CreateScreenerScreen, RenameScreenerScreen
 from app.domain.errors import NotFoundError, ValidationError
 from app.domain.service import CommandService
 
@@ -89,6 +89,33 @@ class TestScreenerScreenService:
         await service.delete_screener_screen(TENANT, screen_id)
         assert repo.screener_screens == {}
 
+    async def test_rename_updates_name_and_is_scoped(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        screen_id = await service.create_screener_screen(
+            CreateScreenerScreen(
+                tenant_id=TENANT,
+                idempotency_key="screen-key",
+                name="Oversold",
+                filters={"interval": "1h"},
+            )
+        )
+
+        renamed = await service.rename_screener_screen(
+            RenameScreenerScreen(tenant_id=TENANT, screen_id=screen_id, name="  Momentum  ")
+        )
+        assert renamed.name == "Momentum"
+        assert repo.screener_screens[screen_id].name == "Momentum"
+
+        with pytest.raises(NotFoundError):
+            await service.rename_screener_screen(
+                RenameScreenerScreen(tenant_id=OTHER_TENANT, screen_id=screen_id, name="Nope")
+            )
+
+        with pytest.raises(ValidationError, match="name"):
+            await service.rename_screener_screen(
+                RenameScreenerScreen(tenant_id=TENANT, screen_id=screen_id, name="   ")
+            )
+
 
 class TestScreenerScreenRoutes:
     async def test_create_list_delete_roundtrip(self, client: AsyncClient) -> None:
@@ -131,6 +158,39 @@ class TestScreenerScreenRoutes:
             headers={"X-Tenant-Id": OTHER_TENANT},
         )
         assert deleted.status_code == 404
+
+    async def test_patch_rename_screen(self, client: AsyncClient) -> None:
+        created = await client.post(
+            "/v1/screener-screens",
+            headers={**HEADERS, "Idempotency-Key": "screen-route"},
+            json={"name": "Oversold", "filters": {"interval": "1h"}},
+        )
+        screen_id = created.json()["id"]
+
+        renamed = await client.patch(
+            f"/v1/screener-screens/{screen_id}",
+            headers=HEADERS,
+            json={"name": "Renamed"},
+        )
+        assert renamed.status_code == 200
+        assert renamed.json()["name"] == "Renamed"
+
+        listed = await client.get("/v1/screener-screens", headers=HEADERS)
+        assert listed.json()[0]["name"] == "Renamed"
+
+        missing = await client.patch(
+            "/v1/screener-screens/00000000-0000-0000-0000-000000000000",
+            headers=HEADERS,
+            json={"name": "Nope"},
+        )
+        assert missing.status_code == 404
+
+        other = await client.patch(
+            f"/v1/screener-screens/{screen_id}",
+            headers={"X-Tenant-Id": OTHER_TENANT},
+            json={"name": "Nope"},
+        )
+        assert other.status_code == 404
 
 
 class TestScreenerScreenDuplicate:

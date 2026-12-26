@@ -238,6 +238,10 @@ class CreateScreenerScreenRequest(BaseModel):
     filters: dict[str, Any] = Field(default_factory=dict)
 
 
+class RenameScreenerScreenRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+
+
 class ScreenerScreenOut(BaseModel):
     id: str
     tenant_id: str
@@ -358,6 +362,7 @@ class DashboardLayoutRequest(BaseModel):
     symbol: str = Field(min_length=1, max_length=32)
     interval: str = Field(default="1h", max_length=8)
     widgets: list[str] = Field(default_factory=list, max_length=10)
+
 
 
 class DashboardLayoutOut(BaseModel):

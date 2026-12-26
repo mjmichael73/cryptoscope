@@ -749,6 +749,13 @@ export const client = {
     });
   },
 
+  renameScreenerScreen(id: string, name: string): Promise<ScreenerScreen> {
+    return api(`/v1/screener-screens/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    });
+  },
+
   createStrategyOptimization(
     strategyId: string,
     body: {
@@ -1286,6 +1293,7 @@ export const client = {
       method: 'POST',
     });
   },
+
 
   importAlertRules(rules: unknown[]): Promise<{ created: number; skipped: number; ids: string[] }> {
     return api('/v1/alert-rules/import', {

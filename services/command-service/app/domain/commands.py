@@ -323,3 +323,10 @@ class CreateScreenerScreen:
     idempotency_key: str
     name: str
     filters: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class RenameScreenerScreen:
+    tenant_id: str
+    screen_id: str
+    name: str

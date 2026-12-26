@@ -157,6 +157,22 @@ export default function Screener() {
     }
   };
 
+  const renameScreen = async () => {
+    const screen = screens.find((row) => row.id === selectedScreen);
+    if (!screen) return;
+    const next = window.prompt('Rename screen', screen.name);
+    if (next === null) return;
+    const name = next.trim();
+    if (!name || name === screen.name) return;
+    setScreenError(null);
+    try {
+      await client.renameScreenerScreen(screen.id, name);
+      await loadScreens();
+    } catch (e) {
+      setScreenError(e instanceof Error ? e.message : 'screen could not be renamed');
+    }
+  };
+
   // One request per refresh returns every tracked symbol, so the page never
   // fans out into a call per row.
   const load = useCallback(async () => {
@@ -246,6 +262,14 @@ export default function Screener() {
           className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-gray-300 hover:bg-gray-700 disabled:opacity-50"
         >
           Duplicate
+        </button>
+        <button
+          type="button"
+          onClick={() => void renameScreen()}
+          disabled={!selectedScreen}
+          className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-gray-300 hover:bg-gray-700 disabled:opacity-50"
+        >
+          Rename
         </button>
         <button
           type="button"

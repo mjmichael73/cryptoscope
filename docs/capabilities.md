@@ -63,7 +63,7 @@ The Market Data page renders the candle chart with overlays and panes, depth lad
 | Saved dashboard layouts | `/v1/dashboards` (+ `/{id}`, `/{id}/duplicate`) | Dashboard page; save/load/delete/duplicate named widget layouts |
 | Chart notes (journal) | `/v1/chart-notes` (+ `/{id}`), `GET /v1/journal-insights`, `GET /v1/chart-notes/export` | Market Data notes panel; list/export filter by symbol/interval/tag, CSV/JSON export |
 | Share links | `POST/GET /v1/shares`, `DELETE /v1/shares/{id}`, public `GET /v1/public/shares/{token}` | Share dialog; `/share/:token` renders a signed snapshot without login |
-| Saved screener screens | `/v1/screener-screens` (+ `/{id}`, `/{id}/duplicate`) | Screener page; named filter sets saved per tenant, with duplicate |
+| Saved screener screens | `/v1/screener-screens` (+ `/{id}`, `/{id}/duplicate`) | Screener page; named filter sets saved per tenant, with duplicate/rename |
 
 ## 4. Alerts, notifications, and automation
 

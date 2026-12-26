@@ -349,6 +349,7 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	// with the other command-service resources.
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/screener-screens", g.proxyToCommand)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/screener-screens", g.proxyToCommand)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Patch("/v1/screener-screens/{screen_id}", g.proxyToCommand)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Delete("/v1/screener-screens/{screen_id}", g.proxyToCommand)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/screener-screens/*", g.proxyToCommand)
 

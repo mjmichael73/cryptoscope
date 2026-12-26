@@ -59,6 +59,7 @@ from app.api.schemas import (
     RenamePortfolioRequest,
     CreateReplaySessionRequest,
     CreateScreenerScreenRequest,
+    RenameScreenerScreenRequest,
     CreateShareLinkRequest,
     CreateStrategyRequest,
     CreateWatchlistRequest,
@@ -111,6 +112,7 @@ from app.domain.commands import (
     CreatePortfolio,
     CreateReplaySession,
     CreateScreenerScreen,
+    RenameScreenerScreen,
     CreateShareLink,
     CreateStrategy,
     CreateWatchlist,
@@ -860,21 +862,35 @@ async def create_screener_screen(
     return CreatedResponse(id=screen_id)
 
 
+def _screener_screen_out(screen) -> ScreenerScreenOut:
+    return ScreenerScreenOut(
+        id=screen.id,
+        tenant_id=screen.tenant_id,
+        name=screen.name,
+        filters=screen.filters,
+        created_at=screen.created_at,
+    )
+
+
 @router.get("/screener-screens", response_model=list[ScreenerScreenOut])
 async def list_screener_screens(
     tenant: Annotated[TenantIdentity, Depends(require_tenant)],
     service: Annotated[CommandService, Depends(get_service)],
 ) -> list[ScreenerScreenOut]:
-    return [
-        ScreenerScreenOut(
-            id=screen.id,
-            tenant_id=screen.tenant_id,
-            name=screen.name,
-            filters=screen.filters,
-            created_at=screen.created_at,
-        )
-        for screen in await service.list_screener_screens(tenant.id)
-    ]
+    return [_screener_screen_out(screen) for screen in await service.list_screener_screens(tenant.id)]
+
+
+@router.patch("/screener-screens/{screen_id}", response_model=ScreenerScreenOut)
+async def rename_screener_screen(
+    screen_id: str,
+    body: RenameScreenerScreenRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> ScreenerScreenOut:
+    screen = await service.rename_screener_screen(
+        RenameScreenerScreen(tenant_id=tenant.id, screen_id=screen_id, name=body.name)
+    )
+    return _screener_screen_out(screen)
 
 
 @router.delete("/screener-screens/{screen_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -1218,7 +1234,6 @@ async def update_dashboard_layout(
         )
     )
     return _dashboard_layout_out(layout)
-
 
 @router.post(
     "/dashboards/{layout_id}/duplicate",
