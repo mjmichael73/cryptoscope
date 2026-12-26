@@ -710,6 +710,31 @@ class CommandService:
         await self._repo.delete_screener_screen(screen)
         await self._repo.commit()
 
+    async def duplicate_screener_screen(
+        self, tenant_id: str, screen_id: str, idempotency_key: str
+    ) -> str:
+        existing = await self._repo.resource_for_key(tenant_id, idempotency_key)
+        if existing is not None:
+            return existing
+        source = await self._repo.get_screener_screen(tenant_id, screen_id)
+        if source is None:
+            raise NotFoundError("screener screen not found")
+        name = _unique_copy_name(
+            source.name,
+            [screen.name for screen in await self._repo.list_screener_screens(tenant_id)],
+            max_length=120,
+        )
+        screen = ScreenerScreen(
+            id=str(uuid.uuid4()),
+            tenant_id=tenant_id,
+            name=name,
+            filters=dict(source.filters),
+        )
+        await self._repo.add_screener_screen(screen)
+        await self._repo.record_command(tenant_id, idempotency_key, screen.id)
+        await self._repo.commit()
+        return screen.id
+
     async def create_replay_session(self, cmd: CreateReplaySession) -> str:
         """Open a practice account for a replay, returning the original id on retry."""
         existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)

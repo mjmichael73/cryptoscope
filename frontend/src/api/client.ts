@@ -743,6 +743,12 @@ export const client = {
     });
   },
 
+  duplicateScreenerScreen(id: string): Promise<{ id: string }> {
+    return api(`/v1/screener-screens/${encodeURIComponent(id)}/duplicate`, {
+      method: 'POST',
+    });
+  },
+
   createStrategyOptimization(
     strategyId: string,
     body: {

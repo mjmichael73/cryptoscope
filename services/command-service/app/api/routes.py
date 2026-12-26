@@ -885,6 +885,21 @@ async def delete_screener_screen(
     await service.delete_screener_screen(tenant.id, screen_id)
 
 
+@router.post(
+    "/screener-screens/{screen_id}/duplicate",
+    response_model=CreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def duplicate_screener_screen(
+    screen_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CreatedResponse:
+    new_id = await service.duplicate_screener_screen(tenant.id, screen_id, idempotency_key)
+    return CreatedResponse(id=new_id)
+
+
 def _replay_session_out(session: ReplaySession) -> ReplaySessionOut:
     return ReplaySessionOut(
         id=session.id,

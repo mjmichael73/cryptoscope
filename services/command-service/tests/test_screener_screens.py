@@ -131,3 +131,70 @@ class TestScreenerScreenRoutes:
             headers={"X-Tenant-Id": OTHER_TENANT},
         )
         assert deleted.status_code == 404
+
+
+class TestScreenerScreenDuplicate:
+    async def test_duplicate_copies_screen(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        screen_id = await service.create_screener_screen(
+            CreateScreenerScreen(
+                tenant_id=TENANT,
+                idempotency_key="screen-key",
+                name="Oversold",
+                filters={"interval": "1h", "sigma": 2},
+            )
+        )
+        new_id = await service.duplicate_screener_screen(TENANT, screen_id, "dup-key")
+        assert new_id != screen_id
+        copy = repo.screener_screens[new_id]
+        assert copy.name == "Copy of Oversold"
+        assert copy.filters == {"interval": "1h", "sigma": 2}
+
+    async def test_duplicate_is_idempotent(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        screen_id = await service.create_screener_screen(
+            CreateScreenerScreen(
+                tenant_id=TENANT, idempotency_key="screen-key", name="Oversold", filters={}
+            )
+        )
+        first = await service.duplicate_screener_screen(TENANT, screen_id, "dup-key")
+        second = await service.duplicate_screener_screen(TENANT, screen_id, "dup-key")
+        assert first == second
+
+    async def test_duplicate_rejects_foreign(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        screen_id = await service.create_screener_screen(
+            CreateScreenerScreen(
+                tenant_id=TENANT, idempotency_key="screen-key", name="Oversold", filters={}
+            )
+        )
+        with pytest.raises(NotFoundError):
+            await service.duplicate_screener_screen(OTHER_TENANT, screen_id, "dup-key")
+
+    async def test_duplicate_route(self, client: AsyncClient) -> None:
+        created = await client.post(
+            "/v1/screener-screens",
+            headers={**HEADERS, "Idempotency-Key": "screen-dup-src"},
+            json={"name": "Oversold", "filters": {"interval": "1h"}},
+        )
+        screen_id = created.json()["id"]
+
+        dup = await client.post(
+            f"/v1/screener-screens/{screen_id}/duplicate",
+            headers={**HEADERS, "Idempotency-Key": "screen-dup"},
+        )
+        assert dup.status_code == 201
+        new_id = dup.json()["id"]
+        assert new_id != screen_id
+
+        dup2 = await client.post(
+            f"/v1/screener-screens/{screen_id}/duplicate",
+            headers={**HEADERS, "Idempotency-Key": "screen-dup"},
+        )
+        assert dup2.json()["id"] == new_id
+
+        missing = await client.post(
+            "/v1/screener-screens/nope/duplicate",
+            headers={**HEADERS, "Idempotency-Key": "screen-dup-missing"},
+        )
+        assert missing.status_code == 404

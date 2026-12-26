@@ -145,6 +145,18 @@ export default function Screener() {
     }
   };
 
+  const duplicateScreen = async () => {
+    if (!selectedScreen) return;
+    setScreenError(null);
+    try {
+      const { id } = await client.duplicateScreenerScreen(selectedScreen);
+      await loadScreens();
+      setSelectedScreen(id);
+    } catch (e) {
+      setScreenError(e instanceof Error ? e.message : "screen could not be duplicated");
+    }
+  };
+
   // One request per refresh returns every tracked symbol, so the page never
   // fans out into a call per row.
   const load = useCallback(async () => {
@@ -226,6 +238,14 @@ export default function Screener() {
           className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-gray-300 hover:bg-gray-700 disabled:opacity-50"
         >
           Load
+        </button>
+        <button
+          type="button"
+          onClick={() => void duplicateScreen()}
+          disabled={!selectedScreen}
+          className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-gray-300 hover:bg-gray-700 disabled:opacity-50"
+        >
+          Duplicate
         </button>
         <button
           type="button"
