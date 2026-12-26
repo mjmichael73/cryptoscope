@@ -23,7 +23,19 @@ This page lists only what is open. What is already delivered is inventoried in t
 
 Open phases are tracked in the tables below; each is independently shippable and ships with its own tests, docs, and commit.
 
-#### Stress, markers, layouts, import & execution quality (P51–P55, approved 2026-12-25)
+#### Workspace hygiene & trigger reporting exports (P66–P70, approved 2026-12-26)
+
+Five features that add bulk cleanup actions and portable trigger reporting. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P66 Alert rule bulk delete | Delivered | Soft-delete multiple tenant-owned alert rules in one request. | `POST /v1/alert-rules/bulk-delete` soft-deletes bounded tenant-owned rule IDs (skipping deleted/missing as reported), the gateway proxies it, and the Alert Rules page offers bulk delete with confirmation, with tests. |
+| P67 Watchlist bulk delete | Planned | Delete multiple tenant-owned watchlists in one request. | `POST /v1/watchlists/bulk-delete` deletes bounded tenant-owned watchlist IDs (skipping missing as reported), the gateway proxies it, and the Watchlists page offers bulk delete with confirmation, with tests. |
+| P68 Portfolio snapshots clear | Planned | Clear all saved valuation snapshots for a portfolio. | `DELETE /v1/portfolios/{id}/snapshots` removes all tenant-owned snapshots for the portfolio (204, idempotent), the gateway proxies it, and the Portfolio page offers a Clear history action, with tests. |
+| P69 Trigger summary export | Planned | Download the trigger summary as CSV or JSON. | `GET /v1/triggers/summary/export?days=&symbol=&format=` returns the same tenant-scoped daily trigger summary as CSV/JSON (bounded), the gateway proxies it, and the Alert Triggers page offers summary export controls, with tests. |
+| P70 Trigger stats export | Planned | Download per-rule trigger stats as CSV or JSON. | `GET /v1/triggers/stats/export?days=&symbol=&format=` returns the same tenant-scoped per-rule trigger stats as CSV/JSON (bounded), the gateway proxies it, and the Alert Triggers page offers stats export controls, with tests. |
+
+### Stress, markers, layouts, import & execution quality (P51–P55, approved 2026-12-25)
 
 Five new features that add forward-looking portfolio stress testing, alert context on the chart, reusable dashboard layouts, portable alert-rule configs, and paper execution quality. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below. The design is in `docs/superpowers/specs/2026-12-25-cool-features-p51-p55-design.md`.
 
@@ -366,3 +378,5 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-26.** Portfolio drift report (phase P64): `POST /v1/portfolio-drift` computes per-holding current/target weight drift and max absolute drift for equal-weight or supplied targets (stateless, tenant-scoped), the gateway proxies it, and the Portfolio page shows a drift panel.
 
 - **2026-12-26.** Correlation export (phase P65): `GET /v1/correlation/export` downloads the tenant-scoped correlation matrix and summary as CSV or JSON (bounded), the gateway proxies it, and the Screener correlation panel offers export controls.
+
+- **2026-12-26.** Alert rule bulk delete (phase P66): `POST /v1/alert-rules/bulk-delete` soft-deletes bounded tenant-owned alert rules (skipping missing or already-deleted IDs) and returns deleted/skipped counts, the gateway proxies it, and the Alert Rules page offers a bulk delete action with confirmation.

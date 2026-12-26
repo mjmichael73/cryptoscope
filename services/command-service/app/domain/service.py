@@ -38,6 +38,7 @@ from app.domain.commands import (
     CreateAlertRule,
     UpdateAlertRuleStatus,
     BulkUpdateAlertRuleStatus,
+    BulkDeleteAlertRules,
     CreateChartNote,
     CreateChartWorkspace,
     CreateDashboardLayout,
@@ -352,6 +353,31 @@ class CommandService:
         if updated:
             await self._repo.commit()
         return {"updated": updated, "skipped": skipped}
+
+    async def bulk_delete_alert_rules(self, cmd: BulkDeleteAlertRules) -> dict[str, list[str]]:
+        if not cmd.rule_ids:
+            raise ValidationError("rule_ids must not be empty")
+        if len(cmd.rule_ids) > 100:
+            raise ValidationError("rule_ids must not exceed 100")
+        deleted: list[str] = []
+        skipped: list[str] = []
+        deleted_rules: list[tuple[str, str]] = []
+        for rule_id in cmd.rule_ids:
+            rule = await self._repo.get_alert_rule(cmd.tenant_id, rule_id)
+            if rule is None or rule.status == "deleted":
+                skipped.append(rule_id)
+                continue
+            rule.status = "deleted"
+            await self._repo.soft_delete_alert_rule(rule)
+            deleted.append(rule_id)
+            deleted_rules.append((rule.id, rule.symbol))
+        if deleted_rules:
+            await self._repo.commit()
+            for deleted_id, symbol in deleted_rules:
+                await self._publisher.publish(
+                    events.alert_rule_deleted(cmd.tenant_id, deleted_id, symbol)
+                )
+        return {"deleted": deleted, "skipped": skipped}
 
     async def duplicate_alert_rule(
         self, tenant_id: str, rule_id: str, idempotency_key: str

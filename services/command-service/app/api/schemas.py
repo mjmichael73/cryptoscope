@@ -113,6 +113,13 @@ class BulkAlertRuleStatusOut(BaseModel):
     updated: list[str]
     skipped: list[str]
 
+class BulkDeleteAlertRulesRequest(BaseModel):
+    rule_ids: list[str] = Field(min_length=1, max_length=100)
+
+class BulkDeleteAlertRulesOut(BaseModel):
+    deleted: list[str]
+    skipped: list[str]
+
 
 class WatchlistOut(BaseModel):
     id: str

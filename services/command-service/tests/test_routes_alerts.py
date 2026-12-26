@@ -236,3 +236,33 @@ async def test_bulk_status_pauses_and_resumes_owned_rules(client, db) -> None:
     )
     assert resp2.status_code == 200
     assert resp2.json()["updated"] == [r1]
+
+
+async def test_bulk_delete_soft_deletes_owned_rules(client, db) -> None:
+    r1 = (await client.post("/v1/alert-rules", headers=_headers("bdel-1"), json=RULE)).json()["id"]
+    r2 = (await client.post("/v1/alert-rules", headers=_headers("bdel-2"), json={**RULE, "symbol": "ETHUSDT"})).json()["id"]
+
+    resp = await client.post(
+        "/v1/alert-rules/bulk-delete",
+        headers={"X-Tenant-Id": TENANT},
+        json={"rule_ids": [r1, r2, "missing-id"]},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert set(body["deleted"]) == {r1, r2}
+    assert body["skipped"] == ["missing-id"]
+
+    async with db[0]() as session:
+        a = await session.get(AlertRule, r1)
+        b = await session.get(AlertRule, r2)
+        assert a.status == "deleted"
+        assert b.status == "deleted"
+
+    # idempotent: already deleted -> skipped
+    resp2 = await client.post(
+        "/v1/alert-rules/bulk-delete",
+        headers={"X-Tenant-Id": TENANT},
+        json={"rule_ids": [r1]},
+    )
+    assert resp2.status_code == 200
+    assert resp2.json() == {"deleted": [], "skipped": [r1]}

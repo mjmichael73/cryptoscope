@@ -48,6 +48,8 @@ from app.api.schemas import (
     AlertRuleStatusOut,
     BulkAlertRuleStatusRequest,
     BulkAlertRuleStatusOut,
+    BulkDeleteAlertRulesRequest,
+    BulkDeleteAlertRulesOut,
     UpdateAlertRuleStatusRequest,
     CreatePaperPortfolioRequest,
     UpdatePaperPortfolioRequest,
@@ -92,6 +94,7 @@ from app.domain.commands import (
     CreateAlertRule,
     UpdateAlertRuleStatus,
     BulkUpdateAlertRuleStatus,
+    BulkDeleteAlertRules,
     CreateChartNote,
     CreateChartWorkspace,
     CreateDashboardLayout,
@@ -536,6 +539,20 @@ async def bulk_update_alert_rule_status(
         )
     )
     return BulkAlertRuleStatusOut(**result)
+
+@router.post("/alert-rules/bulk-delete", response_model=BulkDeleteAlertRulesOut)
+async def bulk_delete_alert_rules(
+    body: BulkDeleteAlertRulesRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> BulkDeleteAlertRulesOut:
+    result = await service.bulk_delete_alert_rules(
+        BulkDeleteAlertRules(
+            tenant_id=tenant.id,
+            rule_ids=body.rule_ids,
+        )
+    )
+    return BulkDeleteAlertRulesOut(**result)
 
 
 @router.delete("/alert-rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)

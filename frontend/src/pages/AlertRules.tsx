@@ -414,6 +414,24 @@ export default function AlertRules() {
     }
   };
 
+  const bulkDelete = async () => {
+    const ids = rules.filter((r) => r.status !== 'deleted').map((r) => r.id);
+    if (!ids.length) return;
+    if (!window.confirm(`Delete ${ids.length} alert rule${ids.length === 1 ? '' : 's'}? This cannot be undone.`)) return;
+    setBulkBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await client.bulkDeleteAlertRules(ids);
+      setSuccess(`${res.deleted.length} rule${res.deleted.length === 1 ? '' : 's'} deleted`);
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Bulk delete failed');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const duplicateRule = async (rule: AlertRule) => {
     setDuplicatingId(rule.id);
     setError(null);
@@ -835,6 +853,7 @@ export default function AlertRules() {
             <button type="button" onClick={() => void importRules()} className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-200 hover:bg-gray-800">Import JSON</button>
             <button type="button" disabled={bulkBusy || rules.length===0} onClick={() => void bulkStatus('paused')} className="rounded border border-amber-900/60 px-2 py-1 text-xs text-amber-200 hover:bg-amber-950/40 disabled:opacity-50">Pause all</button>
             <button type="button" disabled={bulkBusy || rules.length===0} onClick={() => void bulkStatus('active')} className="rounded border border-emerald-900/60 px-2 py-1 text-xs text-emerald-200 hover:bg-emerald-950/40 disabled:opacity-50">Resume all</button>
+            <button type="button" disabled={bulkBusy || rules.length===0} onClick={() => void bulkDelete()} className="rounded border border-red-900/60 px-2 py-1 text-xs text-red-200 hover:bg-red-950/40 disabled:opacity-50">Delete all</button>
             <label className="flex items-center gap-2 text-xs text-gray-400">
               Backtest lookback
               <select

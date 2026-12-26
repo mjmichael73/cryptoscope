@@ -1397,6 +1397,13 @@ export const client = {
     });
   },
 
+  bulkDeleteAlertRules(ruleIds: string[]): Promise<{ deleted: string[]; skipped: string[] }> {
+    return api('/v1/alert-rules/bulk-delete', {
+      method: 'POST',
+      body: JSON.stringify({ rule_ids: ruleIds }),
+    });
+  },
+
   createBacktestRun(ruleId: string, days: number): Promise<BacktestRun> {
     return alertApi(`/v1/alert-rules/${encodeURIComponent(ruleId)}/backtests`, {
       method: 'POST',
