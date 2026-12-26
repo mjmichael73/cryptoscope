@@ -481,6 +481,10 @@ class CreatePortfolioRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
 
 
+class RenamePortfolioRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+
+
 class PortfolioOut(BaseModel):
     id: str
     tenant_id: str

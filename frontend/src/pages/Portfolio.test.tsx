@@ -15,6 +15,7 @@ const {
   closePortfolioPosition,
   deletePortfolio,
   stressPortfolio,
+  renamePortfolio,
 } = vi.hoisted(() => ({
   listPortfolios: vi.fn(),
   createPortfolio: vi.fn(),
@@ -27,6 +28,7 @@ const {
   closePortfolioPosition: vi.fn(),
   deletePortfolio: vi.fn(),
   stressPortfolio: vi.fn(),
+  renamePortfolio: vi.fn(),
 }));
 
 vi.mock('../api/client', () => ({
@@ -42,6 +44,7 @@ vi.mock('../api/client', () => ({
     closePortfolioPosition,
     deletePortfolio,
     stressPortfolio,
+    renamePortfolio,
   },
 }));
 
@@ -118,6 +121,7 @@ beforeEach(() => {
   getPortfolio.mockReset().mockResolvedValue({ ...portfolio, positions: [position] });
   valuePortfolio.mockReset().mockResolvedValue(valuation);
   valuePortfolioRisk.mockReset().mockResolvedValue(risk);
+  renamePortfolio.mockReset().mockResolvedValue({ ...portfolio, name: 'Renamed' });
   getCandles.mockReset().mockResolvedValue({ candles: [candle(0, 100), candle(60_000, 120)] });
   addPortfolioPosition.mockReset().mockResolvedValue(position);
   updatePortfolioPosition.mockReset().mockResolvedValue(position);
@@ -222,6 +226,18 @@ describe('Portfolio page', () => {
         average_cost: 100,
       }),
     );
+  });
+
+  it('renames a portfolio', async () => {
+    const user = userEvent.setup();
+    const prompt = vi.spyOn(window, 'prompt').mockReturnValue('Renamed');
+    render(<PortfolioPage />);
+    await screen.findByRole('heading', { name: 'Spot book' });
+
+    await user.click(screen.getByRole('button', { name: 'Rename Spot book' }));
+
+    await waitFor(() => expect(renamePortfolio).toHaveBeenCalledWith('pf-1', 'Renamed'));
+    prompt.mockRestore();
   });
 
   it('deletes a portfolio after confirmation', async () => {

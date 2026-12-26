@@ -1662,6 +1662,13 @@ export const client = {
     });
   },
 
+  renamePortfolio(id: string, name: string): Promise<Portfolio> {
+    return api(`/v1/portfolios/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    });
+  },
+
   deletePortfolio(id: string): Promise<void> {
     return api(`/v1/portfolios/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },

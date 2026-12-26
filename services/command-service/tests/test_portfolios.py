@@ -374,6 +374,42 @@ class TestPortfolioRoutes:
             await client.delete(f"/v1/portfolios/{portfolio_id}", headers=other)
         ).status_code == 404
 
+    async def test_patch_rename_portfolio(self, client: AsyncClient) -> None:
+        created = await client.post(
+            "/v1/portfolios",
+            headers={**HEADERS, "Idempotency-Key": "rename-portfolio"},
+            json={"name": "Original"},
+        )
+        portfolio_id = created.json()["id"]
+
+        renamed = await client.patch(
+            f"/v1/portfolios/{portfolio_id}", headers=HEADERS, json={"name": " Renamed "}
+        )
+        assert renamed.status_code == 200
+        assert renamed.json()["name"] == "Renamed"
+
+        detail = await client.get(f"/v1/portfolios/{portfolio_id}", headers=HEADERS)
+        assert detail.json()["name"] == "Renamed"
+
+        other = {"X-Tenant-Id": OTHER_TENANT, "X-Tenant-Slug": "other"}
+        assert (
+            await client.patch(
+                f"/v1/portfolios/{portfolio_id}", headers=other, json={"name": "Nope"}
+            )
+        ).status_code == 404
+
+        missing = await client.patch(
+            "/v1/portfolios/00000000-0000-0000-0000-000000000000",
+            headers=HEADERS,
+            json={"name": "Missing"},
+        )
+        assert missing.status_code == 404
+
+        empty = await client.patch(
+            f"/v1/portfolios/{portfolio_id}", headers=HEADERS, json={"name": "   "}
+        )
+        assert empty.status_code == 422
+
     async def test_create_requires_tenant_and_idempotency_key(
         self, client: AsyncClient
     ) -> None:

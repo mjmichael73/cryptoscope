@@ -56,6 +56,7 @@ from app.api.schemas import (
     CreatePaperPortfolioRequest,
     UpdatePaperPortfolioRequest,
     CreatePortfolioRequest,
+    RenamePortfolioRequest,
     CreateReplaySessionRequest,
     CreateScreenerScreenRequest,
     CreateShareLinkRequest,
@@ -1789,6 +1790,20 @@ async def get_portfolio(
 async def update_portfolio(
     portfolio_id: str,
     body: CreatePortfolioRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> PortfolioOut:
+    portfolio = await service.update_portfolio(
+        UpdatePortfolio(
+            tenant_id=tenant.id, portfolio_id=portfolio_id, name=body.name
+        )
+    )
+    return _portfolio_out(portfolio)
+
+@router.patch("/portfolios/{portfolio_id}", response_model=PortfolioOut)
+async def rename_portfolio(
+    portfolio_id: str,
+    body: RenamePortfolioRequest,
     tenant: Annotated[TenantIdentity, Depends(require_tenant)],
     service: Annotated[CommandService, Depends(get_service)],
 ) -> PortfolioOut:

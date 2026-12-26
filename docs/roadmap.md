@@ -23,6 +23,18 @@ This page lists only what is open. What is already delivered is inventoried in t
 
 Open phases are tracked in the tables below; each is independently shippable and ships with its own tests, docs, and commit.
 
+#### Workspace lifecycle parity & market movers (P81–P85, approved 2026-12-27)
+
+Five features that close remaining rename/prune lifecycle gaps and add a compact market-movers surface. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P81 Manual portfolio rename | Delivered | Rename a tenant-owned manual portfolio without changing its positions. | `PATCH /v1/portfolios/{id}` updates only the portfolio name (tenant-owned, 404 on foreign/missing), the gateway proxies it, and the Portfolio page offers a Rename control, with tests. |
+| P82 Screener screen rename | Planned | Rename a tenant-owned saved screener screen. | `PATCH /v1/screener-screens/{id}` updates only the screen name (tenant-owned, 404 on foreign/missing), the gateway proxies it, and the Screener page offers a Rename control, with tests. |
+| P83 Dashboard layout rename | Planned | Rename a tenant-owned dashboard layout without replacing its widgets. | `PATCH /v1/dashboards/{id}` updates only the layout name (tenant-owned, 404 on foreign/missing), the gateway proxies it, and the Dashboard page offers a Rename control, with tests. |
+| P84 Alert trigger prune | Planned | Delete old tenant-owned alert triggers by age. | `POST /v1/triggers/prune` deletes tenant-owned triggers older than a bounded `older_than_days` value and returns the deleted count, the gateway proxies it, and the Alert Triggers page offers a Prune control with confirmation, with tests. |
+| P85 Market movers leaderboard | Planned | Rank top gainers and losers over a bounded window. | `GET /v1/leaderboard?interval=&lookback_days=&limit=&direction=` returns tenant-scoped ranked symbols with close, return %, and volume (bounded), the gateway proxies it, and the Dashboard shows a Market movers card, with tests. |
+
 #### Workspace lifecycle & exports (P76–P80, approved 2026-12-26)
 
 Five features that round out workspace lifecycle controls and portable paper-trading data: deleting paper portfolios, duplicating saved dashboard/screener layouts, exporting paper fills, and clearing manual portfolio positions. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
@@ -125,30 +137,6 @@ Five features that add a volume signal and make key workspace objects portable a
 
 | Phase | Status | Scope | Done when |
 | --- | --- | --- | --- |
-| P36 Volume spike alert comparators | Planned | Alert when bar volume is an unusual multiple of recent average volume. | `volume_spike_above` / `volume_spike_below` comparators evaluate volume / avg(volume over window) over a rolling window, work in live engine/preview/backtest/optimizer, pass command-service validation, and the Alert Rules builder offers them, with tests. |
-| P37 Watchlist export | Planned | Download a watchlist's symbols as CSV or JSON. | `GET /v1/watchlists/{id}/export` returns the tenant-owned watchlist as CSV/JSON, and the Watchlists page has export controls, with tests. |
-| P38 Paper portfolio export | Planned | Download a paper portfolio's summary, positions, and fills as CSV or JSON. | `GET /v1/paper-portfolios/{id}/export` returns tenant-scoped portfolio detail as CSV/JSON, and Strategy Lab has an export control, with tests. |
-| P39 Compare export | Planned | Download normalized comparison series as CSV or JSON. | `GET /v1/compare/export` returns the same normalized series as CSV/JSON (tenant-scoped, bounded), and the Market Data compare panel has export controls, with tests. |
-| P40 Portfolio positions export | Planned | Download a manual portfolio's positions as CSV or JSON. | `GET /v1/portfolios/{id}/positions/export` returns tenant-owned positions as CSV/JSON, and the Portfolio page has export controls, with tests. |
-
-#### Signal & export tooling (P36–P40, approved 2026-12-25)
-
-Five features that add a volume signal and make key workspace objects portable as CSV/JSON. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
-
-| Phase | Status | Scope | Done when |
-| --- | --- | --- | --- |
-| P36 Volume spike alert comparators | Planned | Alert when bar volume is an unusual multiple of recent average volume. | `volume_spike_above` / `volume_spike_below` comparators evaluate volume / avg(volume over window) over a rolling window, work in live engine/preview/backtest/optimizer, pass command-service validation, and the Alert Rules builder offers them, with tests. |
-| P37 Watchlist export | Planned | Download a watchlist's symbols as CSV or JSON. | `GET /v1/watchlists/{id}/export` returns the tenant-owned watchlist as CSV/JSON, and the Watchlists page has export controls, with tests. |
-| P38 Paper portfolio export | Planned | Download a paper portfolio's summary, positions, and fills as CSV or JSON. | `GET /v1/paper-portfolios/{id}/export` returns tenant-scoped portfolio detail as CSV/JSON, and Strategy Lab has an export control, with tests. |
-| P39 Compare export | Planned | Download normalized comparison series as CSV or JSON. | `GET /v1/compare/export` returns the same normalized series as CSV/JSON (tenant-scoped, bounded), and the Market Data compare panel has export controls, with tests. |
-| P40 Portfolio positions export | Planned | Download a manual portfolio's positions as CSV or JSON. | `GET /v1/portfolios/{id}/positions/export` returns tenant-owned positions as CSV/JSON, and the Portfolio page has export controls, with tests. |
-
-#### Signal & export tooling (P36–P40, approved 2026-12-25)
-
-Five features that add a volume signal and make key workspace objects portable as CSV/JSON. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
-
-| Phase | Status | Scope | Done when |
-| --- | --- | --- | --- |
 | P36 Volume spike alert comparators | Delivered | Alert when bar volume is an unusual multiple of recent average volume. | `volume_spike_above` / `volume_spike_below` comparators evaluate volume / avg(volume over window) over a rolling window, work in live engine/preview/backtest/optimizer, pass command-service validation, and the Alert Rules builder offers them, with tests. |
 | P37 Watchlist export | Delivered | Download a watchlist's symbols as CSV or JSON. | `GET /v1/watchlists/{id}/export` returns the tenant-owned watchlist as CSV/JSON, and the Watchlists page has export controls, with tests. |
 | P38 Paper portfolio export | Delivered | Download a paper portfolio's summary, positions, and fills as CSV or JSON. | `GET /v1/paper-portfolios/{id}/export` returns tenant-scoped portfolio detail as CSV/JSON, and Strategy Lab has an export control, with tests. |
@@ -214,42 +202,6 @@ Five features that make paper trading an honest research loop: realistic costs, 
 | P13 Strategy comparison | Delivered | Run several saved strategies over the same window in one request and rank them by return, max drawdown, and Sharpe. | A comparison read returns ranked results per strategy, and Strategy Lab can select strategies, run the comparison, and show the ranking. |
 | P14 Portfolio risk analytics | Delivered | Risk reads for a manual portfolio: concentration (top-holding weight, HHI), historical VaR, and beta against a benchmark symbol. | The risk endpoint is tenant-scoped, computed from stored closes, rendered on the Portfolio page, and covered by tests. |
 | P15 Discord notification channel | Delivered | Deliver alert and digest notifications to Discord webhooks beside email, Slack, Telegram, and generic webhooks. | A Discord channel can be created, tested, and used for delivery, with the notifier unit-tested and the frontend offering the channel kind. |
-
-#### Workspace productivity (P21–P25, approved 2026-12-25)
-
-Five workflow features that reduce friction in daily use: quieter rule management, portable screener/funding data, fast rule iteration, and portfolio value history. Same conventions as above: shipped independently, in order, each with tests, docs, and its own commit.
-
-| Phase | Status | Scope | Done when |
-| --- | --- | --- | --- |
-| P21 Alert rule pause & resume | Planned | Pause a noisy rule without deleting it and resume it later. | `PATCH /v1/alert-rules/{id}` toggles status active/paused in command-service, the alert engine ignores paused rules, and the Alert Rules page shows a Pause/Resume control with tests. |
-| P22 Screener export | Planned | Download the current screener snapshot as CSV or JSON. | `GET /v1/screener/export` returns the same snapshot as CSV/JSON (tenant-scoped), and the Screener page has a download control, with tests. |
-| P23 Funding arbitrage export | Planned | Download the funding-arbitrage ranking as CSV or JSON. | `GET /v1/funding-arbitrage/export` returns the ranking as CSV/JSON, and the Funding arbitrage panel has a download control, with tests. |
-| P24 Alert rule duplicate | Planned | Clone an existing rule's configuration into a new active rule. | `POST /v1/alert-rules/{id}/duplicate` copies the rule config for the same tenant, and the Alert Rules page has a Duplicate action, with tests. |
-| P25 Portfolio valuation snapshots | Planned | Save point-in-time portfolio valuations and chart value over time. | Snapshot create/list endpoints persist valuations per portfolio (tenant-owned), and the Portfolio page charts value history, with tests. |
-
-#### Workspace productivity (P21–P25, approved 2026-12-25)
-
-Five workflow features that reduce friction in daily use: quieter rule management, portable screener/funding data, fast rule iteration, and portfolio value history. Same conventions as above: shipped independently, in order, each with tests, docs, and its own commit.
-
-| Phase | Status | Scope | Done when |
-| --- | --- | --- | --- |
-| P21 Alert rule pause & resume | Planned | Pause a noisy rule without deleting it and resume it later. | `PATCH /v1/alert-rules/{id}` toggles status active/paused in command-service, the alert engine ignores paused rules, and the Alert Rules page shows a Pause/Resume control with tests. |
-| P22 Screener export | Planned | Download the current screener snapshot as CSV or JSON. | `GET /v1/screener/export` returns the same snapshot as CSV/JSON (tenant-scoped), and the Screener page has a download control, with tests. |
-| P23 Funding arbitrage export | Planned | Download the funding-arbitrage ranking as CSV or JSON. | `GET /v1/funding-arbitrage/export` returns the ranking as CSV/JSON, and the Funding arbitrage panel has a download control, with tests. |
-| P24 Alert rule duplicate | Planned | Clone an existing rule's configuration into a new active rule. | `POST /v1/alert-rules/{id}/duplicate` copies the rule config for the same tenant, and the Alert Rules page has a Duplicate action, with tests. |
-| P25 Portfolio valuation snapshots | Planned | Save point-in-time portfolio valuations and chart value over time. | Snapshot create/list endpoints persist valuations per portfolio (tenant-owned), and the Portfolio page charts value history, with tests. |
-
-#### Workspace productivity (P21–P25, approved 2026-12-25)
-
-Five workflow features that reduce friction in daily use: quieter rule management, portable screener/funding data, fast rule iteration, and portfolio value history. Same conventions as above: shipped independently, in order, each with tests, docs, and its own commit.
-
-| Phase | Status | Scope | Done when |
-| --- | --- | --- | --- |
-| P21 Alert rule pause & resume | Planned | Pause a noisy rule without deleting it and resume it later. | `PATCH /v1/alert-rules/{id}` toggles status active/paused in command-service, the alert engine ignores paused rules, and the Alert Rules page shows a Pause/Resume control with tests. |
-| P22 Screener export | Planned | Download the current screener snapshot as CSV or JSON. | `GET /v1/screener/export` returns the same snapshot as CSV/JSON (tenant-scoped), and the Screener page has a download control, with tests. |
-| P23 Funding arbitrage export | Planned | Download the funding-arbitrage ranking as CSV or JSON. | `GET /v1/funding-arbitrage/export` returns the ranking as CSV/JSON, and the Funding arbitrage panel has a download control, with tests. |
-| P24 Alert rule duplicate | Planned | Clone an existing rule's configuration into a new active rule. | `POST /v1/alert-rules/{id}/duplicate` copies the rule config for the same tenant, and the Alert Rules page has a Duplicate action, with tests. |
-| P25 Portfolio valuation snapshots | Planned | Save point-in-time portfolio valuations and chart value over time. | Snapshot create/list endpoints persist valuations per portfolio (tenant-owned), and the Portfolio page charts value history, with tests. |
 
 #### Workspace productivity (P21–P25, approved 2026-12-25)
 
@@ -432,3 +384,5 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-26.** Paper fills export (phase P79): `GET /v1/paper-portfolios/{id}/fills/export` exports a tenant-owned paper portfolio's fills as CSV/JSON (bounded, oldest first), the gateway proxies it, and Strategy Lab offers fills export controls, with tests.
 
 - **2026-12-26.** Portfolio positions clear (phase P80): `DELETE /v1/portfolios/{id}/positions` clears all tenant-owned positions from a manual portfolio (204, idempotent, keeps the portfolio), the gateway proxies it, and the Portfolio page offers a Clear positions action, with tests.
+
+- **2026-12-27.** Manual portfolio rename (phase P81): `PATCH /v1/portfolios/{id}` renames a tenant-owned manual portfolio (name-only, 404 on foreign/missing) through command-service and the gateway, and the Portfolio page offers a Rename control with route and page coverage.

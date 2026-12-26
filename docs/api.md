@@ -295,6 +295,7 @@ A portfolio is a tenant-owned book of manually tracked holdings, owned by comman
 | `GET /v1/portfolios` | List the caller's portfolios |
 | `GET /v1/portfolios/{portfolio_id}` | Fetch one with its positions; another tenant's portfolio is `404` |
 | `PUT /v1/portfolios/{portfolio_id}` | Rename; body `{ "name": string }` |
+| `PATCH /v1/portfolios/{portfolio_id}` | Rename (name only); body `{ "name": string }` (tenant-owned, 404 on foreign/missing) |
 | `DELETE /v1/portfolios/{portfolio_id}` | Delete it and its positions; `204` on success |
 | `POST /v1/portfolios/{portfolio_id}/positions` | Add to a holding; body `{ "symbol", "side"?, "quantity", "price" }`; same symbol and side averages into the open position |
 | `GET /v1/portfolios/{portfolio_id}/positions` | List the portfolio's positions |

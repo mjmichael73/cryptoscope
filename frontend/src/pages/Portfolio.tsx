@@ -373,6 +373,23 @@ export default function PortfolioPage() {
     }
   };
 
+  const handleRename = async (portfolio: Portfolio) => {
+    const next = window.prompt('Rename portfolio', portfolio.name);
+    if (next === null) return;
+    const name = next.trim();
+    if (!name || name === portfolio.name) return;
+    setError(null);
+    setSuccess(null);
+    try {
+      await client.renamePortfolio(portfolio.id, name);
+      setSuccess(`Portfolio renamed to "${name}"`);
+      await load();
+      if (selectedId === portfolio.id) await loadDetail(portfolio.id);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Portfolio could not be renamed');
+    }
+  };
+
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <header>
@@ -426,6 +443,14 @@ export default function PortfolioPage() {
                   className={`min-h-11 rounded-lg border px-3 text-sm ${portfolio.id === selectedId ? 'border-violet-500 bg-violet-950/60 text-violet-200' : 'border-gray-700 text-gray-300 hover:bg-gray-800'}`}
                 >
                   {portfolio.name}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Rename ${portfolio.name}`}
+                  onClick={() => void handleRename(portfolio)}
+                  className="min-h-11 rounded-lg border border-gray-700 px-3 text-xs text-gray-300 hover:bg-gray-800"
+                >
+                  Rename
                 </button>
                 <button
                   type="button"
