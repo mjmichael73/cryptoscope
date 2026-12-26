@@ -58,6 +58,7 @@ from app.domain.commands import (
     UpdateWatchlist,
     MergeWatchlistSymbols,
     RemoveWatchlistSymbols,
+    BulkDeleteWatchlists,
 )
 from app.domain.errors import NotFoundError, RateLimitedError, ValidationError
 from app.domain.models import (
@@ -266,6 +267,26 @@ class CommandService:
         await self._repo.commit()
 
         await self._publisher.publish(events.watchlist_deleted(tenant_id, watchlist.id))
+
+    async def bulk_delete_watchlists(self, cmd: BulkDeleteWatchlists) -> dict[str, list[str]]:
+        if not cmd.watchlist_ids:
+            raise ValidationError("watchlist_ids must not be empty")
+        if len(cmd.watchlist_ids) > 100:
+            raise ValidationError("watchlist_ids must not exceed 100")
+        deleted: list[str] = []
+        skipped: list[str] = []
+        for watchlist_id in cmd.watchlist_ids:
+            watchlist = await self._repo.get_watchlist(cmd.tenant_id, watchlist_id)
+            if watchlist is None:
+                skipped.append(watchlist_id)
+                continue
+            await self._repo.delete_watchlist(watchlist)
+            deleted.append(watchlist_id)
+        if deleted:
+            await self._repo.commit()
+            for watchlist_id in deleted:
+                await self._publisher.publish(events.watchlist_deleted(cmd.tenant_id, watchlist_id))
+        return {"deleted": deleted, "skipped": skipped}
 
     async def duplicate_watchlist(
         self, tenant_id: str, watchlist_id: str, idempotency_key: str

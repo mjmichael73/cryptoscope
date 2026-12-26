@@ -83,6 +83,8 @@ from app.api.schemas import (
     UpdateWatchlistRequest,
     MergeWatchlistSymbolsRequest,
     RemoveWatchlistSymbolsRequest,
+    BulkDeleteWatchlistsRequest,
+    BulkDeleteWatchlistsOut,
     WatchlistOut,
 )
 from app.domain import copilot, watchlist_import
@@ -114,6 +116,7 @@ from app.domain.commands import (
     UpdateWatchlist,
     MergeWatchlistSymbols,
     RemoveWatchlistSymbols,
+    BulkDeleteWatchlists,
 )
 from app.domain.errors import NotFoundError, RateLimitedError, ValidationError
 from app.domain.models import (
@@ -514,6 +517,21 @@ async def remove_watchlist_symbols(
         symbols=list(watchlist.symbols),
         created_at=watchlist.created_at,
     )
+
+
+@router.post("/watchlists/bulk-delete", response_model=BulkDeleteWatchlistsOut)
+async def bulk_delete_watchlists(
+    body: BulkDeleteWatchlistsRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> BulkDeleteWatchlistsOut:
+    result = await service.bulk_delete_watchlists(
+        BulkDeleteWatchlists(
+            tenant_id=tenant.id,
+            watchlist_ids=body.watchlist_ids,
+        )
+    )
+    return BulkDeleteWatchlistsOut(**result)
 
 
 @router.delete("/watchlists/{watchlist_id}", status_code=status.HTTP_204_NO_CONTENT)

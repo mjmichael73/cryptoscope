@@ -73,6 +73,11 @@ class RemoveWatchlistSymbols:
     watchlist_id: str
     symbols: list[str]
 
+@dataclass(frozen=True)
+class BulkDeleteWatchlists:
+    tenant_id: str
+    watchlist_ids: list[str]
+
 
 @dataclass(frozen=True)
 class CreateChartWorkspace:

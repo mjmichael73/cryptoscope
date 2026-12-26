@@ -329,3 +329,23 @@ async def test_remove_watchlist_symbols_other_tenant_returns_404(client: AsyncCl
         json={"symbols": ["BTCUSDT"]},
     )
     assert resp.status_code == 404
+
+async def test_bulk_delete_watchlists_deletes_owned_and_skips_missing(client: AsyncClient, db) -> None:
+    await _seed(db, _watchlist("wl-bd-1", DEMO_TENANT, "A", ["BTCUSDT"]))
+    await _seed(db, _watchlist("wl-bd-2", DEMO_TENANT, "B", ["ETHUSDT"]))
+    await _seed(db, _watchlist("wl-bd-other", OTHER_TENANT, "Theirs", ["XRPUSDT"]))
+    resp = await client.post(
+        "/v1/watchlists/bulk-delete",
+        headers=HEADERS,
+        json={"watchlist_ids": ["wl-bd-1", "wl-bd-2", "missing", "wl-bd-other"]},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert set(body["deleted"]) == {"wl-bd-1", "wl-bd-2"}
+    assert set(body["skipped"]) == {"missing", "wl-bd-other"}
+
+    async with db[0]() as session:
+        assert await session.get(Watchlist, "wl-bd-1") is None
+        assert await session.get(Watchlist, "wl-bd-2") is None
+        assert await session.get(Watchlist, "wl-bd-other") is not None
+

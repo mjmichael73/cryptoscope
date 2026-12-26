@@ -139,6 +139,13 @@ class MergeWatchlistSymbolsRequest(BaseModel):
 class RemoveWatchlistSymbolsRequest(BaseModel):
     symbols: list[str] = Field(min_length=1, max_length=100)
 
+class BulkDeleteWatchlistsRequest(BaseModel):
+    watchlist_ids: list[str] = Field(min_length=1, max_length=100)
+
+class BulkDeleteWatchlistsOut(BaseModel):
+    deleted: list[str]
+    skipped: list[str]
+
 
 class CreateStrategyRequest(BaseModel):
     """A saved entry/exit pair; both trees follow the alert expression contract."""

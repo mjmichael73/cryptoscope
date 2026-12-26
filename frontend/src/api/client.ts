@@ -1157,6 +1157,13 @@ export const client = {
     return api(`/v1/watchlists/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
+  bulkDeleteWatchlists(watchlistIds: string[]): Promise<{ deleted: string[]; skipped: string[] }> {
+    return api('/v1/watchlists/bulk-delete', {
+      method: 'POST',
+      body: JSON.stringify({ watchlist_ids: watchlistIds }),
+    });
+  },
+
   exportWatchlist(id: string, format: 'csv' | 'json'): Promise<Blob> {
     const p = new URLSearchParams({ format });
     const headers = new Headers();

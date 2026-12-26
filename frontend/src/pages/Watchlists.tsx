@@ -157,6 +157,7 @@ export default function Watchlists() {
   const [importName, setImportName] = useState('');
   const [importFormat, setImportFormat] = useState<'auto' | 'csv' | 'json'>('auto');
   const [importing, setImporting] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const watchedSymbols = useMemo(
     () => Array.from(new Set(watchlists.flatMap((w) => w.symbols))).filter(Boolean),
@@ -361,6 +362,24 @@ export default function Watchlists() {
     }
   };
 
+  const bulkDelete = async () => {
+    const ids = watchlists.map((w) => w.id);
+    if (!ids.length) return;
+    if (!window.confirm(`Delete ${ids.length} watchlist${ids.length === 1 ? '' : 's'}? This cannot be undone.`)) return;
+    setBulkDeleting(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await client.bulkDeleteWatchlists(ids);
+      setSuccess(`${res.deleted.length} watchlist${res.deleted.length === 1 ? '' : 's'} deleted`);
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Bulk delete failed');
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <header>
@@ -454,6 +473,17 @@ export default function Watchlists() {
       <AlertCoveragePanel symbols={watchedSymbols} />
 
       <section aria-label="Saved watchlists" className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-sm font-semibold text-gray-200">Saved watchlists</h3>
+          <button
+            type="button"
+            disabled={bulkDeleting || watchlists.length === 0}
+            onClick={() => void bulkDelete()}
+            className="rounded border border-red-900/60 px-2 py-1 text-xs text-red-200 hover:bg-red-950/40 disabled:opacity-50"
+          >
+            {bulkDeleting ? 'Deleting…' : 'Delete all'}
+          </button>
+        </div>
         {loading ? <p className="py-8 text-center text-sm text-gray-400">Loading watchlists…</p> : watchlists.length === 0 ? (
           <p className="rounded-xl border border-dashed border-gray-700 py-10 text-center text-sm text-gray-400">No watchlists yet. Create one above.</p>
         ) : watchlists.map((watchlist) => {
