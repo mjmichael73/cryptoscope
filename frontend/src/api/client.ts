@@ -1139,6 +1139,13 @@ export const client = {
     });
   },
 
+  renameWatchlist(id: string, name: string): Promise<Watchlist> {
+    return api(`/v1/watchlists/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    });
+  },
+
   mergeWatchlistSymbols(id: string, symbols: string[]): Promise<Watchlist> {
     return api(`/v1/watchlists/${encodeURIComponent(id)}/symbols`, {
       method: 'POST',

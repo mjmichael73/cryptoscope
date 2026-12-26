@@ -15,6 +15,10 @@ class CreateWatchlistRequest(BaseModel):
     symbols: list[str] = Field(default_factory=list)
 
 
+class RenameWatchlistRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+
+
 class ImportWatchlistRequest(BaseModel):
     content: str = Field(min_length=1, max_length=watchlist_import.MAX_CONTENT_LENGTH)
     name: str | None = Field(default=None, max_length=watchlist_import.MAX_NAME_LENGTH)

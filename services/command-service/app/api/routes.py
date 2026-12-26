@@ -81,6 +81,7 @@ from app.api.schemas import (
     StrategyOut,
     UpdatePortfolioPositionRequest,
     UpdateWatchlistRequest,
+    RenameWatchlistRequest,
     MergeWatchlistSymbolsRequest,
     RemoveWatchlistSymbolsRequest,
     BulkDeleteWatchlistsRequest,
@@ -114,6 +115,7 @@ from app.domain.commands import (
     UpdatePortfolio,
     UpdatePortfolioPosition,
     UpdateWatchlist,
+    RenameWatchlist,
     MergeWatchlistSymbols,
     RemoveWatchlistSymbols,
     BulkDeleteWatchlists,
@@ -463,6 +465,29 @@ async def update_watchlist(
             watchlist_id=watchlist_id,
             name=body.name,
             symbols=body.symbols,
+        )
+    )
+    return WatchlistOut(
+        id=watchlist.id,
+        tenant_id=watchlist.tenant_id,
+        name=watchlist.name,
+        symbols=list(watchlist.symbols),
+        created_at=watchlist.created_at,
+    )
+
+
+@router.patch("/watchlists/{watchlist_id}", response_model=WatchlistOut)
+async def rename_watchlist(
+    watchlist_id: str,
+    body: RenameWatchlistRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> WatchlistOut:
+    watchlist = await service.rename_watchlist(
+        RenameWatchlist(
+            tenant_id=tenant.id,
+            watchlist_id=watchlist_id,
+            name=body.name,
         )
     )
     return WatchlistOut(

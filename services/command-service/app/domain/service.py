@@ -56,6 +56,7 @@ from app.domain.commands import (
     UpdatePortfolio,
     UpdatePortfolioPosition,
     UpdateWatchlist,
+    RenameWatchlist,
     MergeWatchlistSymbols,
     RemoveWatchlistSymbols,
     BulkDeleteWatchlists,
@@ -201,6 +202,26 @@ class CommandService:
 
         watchlist.name = cmd.name.strip()
         watchlist.symbols = [s.upper() for s in cmd.symbols]
+        await self._repo.update_watchlist(watchlist)
+        await self._repo.commit()
+
+        await self._publisher.publish(
+            events.watchlist_updated(
+                cmd.tenant_id, watchlist.id, watchlist.name, list(watchlist.symbols)
+            )
+        )
+        return watchlist
+
+    async def rename_watchlist(self, cmd: RenameWatchlist) -> Watchlist:
+        name = cmd.name.strip()
+        if not name:
+            raise ValidationError("watchlist name must not be empty")
+
+        watchlist = await self._repo.get_watchlist(cmd.tenant_id, cmd.watchlist_id)
+        if watchlist is None:
+            raise NotFoundError("watchlist not found")
+
+        watchlist.name = name
         await self._repo.update_watchlist(watchlist)
         await self._repo.commit()
 

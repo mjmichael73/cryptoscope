@@ -61,6 +61,13 @@ class UpdateWatchlist:
     name: str
     symbols: list[str]
 
+
+@dataclass(frozen=True)
+class RenameWatchlist:
+    tenant_id: str
+    watchlist_id: str
+    name: str
+
 @dataclass(frozen=True)
 class MergeWatchlistSymbols:
     tenant_id: str

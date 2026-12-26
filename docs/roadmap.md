@@ -23,6 +23,18 @@ This page lists only what is open. What is already delivered is inventoried in t
 
 Open phases are tracked in the tables below; each is independently shippable and ships with its own tests, docs, and commit.
 
+#### Workspace housekeeping & portfolio import (P71–P75, approved 2026-12-26)
+
+Five features that round out day-to-day workspace maintenance: watchlist renaming, paper-portfolio lifecycle controls, bulk alert snoozing, and portable manual-portfolio positions. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P71 Watchlist rename | Delivered | Rename a tenant-owned watchlist without replacing its symbols. | `PATCH /v1/watchlists/{id}` updates only the watchlist name (tenant-owned, 404 on foreign/missing), the gateway proxies it, and the Watchlists page offers a Rename control, with tests. |
+| P72 Paper portfolio reset | Planned | Clear a paper portfolio's fills and open position while keeping its configuration. | `POST /v1/paper-portfolios/{id}/reset` deletes the tenant-owned portfolio's fills and position but keeps name/symbol/interval/strategy/costs/brackets, the gateway proxies it, and Strategy Lab offers a Reset action with confirmation, with tests. |
+| P73 Alert rule bulk snooze | Planned | Snooze multiple tenant-owned alert rules for a duration in one request. | `POST /v1/alert-rules/bulk-snooze` snoozes bounded tenant-owned rule IDs for a bounded duration (skipping deleted/missing as reported), the gateway proxies it, and the Alert Rules page offers a Bulk snooze control, with tests. |
+| P74 Portfolio positions import | Planned | Import positions into a manual portfolio from JSON. | `POST /v1/portfolios/{id}/positions/import` validates and upserts bounded positions (merge by symbol) into a tenant-owned portfolio, the gateway proxies it, and the Portfolio page offers an Import positions control, with tests. |
+| P75 Paper portfolio duplicate | Planned | Clone a paper portfolio's configuration without fills or position. | `POST /v1/paper-portfolios/{id}/duplicate` copies a tenant-owned portfolio's config into a new portfolio (idempotent), the gateway proxies it, and Strategy Lab offers a Duplicate action, with tests. |
+
 #### Workspace hygiene & trigger reporting exports (P66–P70, approved 2026-12-26)
 
 Five features that add bulk cleanup actions and portable trigger reporting. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
@@ -388,3 +400,5 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-26.** Trigger summary export (phase P69): `GET /v1/triggers/summary/export` exports the tenant-scoped daily trigger summary as CSV/JSON over the same bounded window as the summary read, the gateway proxies it, and the Alert Triggers page offers summary export controls.
 
 - **2026-12-26.** Trigger stats export (phase P70): `GET /v1/triggers/stats/export` exports tenant-scoped per-rule trigger stats as CSV/JSON over the same bounded window as the stats read, the gateway proxies it, and the Alert Triggers page offers stats export controls.
+
+- **2026-12-26.** Watchlist rename (phase P71): `PATCH /v1/watchlists/{id}` renames a tenant-owned watchlist without replacing its symbols (tenant-scoped, 404 on foreign/missing), the gateway proxies it, and the Watchlists page offers a Rename control, with tests.

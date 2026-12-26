@@ -349,3 +349,48 @@ async def test_bulk_delete_watchlists_deletes_owned_and_skips_missing(client: As
         assert await session.get(Watchlist, "wl-bd-2") is None
         assert await session.get(Watchlist, "wl-bd-other") is not None
 
+
+
+async def test_rename_watchlist_updates_name_only(client: AsyncClient, db) -> None:
+    await _seed(db, _watchlist("wl-ren-1", DEMO_TENANT, "Old", ["BTCUSDT", "ETHUSDT"]))
+    resp = await client.patch(
+        "/v1/watchlists/wl-ren-1",
+        headers=HEADERS,
+        json={"name": "Renamed"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["name"] == "Renamed"
+    assert body["symbols"] == ["BTCUSDT", "ETHUSDT"]
+
+    async with db[0]() as session:
+        row = await session.get(Watchlist, "wl-ren-1")
+    assert row is not None
+    assert row.name == "Renamed"
+    assert row.symbols == ["BTCUSDT", "ETHUSDT"]
+
+
+async def test_rename_watchlist_blank_name_returns_422(client: AsyncClient, db) -> None:
+    await _seed(db, _watchlist("wl-ren-2", DEMO_TENANT, "Old", ["BTCUSDT"]))
+    resp = await client.patch(
+        "/v1/watchlists/wl-ren-2",
+        headers=HEADERS,
+        json={"name": "   "},
+    )
+    assert resp.status_code == 422
+    assert resp.json() == {"detail": "watchlist name must not be empty"}
+
+
+async def test_rename_watchlist_other_tenant_returns_404(client: AsyncClient, db) -> None:
+    await _seed(db, _watchlist("wl-ren-3", OTHER_TENANT, "Theirs", ["BTCUSDT"]))
+    resp = await client.patch(
+        "/v1/watchlists/wl-ren-3",
+        headers=HEADERS,
+        json={"name": "Hacked"},
+    )
+    assert resp.status_code == 404
+
+    async with db[0]() as session:
+        row = await session.get(Watchlist, "wl-ren-3")
+    assert row is not None
+    assert row.name == "Theirs"

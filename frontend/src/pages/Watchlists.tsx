@@ -328,6 +328,22 @@ export default function Watchlists() {
     }
   };
 
+  const rename = async (watchlist: Watchlist) => {
+    const next = window.prompt('Rename watchlist', watchlist.name);
+    if (next === null) return;
+    const name = next.trim();
+    if (!name || name === watchlist.name) return;
+    setError(null);
+    setSuccess(null);
+    try {
+      await client.renameWatchlist(watchlist.id, name);
+      setSuccess(`Watchlist renamed to "${name}"`);
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Watchlist could not be renamed');
+    }
+  };
+
   const mergeSymbols = async (watchlist: Watchlist) => {
     const symbols = mergeText.split(/[\s,]+/).map((v) => v.trim().toUpperCase()).filter(Boolean);
     if (!symbols.length) return;
@@ -349,14 +365,16 @@ export default function Watchlists() {
     const symbols = removeText.split(/[\s,]+/).map((v) => v.trim().toUpperCase()).filter(Boolean);
     if (!symbols.length) return;
     setRemoveBusy(true);
+    setError(null);
+    setSuccess(null);
     try {
       const updated = await client.removeWatchlistSymbols(watchlist.id, symbols);
       setWatchlists((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
       setRemovingId(null);
       setRemoveText('');
-      flash('success', `Removed ${symbols.length} symbol(s) from ${watchlist.name}.`);
+      setSuccess(`Removed ${symbols.length} symbol(s) from ${watchlist.name}.`);
     } catch (err) {
-      flash('error', err instanceof Error ? err.message : 'Could not remove symbols.');
+      setError(err instanceof Error ? err.message : 'Could not remove symbols.');
     } finally {
       setRemoveBusy(false);
     }
@@ -514,6 +532,7 @@ export default function Watchlists() {
                     <button type="button" aria-label={`Export ${watchlist.name} JSON`} onClick={() => void exportWatchlist(watchlist, 'json')} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Export JSON</button>
                     <button type="button" aria-label={`Duplicate ${watchlist.name}`} disabled={duplicatingId === watchlist.id} onClick={() => void duplicate(watchlist)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">{duplicatingId === watchlist.id ? 'Duplicating…' : 'Duplicate'}</button>
                     <button type="button" aria-label={`Share ${watchlist.name}`} onClick={() => setSharing(watchlist)} className="min-h-10 rounded-lg border border-violet-800 px-3 text-sm text-violet-200 hover:bg-violet-950/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Share</button>
+                    <button type="button" aria-label={`Rename ${watchlist.name}`} onClick={() => void rename(watchlist)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Rename</button>
                     <button type="button" aria-label={`Edit ${watchlist.name}`} onClick={() => beginEdit(watchlist)} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Edit</button>
                     <button type="button" aria-label={`Add symbols to ${watchlist.name}`} onClick={() => { setMergingId(mergingId === watchlist.id ? null : watchlist.id); setMergeText(''); }} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Add symbols</button>
                     <button type="button" aria-label={`Remove symbols from ${watchlist.name}`} onClick={() => { setRemovingId(removingId === watchlist.id ? null : watchlist.id); setRemoveText(''); }} className="min-h-10 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400">Remove symbols</button>
