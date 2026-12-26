@@ -604,3 +604,46 @@ async def test_clear_portfolio_snapshots_deletes_all_for_owner(client: AsyncClie
     again = await client.delete(f"/v1/portfolios/{portfolio_id}/snapshots", headers=HEADERS)
     assert again.status_code == 204
 
+
+
+async def test_import_portfolio_positions_upserts_and_scopes(client: AsyncClient) -> None:
+    created = await client.post(
+        "/v1/portfolios",
+        headers={**HEADERS, "Idempotency-Key": "pos-import-portfolio"},
+        json={"name": "Import"},
+    )
+    portfolio_id = created.json()["id"]
+
+    # seed one position to prove upsert
+    await client.post(
+        f"/v1/portfolios/{portfolio_id}/positions",
+        headers={**HEADERS, "Idempotency-Key": "pos-import-seed"},
+        json={"symbol": "BTCUSDT", "side": "long", "quantity": 1, "price": 100},
+    )
+
+    resp = await client.post(
+        f"/v1/portfolios/{portfolio_id}/positions/import",
+        headers=HEADERS,
+        json={
+            "positions": [
+                {"symbol": "btcusdt", "side": "long", "quantity": 2, "average_cost": 110},
+                {"symbol": "ETHUSDT", "side": "long", "quantity": 5, "average_cost": 2000},
+            ]
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["created"] == 1
+    assert body["updated"] == 1
+    by_symbol = {p["symbol"]: p for p in body["positions"]}
+    assert by_symbol["BTCUSDT"]["quantity"] == 2
+    assert by_symbol["BTCUSDT"]["average_cost"] == 110
+    assert by_symbol["ETHUSDT"]["quantity"] == 5
+
+    other = {"X-Tenant-Id": OTHER_TENANT, "X-Tenant-Slug": "other"}
+    forbidden = await client.post(
+        f"/v1/portfolios/{portfolio_id}/positions/import",
+        headers=other,
+        json={"positions": [{"symbol": "XRPUSDT", "side": "long", "quantity": 1, "average_cost": 1}]},
+    )
+    assert forbidden.status_code == 404

@@ -70,6 +70,8 @@ from app.api.schemas import (
     PortfolioDetailOut,
     PortfolioOut,
     PortfolioPositionOut,
+    ImportPortfolioPositionsRequest,
+    ImportPortfolioPositionsOut,
     PortfolioSnapshotOut,
     CreatePortfolioSnapshotRequest,
     PublicShareOut,
@@ -1788,6 +1790,28 @@ async def list_portfolio_positions(
 ) -> list[PortfolioPositionOut]:
     positions = await service.list_portfolio_positions(tenant.id, portfolio_id)
     return [_position_out(position) for position in positions]
+
+
+@router.post(
+    "/portfolios/{portfolio_id}/positions/import",
+    response_model=ImportPortfolioPositionsOut,
+)
+async def import_portfolio_positions(
+    portfolio_id: str,
+    body: ImportPortfolioPositionsRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> ImportPortfolioPositionsOut:
+    positions, created, updated = await service.import_portfolio_positions(
+        tenant.id,
+        portfolio_id,
+        [item.model_dump() for item in body.positions],
+    )
+    return ImportPortfolioPositionsOut(
+        created=created,
+        updated=updated,
+        positions=[_position_out(position) for position in positions],
+    )
 
 
 @router.get("/portfolios/{portfolio_id}/export")

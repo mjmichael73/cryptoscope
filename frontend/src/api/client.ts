@@ -1699,6 +1699,16 @@ export const client = {
     });
   },
 
+  importPortfolioPositions(
+    portfolioId: string,
+    positions: Array<{ symbol: string; side: 'long' | 'short'; quantity: number; average_cost: number }>,
+  ): Promise<{ created: number; updated: number; positions: PortfolioPosition[] }> {
+    return api(`/v1/portfolios/${encodeURIComponent(portfolioId)}/positions/import`, {
+      method: 'POST',
+      body: JSON.stringify({ positions }),
+    });
+  },
+
   updatePortfolioPosition(
     portfolioId: string,
     positionId: string,

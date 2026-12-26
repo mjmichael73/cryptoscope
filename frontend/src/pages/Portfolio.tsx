@@ -625,6 +625,27 @@ export default function PortfolioPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-sm font-semibold text-gray-200">Open positions</h4>
               <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={!selectedId}
+                  onClick={async () => {
+                    if (!selectedId) return;
+                    const raw = window.prompt('Paste positions JSON array: [{"symbol":"BTCUSDT","side":"long","quantity":1,"average_cost":50000}]');
+                    if (!raw) return;
+                    try {
+                      const positions = JSON.parse(raw);
+                      const res = await client.importPortfolioPositions(selectedId, positions);
+                      setSuccess(`Imported positions (${res.created} created, ${res.updated} updated)`);
+                      await load();
+                      await loadDetail(selectedId);
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Could not import positions');
+                    }
+                  }}
+                  className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-200 hover:bg-gray-800 disabled:opacity-50"
+                >
+                  Import positions
+                </button>
                 {(['csv','json'] as const).map((fmt) => (
                   <button
                     key={`p-${fmt}`}

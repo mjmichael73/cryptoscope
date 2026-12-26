@@ -1041,6 +1041,58 @@ class CommandService:
         )
         return position
 
+    async def import_portfolio_positions(
+        self, tenant_id: str, portfolio_id: str, items: list[dict[str, object]]
+    ) -> tuple[list[PortfolioPosition], int, int]:
+        await self.get_portfolio(tenant_id, portfolio_id)
+        if not items:
+            raise ValidationError("positions must not be empty")
+        if len(items) > 200:
+            raise ValidationError("positions must not exceed 200")
+
+        # Deduplicate by symbol+side (last wins) so an import is deterministic.
+        deduped: dict[tuple[str, str], tuple[float, float]] = {}
+        for raw in items:
+            symbol, side, quantity, price = _validated_position_entry(
+                str(raw.get("symbol", "")),
+                str(raw.get("side", "")),
+                raw.get("quantity"),
+                raw.get("average_cost"),
+            )
+            deduped[(symbol, side)] = (quantity, price)
+
+        existing_open = {
+            (p.symbol.upper(), p.side): p
+            for p in await self._repo.list_portfolio_positions(tenant_id, portfolio_id)
+            if p.closed_at is None
+        }
+        created = 0
+        updated = 0
+        for (symbol, side), (quantity, price) in deduped.items():
+            position = existing_open.get((symbol, side))
+            if position is not None:
+                position.quantity = quantity
+                position.average_cost = price
+                await self._repo.update_portfolio_position(position)
+                updated += 1
+            else:
+                position = PortfolioPosition(
+                    id=str(uuid.uuid4()),
+                    tenant_id=tenant_id,
+                    portfolio_id=portfolio_id,
+                    symbol=symbol,
+                    side=side,
+                    quantity=quantity,
+                    average_cost=price,
+                    realized_pnl=0.0,
+                )
+                await self._repo.add_portfolio_position(position)
+                existing_open[(symbol, side)] = position
+                created += 1
+        await self._repo.commit()
+        positions = await self._repo.list_portfolio_positions(tenant_id, portfolio_id)
+        return positions, created, updated
+
     async def update_portfolio_position(
         self, cmd: UpdatePortfolioPosition
     ) -> PortfolioPosition:

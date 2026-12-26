@@ -504,6 +504,23 @@ class PortfolioPositionOut(BaseModel):
     updated_at: datetime
 
 
+class PortfolioPositionImportItem(BaseModel):
+    symbol: str = Field(min_length=1, max_length=32)
+    side: Literal["long", "short"] = "long"
+    quantity: float = Field(gt=0)
+    average_cost: float = Field(ge=0)
+
+
+class ImportPortfolioPositionsRequest(BaseModel):
+    positions: list[PortfolioPositionImportItem] = Field(min_length=1, max_length=200)
+
+
+class ImportPortfolioPositionsOut(BaseModel):
+    created: int
+    updated: int
+    positions: list[PortfolioPositionOut]
+
+
 class PortfolioDetailOut(PortfolioOut):
     """A portfolio together with every position it holds."""
 
