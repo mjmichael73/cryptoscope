@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, Self
 
@@ -45,23 +45,50 @@ def _operand_value(operand: Any) -> Any:
     return operand
 
 
-def _criteria(clause: Any) -> dict[str, Any]:
-    found: dict[str, Any] = {}
+def _criteria(clause: Any) -> list[tuple[str, str, Any]]:
+    found: list[tuple[str, str, Any]] = []
     if clause is None:
         return found
     if isinstance(clause, BooleanClauseList):
         for part in clause.clauses:
-            found.update(_criteria(part))
+            found.extend(_criteria(part))
         return found
     if isinstance(clause, BinaryExpression):
         name = getattr(clause.left, "name", None)
         if isinstance(name, str):
-            found[name] = _operand_value(clause.right)
+            op = getattr(clause.operator, "__name__", "eq")
+            found.append((name, op, _operand_value(clause.right)))
     return found
 
 
-def _matches(row: Any, criteria: dict[str, Any]) -> bool:
-    return all(getattr(row, key, None) == value for key, value in criteria.items())
+def _matches(row: Any, criteria: list[tuple[str, str, Any]]) -> bool:
+    for name, op, value in criteria:
+        actual = getattr(row, name, None)
+        if op == "eq":
+            if actual != value:
+                return False
+        elif op == "lt":
+            if actual is None or not (actual < value):
+                return False
+        elif op == "le":
+            if actual is None or not (actual <= value):
+                return False
+        elif op == "gt":
+            if actual is None or not (actual > value):
+                return False
+        elif op == "ge":
+            if actual is None or not (actual >= value):
+                return False
+        elif op == "is_":
+            if actual is not value:
+                return False
+        elif op == "is_not":
+            if actual is value:
+                return False
+        else:
+            if actual != value:
+                return False
+    return True
 
 
 class FakeResult:
@@ -407,6 +434,29 @@ async def test_clear_acknowledged_only_leaves_other_tenant_history(
     assert resp.status_code == 200
     assert resp.json() == {"deleted": 1}
     assert [trigger.id for trigger in factory.triggers] == ["trg-b-1"]
+
+async def test_prune_triggers_deletes_only_old_rows_for_tenant(
+    store: Any, client: AsyncClient
+) -> None:
+    old = datetime.now(UTC) - timedelta(days=40)
+    recent = datetime.now(UTC) - timedelta(days=2)
+    factory = store(
+        triggers=[
+            _trigger(id="trg-old", triggered_at=old),
+            _trigger(id="trg-recent", triggered_at=recent),
+            _trigger(id="trg-other", tenant_id=TENANT_B, triggered_at=old),
+        ]
+    )
+    resp = await client.post("/v1/triggers/prune", json={"older_than_days": 30})
+    assert resp.status_code == 200
+    assert resp.json() == {"deleted": 1}
+    assert sorted(t.id for t in factory.triggers) == ["trg-other", "trg-recent"]
+
+
+async def test_prune_triggers_validates_days(client: AsyncClient) -> None:
+    resp = await client.post("/v1/triggers/prune", json={"older_than_days": 0})
+    assert resp.status_code == 422
+
 
 
 # ---------------------------------------------------------------------------
@@ -868,7 +918,7 @@ class TestMarketDigestRoutes:
     async def test_lists_and_reads_reports(
         self, client: AsyncClient, monkeypatch
     ) -> None:
-        from datetime import UTC, datetime
+        from datetime import UTC, datetime, timedelta
 
         from app.infra import market_digest_store
 

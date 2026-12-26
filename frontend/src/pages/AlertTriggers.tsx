@@ -50,6 +50,8 @@ export default function AlertTriggers() {
   const [ackingId, setAckingId] = useState<string | null>(null);
   const [clearing, setClearing] = useState(false);
   const [clearMessage, setClearMessage] = useState<string | null>(null);
+  const [pruneDays, setPruneDays] = useState('30');
+  const [pruning, setPruning] = useState(false);
   const [summary, setSummary] = useState<TriggerSummary | null>(null);
   const [stats, setStats] = useState<TriggerStats | null>(null);
 
@@ -82,6 +84,26 @@ export default function AlertTriggers() {
       setClearMessage('Trigger history could not be cleared.');
     } finally {
       setClearing(false);
+    }
+  };
+
+  const pruneHistory = async () => {
+    const days = Number(pruneDays);
+    if (!Number.isFinite(days) || days < 1) {
+      setClearMessage('Enter a valid number of days.');
+      return;
+    }
+    if (!window.confirm(`Delete triggers older than ${days} day${days === 1 ? '' : 's'}?`)) return;
+    setPruning(true);
+    setClearMessage(null);
+    try {
+      const result = await client.pruneTriggers(days);
+      setClearMessage(`${result.deleted} trigger${result.deleted === 1 ? '' : 's'} pruned`);
+      await load();
+    } catch {
+      setClearMessage('Trigger history could not be pruned.');
+    } finally {
+      setPruning(false);
     }
   };
 
@@ -237,6 +259,9 @@ export default function AlertTriggers() {
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <label className="text-xs text-gray-400" htmlFor="prune-days">Older than (days)</label>
+          <input id="prune-days" value={pruneDays} onChange={(e) => setPruneDays(e.target.value)} className="min-h-11 w-24 rounded-lg border border-gray-700 bg-gray-800 px-2 text-sm text-gray-100" inputMode="numeric" />
+          <button type="button" disabled={pruning} onClick={() => void pruneHistory()} className="min-h-11 rounded-lg border border-gray-700 px-3 text-sm font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50">{pruning ? 'Pruning…' : 'Prune old'}</button>
           {acknowledgedCount > 0 && <button type="button" disabled={clearing} onClick={() => void clearHistory(true)} className="min-h-11 rounded-lg border border-gray-700 px-3 text-sm font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50">Clear acknowledged</button>}
           {triggers.length > 0 && <button type="button" disabled={clearing} onClick={() => void clearHistory(false)} className="min-h-11 rounded-lg border border-rose-900 px-3 text-sm font-medium text-rose-300 hover:bg-rose-950/60 disabled:opacity-50">Clear all</button>}
         </div>

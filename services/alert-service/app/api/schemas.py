@@ -108,6 +108,14 @@ class TriggerStatsOut(BaseModel):
     rules: list[TriggerRuleStatOut]
 
 
+class PruneTriggersRequest(BaseModel):
+    older_than_days: int = Field(ge=1, le=3650)
+
+
+class PruneTriggersOut(BaseModel):
+    deleted: int
+
+
 
 class BackfillRequest(BaseModel):
     """An admin's request to rebuild one series' persisted closes."""

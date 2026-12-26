@@ -31,6 +31,8 @@ from app.api.schemas import (
     TriggerRuleStatOut,
     TriggerStatsOut,
     TriggerSummarySymbolOut,
+    PruneTriggersRequest,
+    PruneTriggersOut,
     BackfillJobOut,
     BackfillRequest,
     BacktestMetricsOut,
@@ -1756,6 +1758,25 @@ async def export_triggers(
     for row in rows:
         writer.writerow(row)
     return Response(content=output.getvalue(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=triggers.csv"})
+
+
+@router.post("/v1/triggers/prune", response_model=PruneTriggersOut)
+async def prune_triggers(
+    payload: PruneTriggersRequest,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> PruneTriggersOut:
+    """Delete the caller's triggers older than the requested age."""
+    cutoff = datetime.now(UTC) - timedelta(days=payload.older_than_days)
+    async with session_factory() as session:
+        result = await session.execute(
+            delete(AlertTriggerModel).where(
+                AlertTriggerModel.tenant_id == tenant.id,
+                AlertTriggerModel.triggered_at < cutoff,
+            )
+        )
+        await session.commit()
+        return PruneTriggersOut(deleted=int(getattr(result, "rowcount", 0) or 0))
 
 
 @router.post("/v1/triggers/ack-all")

@@ -1584,6 +1584,13 @@ export const client = {
     return alertApi(`/v1/triggers/ack-all${q ? `?${q}` : ''}`, { method: 'POST' });
   },
 
+  pruneTriggers(olderThanDays: number): Promise<{ deleted: number }> {
+    return alertApi('/v1/triggers/prune', {
+      method: 'POST',
+      body: JSON.stringify({ older_than_days: olderThanDays }),
+    });
+  },
+
   getTriggerSummary(days = 7, symbol?: string): Promise<TriggerSummary> {
     const p = new URLSearchParams({ days: String(days) });
     if (symbol) p.set('symbol', symbol);
