@@ -642,6 +642,39 @@ class CommandService:
         await self._repo.commit()
         return portfolio
 
+    async def duplicate_paper_portfolio(
+        self, tenant_id: str, portfolio_id: str, idempotency_key: str
+    ) -> str:
+        existing = await self._repo.resource_for_key(tenant_id, idempotency_key)
+        if existing is not None:
+            return existing
+        source = await self._repo.get_paper_portfolio(tenant_id, portfolio_id)
+        if source is None:
+            raise NotFoundError("paper portfolio not found")
+
+        portfolio = PaperPortfolio(
+            id=str(uuid.uuid4()),
+            tenant_id=tenant_id,
+            strategy_id=source.strategy_id,
+            name=f"Copy of {source.name or source.symbol}".strip(),
+            symbol=source.symbol,
+            interval=source.interval,
+            initial_equity=source.initial_equity,
+            cash=source.initial_equity,
+            position_size=source.position_size,
+            status="active",
+            last_open_time_ms=0,
+            stop_loss_pct=source.stop_loss_pct,
+            take_profit_pct=source.take_profit_pct,
+            trailing_stop_pct=source.trailing_stop_pct,
+            fee_bps=source.fee_bps,
+            slippage_bps=source.slippage_bps,
+        )
+        await self._repo.add_paper_portfolio(portfolio)
+        await self._repo.record_command(tenant_id, idempotency_key, portfolio.id)
+        await self._repo.commit()
+        return portfolio.id
+
     async def create_screener_screen(self, cmd: CreateScreenerScreen) -> str:
         """Save a named screener filter set, returning the original id on a retry."""
         existing = await self._repo.resource_for_key(cmd.tenant_id, cmd.idempotency_key)

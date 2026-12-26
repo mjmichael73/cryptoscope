@@ -813,6 +813,21 @@ async def reset_paper_portfolio(
 
 
 @router.post(
+    "/paper-portfolios/{portfolio_id}/duplicate",
+    response_model=CreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def duplicate_paper_portfolio(
+    portfolio_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CreatedResponse:
+    new_id = await service.duplicate_paper_portfolio(tenant.id, portfolio_id, idempotency_key)
+    return CreatedResponse(id=new_id)
+
+
+@router.post(
     "/screener-screens",
     response_model=CreatedResponse,
     status_code=status.HTTP_201_CREATED,

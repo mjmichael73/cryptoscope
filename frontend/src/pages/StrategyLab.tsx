@@ -249,6 +249,19 @@ export default function StrategyLab() {
     }
   };
 
+  const duplicatePaper = async (portfolio: PaperPortfolio) => {
+    setPaperBusy(portfolio.id);
+    setError("");
+    try {
+      await client.duplicatePaperPortfolio(portfolio.id);
+      await refreshPaper();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not duplicate paper portfolio");
+    } finally {
+      setPaperBusy("");
+    }
+  };
+
   const renamePaper = async (portfolio: PaperPortfolio) => {
     const next = window.prompt("Rename paper portfolio", portfolio.name ?? `${portfolio.symbol} ${portfolio.interval}`);
     if (next === null) return;
@@ -827,6 +840,14 @@ export default function StrategyLab() {
                       className="rounded bg-gray-800 px-2 py-1 text-xs text-amber-300 hover:bg-gray-700 disabled:opacity-50"
                     >
                       Reset
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void duplicatePaper(portfolio)}
+                      disabled={paperBusy === portfolio.id}
+                      className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50"
+                    >
+                      Duplicate
                     </button>
                     {portfolio.status === "active" && (
                       <button

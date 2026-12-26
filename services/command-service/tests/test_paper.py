@@ -290,3 +290,45 @@ async def test_reset_paper_portfolio_route(client: AsyncClient) -> None:
 
     missing = await client.post("/v1/paper-portfolios/nope/reset", headers=HEADERS)
     assert missing.status_code == 404
+
+
+async def test_duplicate_paper_portfolio_copies_config(client: AsyncClient) -> None:
+    created_strategy = await client.post(
+        "/v1/strategies",
+        headers={**HEADERS, "Idempotency-Key": "route-strategy-dup"},
+        json={
+            "name": "Dup paper",
+            "symbol": "BTCUSDT",
+            "entry_expression": {"type": "condition", "symbol": "BTCUSDT", "comparator": "above", "threshold": 100.0},
+            "exit_expression": {"type": "condition", "symbol": "BTCUSDT", "comparator": "below", "threshold": 90.0},
+        },
+    )
+    strategy_id = created_strategy.json()["id"]
+    created = await client.post(
+        "/v1/paper-portfolios",
+        headers={**HEADERS, "Idempotency-Key": "route-paper-dup-src"},
+        json={"strategy_id": strategy_id, "initial_equity": 2500.0, "fee_bps": 12.5, "slippage_bps": 3.0},
+    )
+    portfolio_id = created.json()["id"]
+
+    dup = await client.post(
+        f"/v1/paper-portfolios/{portfolio_id}/duplicate",
+        headers={**HEADERS, "Idempotency-Key": "route-paper-dup"},
+    )
+    assert dup.status_code == 201
+    new_id = dup.json()["id"]
+    assert new_id != portfolio_id
+
+    # idempotent
+    dup2 = await client.post(
+        f"/v1/paper-portfolios/{portfolio_id}/duplicate",
+        headers={**HEADERS, "Idempotency-Key": "route-paper-dup"},
+    )
+    assert dup2.status_code == 201
+    assert dup2.json()["id"] == new_id
+
+    missing = await client.post(
+        "/v1/paper-portfolios/nope/duplicate",
+        headers={**HEADERS, "Idempotency-Key": "route-paper-dup-missing"},
+    )
+    assert missing.status_code == 404

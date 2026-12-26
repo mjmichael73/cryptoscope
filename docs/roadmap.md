@@ -33,7 +33,7 @@ Five features that round out day-to-day workspace maintenance: watchlist renamin
 | P72 Paper portfolio reset | Delivered | Clear a paper portfolio's fills and open position while keeping its configuration. | `POST /v1/paper-portfolios/{id}/reset` deletes the tenant-owned portfolio's fills and position but keeps name/symbol/interval/strategy/costs/brackets, the gateway proxies it, and Strategy Lab offers a Reset action with confirmation, with tests. |
 | P73 Alert rule bulk snooze | Delivered | Snooze multiple tenant-owned alert rules for a duration in one request. | `POST /v1/alert-rules/bulk-snooze` snoozes bounded tenant-owned rule IDs for a bounded duration (skipping deleted/missing as reported), the gateway proxies it, and the Alert Rules page offers a Bulk snooze control, with tests. |
 | P74 Portfolio positions import | Delivered | Import positions into a manual portfolio from JSON. | `POST /v1/portfolios/{id}/positions/import` validates and upserts bounded positions (merge by symbol/side) into a tenant-owned portfolio, the gateway proxies it, and the Portfolio page offers an Import positions control, with tests. |
-| P75 Paper portfolio duplicate | Planned | Clone a paper portfolio's configuration without fills or position. | `POST /v1/paper-portfolios/{id}/duplicate` copies a tenant-owned portfolio's config into a new portfolio (idempotent), the gateway proxies it, and Strategy Lab offers a Duplicate action, with tests. |
+| P75 Paper portfolio duplicate | Delivered | Clone a paper portfolio's configuration without fills or position. | `POST /v1/paper-portfolios/{id}/duplicate` copies a tenant-owned portfolio's config into a new portfolio (idempotent), the gateway proxies it, and Strategy Lab offers a Duplicate action, with tests. |
 
 #### Workspace hygiene & trigger reporting exports (P66–P70, approved 2026-12-26)
 
@@ -408,3 +408,5 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-26.** Alert rule bulk snooze (phase P73): `POST /v1/alert-rules/bulk-snooze` snoozes bounded tenant-owned alert rules for a bounded duration (skipping missing or deleted IDs) and returns updated/skipped counts, the gateway proxies it, and the Alert Rules page offers a Snooze all action, with tests.
 
 - **2026-12-26.** Portfolio positions import (phase P74): `POST /v1/portfolios/{id}/positions/import` validates and upserts bounded positions by symbol/side into a tenant-owned manual portfolio, the gateway proxies it, and the Portfolio page offers an Import positions control, with tests.
+
+- **2026-12-26.** Paper portfolio duplicate (phase P75): `POST /v1/paper-portfolios/{id}/duplicate` clones a tenant-owned paper portfolio's configuration into a new active portfolio (idempotent, no fills/position), the gateway proxies it, and Strategy Lab offers a Duplicate action, with tests.

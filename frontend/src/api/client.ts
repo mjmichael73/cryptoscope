@@ -823,6 +823,12 @@ export const client = {
     });
   },
 
+  duplicatePaperPortfolio(id: string): Promise<{ id: string }> {
+    return api(`/v1/paper-portfolios/${encodeURIComponent(id)}/duplicate`, {
+      method: 'POST',
+    });
+  },
+
   renamePaperPortfolio(id: string, name: string): Promise<PaperPortfolio> {
     return api(`/v1/paper-portfolios/${encodeURIComponent(id)}`, {
       method: 'PATCH',
