@@ -117,6 +117,14 @@ class BulkAlertRuleStatusOut(BaseModel):
     updated: list[str]
     skipped: list[str]
 
+class BulkSnoozeAlertRulesRequest(BaseModel):
+    rule_ids: list[str] = Field(min_length=1, max_length=100)
+    snooze_seconds: int = Field(ge=60, le=30 * 24 * 3600)
+
+class BulkSnoozeAlertRulesOut(BaseModel):
+    updated: list[str]
+    skipped: list[str]
+
 class BulkDeleteAlertRulesRequest(BaseModel):
     rule_ids: list[str] = Field(min_length=1, max_length=100)
 

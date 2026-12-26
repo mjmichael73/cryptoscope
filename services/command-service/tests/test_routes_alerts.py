@@ -266,3 +266,26 @@ async def test_bulk_delete_soft_deletes_owned_rules(client, db) -> None:
     )
     assert resp2.status_code == 200
     assert resp2.json() == {"deleted": [], "skipped": [r1]}
+
+
+async def test_bulk_snooze_snoozes_owned_rules(client, db) -> None:
+    r1 = (await client.post("/v1/alert-rules", headers=_headers("bsnz-1"), json=RULE)).json()["id"]
+    r2 = (await client.post("/v1/alert-rules", headers=_headers("bsnz-2"), json={**RULE, "symbol": "ETHUSDT"})).json()["id"]
+
+    resp = await client.post(
+        "/v1/alert-rules/bulk-snooze",
+        headers={"X-Tenant-Id": TENANT},
+        json={"rule_ids": [r1, r2, "missing-id"], "snooze_seconds": 3600},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert set(body["updated"]) == {r1, r2}
+    assert body["skipped"] == ["missing-id"]
+
+    async with db[0]() as session:
+        a = await session.get(AlertRule, r1)
+        b = await session.get(AlertRule, r2)
+        assert a.status == "active"
+        assert a.snoozed_until is not None
+        assert b.status == "active"
+        assert b.snoozed_until is not None

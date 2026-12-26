@@ -38,6 +38,7 @@ from app.domain.commands import (
     CreateAlertRule,
     UpdateAlertRuleStatus,
     BulkUpdateAlertRuleStatus,
+    BulkSnoozeAlertRules,
     BulkDeleteAlertRules,
     CreateChartNote,
     CreateChartWorkspace,
@@ -390,6 +391,30 @@ class CommandService:
                 continue
             rule.status = cmd.status
             rule.snoozed_until = None
+            rule.updated_at = now
+            updated.append(rule_id)
+        if updated:
+            await self._repo.commit()
+        return {"updated": updated, "skipped": skipped}
+
+    async def bulk_snooze_alert_rules(self, cmd: BulkSnoozeAlertRules) -> dict[str, list[str]]:
+        if not cmd.rule_ids:
+            raise ValidationError("rule_ids must not be empty")
+        if len(cmd.rule_ids) > 100:
+            raise ValidationError("rule_ids must not exceed 100")
+        if cmd.snooze_seconds < 60 or cmd.snooze_seconds > 30 * 24 * 3600:
+            raise ValidationError("snooze_seconds must be between 60 and 2592000")
+        updated: list[str] = []
+        skipped: list[str] = []
+        now = datetime.now(UTC)
+        until = now + timedelta(seconds=cmd.snooze_seconds)
+        for rule_id in cmd.rule_ids:
+            rule = await self._repo.get_alert_rule(cmd.tenant_id, rule_id)
+            if rule is None or rule.status == "deleted":
+                skipped.append(rule_id)
+                continue
+            rule.status = "active"
+            rule.snoozed_until = until
             rule.updated_at = now
             updated.append(rule_id)
         if updated:

@@ -48,6 +48,8 @@ from app.api.schemas import (
     AlertRuleStatusOut,
     BulkAlertRuleStatusRequest,
     BulkAlertRuleStatusOut,
+    BulkSnoozeAlertRulesRequest,
+    BulkSnoozeAlertRulesOut,
     BulkDeleteAlertRulesRequest,
     BulkDeleteAlertRulesOut,
     UpdateAlertRuleStatusRequest,
@@ -97,6 +99,7 @@ from app.domain.commands import (
     CreateAlertRule,
     UpdateAlertRuleStatus,
     BulkUpdateAlertRuleStatus,
+    BulkSnoozeAlertRules,
     BulkDeleteAlertRules,
     CreateChartNote,
     CreateChartWorkspace,
@@ -582,6 +585,22 @@ async def bulk_update_alert_rule_status(
         )
     )
     return BulkAlertRuleStatusOut(**result)
+
+
+@router.post("/alert-rules/bulk-snooze", response_model=BulkSnoozeAlertRulesOut)
+async def bulk_snooze_alert_rules(
+    body: BulkSnoozeAlertRulesRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> BulkSnoozeAlertRulesOut:
+    result = await service.bulk_snooze_alert_rules(
+        BulkSnoozeAlertRules(
+            tenant_id=tenant.id,
+            rule_ids=body.rule_ids,
+            snooze_seconds=body.snooze_seconds,
+        )
+    )
+    return BulkSnoozeAlertRulesOut(**result)
 
 @router.post("/alert-rules/bulk-delete", response_model=BulkDeleteAlertRulesOut)
 async def bulk_delete_alert_rules(

@@ -1417,6 +1417,13 @@ export const client = {
     });
   },
 
+  bulkSnoozeAlertRules(ruleIds: string[], snoozeSeconds: number): Promise<{ updated: string[]; skipped: string[] }> {
+    return api('/v1/alert-rules/bulk-snooze', {
+      method: 'POST',
+      body: JSON.stringify({ rule_ids: ruleIds, snooze_seconds: snoozeSeconds }),
+    });
+  },
+
   bulkDeleteAlertRules(ruleIds: string[]): Promise<{ deleted: string[]; skipped: string[] }> {
     return api('/v1/alert-rules/bulk-delete', {
       method: 'POST',
