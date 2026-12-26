@@ -2169,6 +2169,86 @@ async def export_paper_portfolio(
     )
 
 
+@router.get("/v1/paper-portfolios/{portfolio_id}/fills/export")
+async def export_paper_portfolio_fills(
+    portfolio_id: str,
+    tenant: Tenant,
+    session_factory: SessionFactory,
+    fmt: str = Query(default="csv", alias="format"),
+) -> Response:
+    """Download a paper portfolio's fills as CSV or JSON."""
+    async with session_factory() as session:
+        portfolio = (
+            await session.execute(
+                select(PaperPortfolioModel).where(
+                    PaperPortfolioModel.id == portfolio_id,
+                    PaperPortfolioModel.tenant_id == tenant.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if portfolio is None:
+            raise HTTPException(status_code=404, detail="paper portfolio not found")
+        fills = (
+            await session.execute(
+                select(PaperFillModel)
+                .where(
+                    PaperFillModel.portfolio_id == portfolio_id,
+                    PaperFillModel.tenant_id == tenant.id,
+                )
+                .order_by(PaperFillModel.fill_time_ms.asc())
+                .limit(10000)
+            )
+        ).scalars().all()
+    rows = [
+        {
+            "side": fill.side,
+            "price": fill.price,
+            "raw_price": fill.raw_price,
+            "size": fill.size,
+            "notional": fill.notional,
+            "fee": fill.fee,
+            "reason": fill.reason,
+            "fill_time_ms": fill.fill_time_ms,
+            "portfolio_id": fill.portfolio_id,
+        }
+        for fill in fills
+    ]
+    if fmt == "json":
+        return Response(
+            content=json.dumps({"fills": rows}, indent=2),
+            media_type="application/json",
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="paper-fills-{portfolio_id}.json"'
+                )
+            },
+        )
+    buf = io.StringIO()
+    writer = csv.DictWriter(
+        buf,
+        fieldnames=[
+            "side",
+            "price",
+            "raw_price",
+            "size",
+            "notional",
+            "fee",
+            "reason",
+            "fill_time_ms",
+            "portfolio_id",
+        ],
+    )
+    writer.writeheader()
+    writer.writerows(rows)
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": f'attachment; filename="paper-fills-{portfolio_id}.csv"'
+        },
+    )
+
+
 @router.get(
     "/v1/paper-portfolios/{portfolio_id}/analytics",
     response_model=PaperAnalyticsOut,

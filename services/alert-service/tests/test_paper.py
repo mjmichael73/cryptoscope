@@ -927,3 +927,72 @@ class TestPaperFillsRoute:
         assert resp.status_code == 200
         assert calls == [(TENANT, "BTCUSDT", 25)]
         assert resp.json()[0]["portfolio_id"] == "paper-1"
+
+
+class TestPaperFillsExportRoute:
+    async def test_export_fills_csv_scoped_to_tenant(self) -> None:
+        from app.api.routes import get_session_factory
+
+        class _R:
+            def __init__(self, one=None, rows=None):
+                self._one = one
+                self._rows = rows or []
+            def scalar_one_or_none(self):
+                return self._one
+            def scalars(self):
+                return self
+            def all(self):
+                return self._rows
+
+        class _Session:
+            def __init__(self, results):
+                self._results = list(results)
+            async def execute(self, *a, **k):
+                return self._results.pop(0)
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *a):
+                return False
+
+        class _Factory:
+            def __init__(self, results):
+                self._results = results
+            def __call__(self):
+                return _Session(self._results)
+
+        portfolio = SimpleNamespace(id="paper-1", tenant_id=TENANT)
+        fills = [
+            SimpleNamespace(side="buy", price=100.0, raw_price=100.0, size=1.0, notional=100.0, fee=0.1, reason="entry", fill_time_ms=100, portfolio_id="paper-1"),
+            SimpleNamespace(side="sell", price=110.0, raw_price=110.0, size=1.0, notional=110.0, fee=0.11, reason="exit", fill_time_ms=200, portfolio_id="paper-1"),
+        ]
+        factory = _Factory([_R(one=portfolio), _R(rows=fills)])
+
+        application = FastAPI()
+        application.include_router(router)
+        application.dependency_overrides[get_session_factory] = lambda: factory
+        async with AsyncClient(
+            transport=ASGITransport(app=application),
+            base_url="http://test",
+            headers={"X-Tenant-Id": TENANT},
+        ) as client:
+            resp = await client.get("/v1/paper-portfolios/paper-1/fills/export?format=csv")
+            assert resp.status_code == 200
+            assert "text/csv" in resp.headers["content-type"]
+            body = resp.text
+            assert "side,price,raw_price" in body
+            lines = [line for line in body.strip().splitlines() if line]
+            assert len(lines) == 3
+
+            # json
+            factory2 = _Factory([_R(one=portfolio), _R(rows=fills)])
+            application.dependency_overrides[get_session_factory] = lambda: factory2
+            resp_json = await client.get("/v1/paper-portfolios/paper-1/fills/export?format=json")
+            assert resp_json.status_code == 200
+            data = resp_json.json()
+            assert len(data["fills"]) == 2
+
+            # missing/foreign
+            factory3 = _Factory([_R(one=None)])
+            application.dependency_overrides[get_session_factory] = lambda: factory3
+            missing = await client.get("/v1/paper-portfolios/missing/fills/export?format=csv")
+            assert missing.status_code == 404

@@ -32,7 +32,7 @@ Five features that round out workspace lifecycle controls and portable paper-tra
 | P76 Paper portfolio delete | Delivered | Delete a tenant-owned paper portfolio and its fills/positions. | `DELETE /v1/paper-portfolios/{id}` removes a tenant-owned paper portfolio (and its fills/positions, 404 on foreign/missing), the gateway proxies it, and Strategy Lab offers a Delete action with confirmation, with tests. |
 | P77 Dashboard layout duplicate | Delivered | Clone a saved dashboard layout into a new layout. | `POST /v1/dashboards/{id}/duplicate` copies a tenant-owned dashboard layout (name/symbol/interval/widgets) into a new layout (idempotent), the gateway proxies it, and the Dashboard offers a Duplicate action, with tests. |
 | P78 Screener screen duplicate | Delivered | Clone a saved screener screen into a new screen. | `POST /v1/screener-screens/{id}/duplicate` copies a tenant-owned screener screen (name/filters) into a new screen (idempotent), the gateway proxies it, and the Screener offers a Duplicate action, with tests. |
-| P79 Paper fills export | Planned | Download a paper portfolio's fills as CSV or JSON. | `GET /v1/paper-portfolios/{id}/fills/export?format=` returns tenant-owned paper fills as CSV/JSON (bounded), the gateway proxies it, and Strategy Lab offers fills export controls, with tests. |
+| P79 Paper fills export | Delivered | Download a paper portfolio's fills as CSV or JSON. | `GET /v1/paper-portfolios/{id}/fills/export?format=` returns tenant-owned paper fills as CSV/JSON (bounded), the gateway proxies it, and Strategy Lab offers fills export controls, with tests. |
 | P80 Portfolio positions clear | Planned | Clear all positions from a manual portfolio. | `DELETE /v1/portfolios/{id}/positions` removes all tenant-owned positions for the portfolio (204, idempotent, keeps the portfolio), the gateway proxies it, and the Portfolio page offers a Clear positions action, with tests. |
 
 #### Workspace housekeeping & portfolio import (P71–P75, approved 2026-12-26)
@@ -428,3 +428,5 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-26.** Dashboard layout duplicate (phase P77): `POST /v1/dashboards/{id}/duplicate` clones a tenant-owned dashboard layout (name/symbol/interval/widgets) into a new layout (idempotent), the gateway proxies it, and the Dashboard offers a Duplicate layout action, with tests.
 
 - **2026-12-26.** Screener screen duplicate (phase P78): `POST /v1/screener-screens/{id}/duplicate` clones a tenant-owned screener screen (name/filters) into a new screen (idempotent), the gateway proxies it, and the Screener offers a Duplicate action, with tests.
+
+- **2026-12-26.** Paper fills export (phase P79): `GET /v1/paper-portfolios/{id}/fills/export` exports a tenant-owned paper portfolio's fills as CSV/JSON (bounded, oldest first), the gateway proxies it, and Strategy Lab offers fills export controls, with tests.

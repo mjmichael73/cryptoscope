@@ -849,6 +849,24 @@ export default function StrategyLab() {
                         Export {fmt.toUpperCase()}
                       </button>
                     ))}
+                    {(['csv','json'] as const).map((fmt) => (
+                      <button
+                        key={`fills-${fmt}`}
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const blob = await client.exportPaperPortfolioFills(portfolio.id, fmt);
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url; a.download = `paper-fills-${portfolio.id}.${fmt}`; a.click();
+                            URL.revokeObjectURL(url);
+                          } catch (err) { setError(err instanceof Error ? err.message : 'Export failed'); }
+                        }}
+                        className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700"
+                      >
+                        Fills {fmt.toUpperCase()}
+                      </button>
+                    ))}
                     <button
                       type="button"
                       onClick={() => void renamePaper(portfolio)}
