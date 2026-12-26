@@ -135,6 +135,18 @@ export default function Dashboard() {
     }
   };
 
+  const duplicateLayout = async () => {
+    if (!selectedLayoutId) return;
+    try {
+      const { id } = await client.duplicateDashboardLayout(selectedLayoutId);
+      setLayoutMessage("Layout duplicated");
+      await loadLayouts();
+      setSelectedLayoutId(id);
+    } catch (e) {
+      setLayoutMessage(e instanceof Error ? e.message : "failed to duplicate layout");
+    }
+  };
+
   // The screener's 1h closes seed each watchlist row, so the grid shows a trend
   // immediately and the stream only has to extend it.
   const liveSeed = useMemo(() => {
@@ -199,6 +211,7 @@ export default function Dashboard() {
               ))}
             </select>
           </div>
+          <button type="button" onClick={() => void duplicateLayout()} disabled={!selectedLayoutId} className="min-h-9 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 disabled:opacity-50">Duplicate layout</button>
           <button type="button" onClick={() => void deleteLayout()} disabled={!selectedLayoutId} className="min-h-9 rounded-lg border border-gray-700 px-3 text-sm text-gray-200 disabled:opacity-50">Delete layout</button>
         </div>
         <div className="flex flex-wrap gap-3">

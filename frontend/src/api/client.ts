@@ -1264,6 +1264,12 @@ export const client = {
     return api(`/v1/dashboards/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
+  duplicateDashboardLayout(id: string): Promise<{ id: string }> {
+    return api(`/v1/dashboards/${encodeURIComponent(id)}/duplicate`, {
+      method: 'POST',
+    });
+  },
+
   importAlertRules(rules: unknown[]): Promise<{ created: number; skipped: number; ids: string[] }> {
     return api('/v1/alert-rules/import', {
       method: 'POST',

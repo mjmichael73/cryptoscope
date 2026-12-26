@@ -1204,6 +1204,21 @@ async def update_dashboard_layout(
     return _dashboard_layout_out(layout)
 
 
+@router.post(
+    "/dashboards/{layout_id}/duplicate",
+    response_model=CreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def duplicate_dashboard_layout(
+    layout_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CreatedResponse:
+    new_id = await service.duplicate_dashboard_layout(tenant.id, layout_id, idempotency_key)
+    return CreatedResponse(id=new_id)
+
+
 @router.delete("/dashboards/{layout_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_dashboard_layout(
     layout_id: str,

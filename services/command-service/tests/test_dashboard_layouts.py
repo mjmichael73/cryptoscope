@@ -145,3 +145,64 @@ class TestDashboardLayoutRoutes:
 
         missing = await client.get(f"/v1/dashboards/{layout_id}", headers=headers)
         assert missing.status_code == 404
+
+
+class TestDashboardLayoutDuplicate:
+    async def test_duplicate_copies_layout(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        layout_id = await service.create_dashboard_layout(command())
+        new_id = await service.duplicate_dashboard_layout(TENANT, layout_id, "dup-key")
+        assert new_id != layout_id
+        copy = repo.dashboard_layouts[new_id]
+        assert copy.name == "Copy of Morning view"
+        assert copy.symbol == "BTCUSDT"
+        assert copy.interval == "1h"
+        assert copy.widgets == ["stats", "watchlist"]
+
+    async def test_duplicate_is_idempotent(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        layout_id = await service.create_dashboard_layout(command())
+        first = await service.duplicate_dashboard_layout(TENANT, layout_id, "dup-key")
+        second = await service.duplicate_dashboard_layout(TENANT, layout_id, "dup-key")
+        assert first == second
+
+    async def test_duplicate_rejects_foreign(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        layout_id = await service.create_dashboard_layout(command())
+        with pytest.raises(NotFoundError):
+            await service.duplicate_dashboard_layout(OTHER_TENANT, layout_id, "dup-key")
+
+    async def test_duplicate_route(self, client: AsyncClient) -> None:
+        headers = {**HEADERS}
+        settings = client._transport.app.state.settings  # type: ignore[attr-defined]
+        token = getattr(settings, "internal_auth_token", "")
+        if token:
+            headers["X-Internal-Auth"] = token
+        create = await client.post(
+            "/v1/dashboards",
+            headers={**headers, "Idempotency-Key": "dash-dup-src"},
+            json={"name": "Main", "symbol": "BTCUSDT", "interval": "1h", "widgets": ["stats"]},
+        )
+        assert create.status_code == 201
+        layout_id = create.json()["id"]
+
+        dup = await client.post(
+            f"/v1/dashboards/{layout_id}/duplicate",
+            headers={**headers, "Idempotency-Key": "dash-dup"},
+        )
+        assert dup.status_code == 201
+        new_id = dup.json()["id"]
+        assert new_id != layout_id
+
+        dup2 = await client.post(
+            f"/v1/dashboards/{layout_id}/duplicate",
+            headers={**headers, "Idempotency-Key": "dash-dup"},
+        )
+        assert dup2.status_code == 201
+        assert dup2.json()["id"] == new_id
+
+        missing = await client.post(
+            "/v1/dashboards/nope/duplicate",
+            headers={**headers, "Idempotency-Key": "dash-dup-missing"},
+        )
+        assert missing.status_code == 404

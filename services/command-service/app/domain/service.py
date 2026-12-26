@@ -1377,6 +1377,31 @@ class CommandService:
         await self._repo.delete_dashboard_layout(layout)
         await self._repo.commit()
 
+    async def duplicate_dashboard_layout(
+        self, tenant_id: str, layout_id: str, idempotency_key: str
+    ) -> str:
+        existing = await self._repo.resource_for_key(tenant_id, idempotency_key)
+        if existing is not None:
+            return existing
+        source = await self.get_dashboard_layout(tenant_id, layout_id)
+        name = _unique_copy_name(
+            source.name,
+            [layout.name for layout in await self._repo.list_dashboard_layouts(tenant_id)],
+            max_length=64,
+        )
+        layout = DashboardLayout(
+            id=str(uuid.uuid4()),
+            tenant_id=tenant_id,
+            name=name,
+            symbol=source.symbol,
+            interval=source.interval,
+            widgets=list(source.widgets),
+        )
+        await self._repo.add_dashboard_layout(layout)
+        await self._repo.record_command(tenant_id, idempotency_key, layout.id)
+        await self._repo.commit()
+        return layout.id
+
     async def _reject_duplicate_dashboard_layout(
         self, tenant_id: str, name: str, exclude_id: str | None = None
     ) -> None:
@@ -1807,6 +1832,23 @@ DASHBOARD_WIDGETS = {
     "watchlist",
 }
 MAX_DASHBOARD_WIDGETS = 10
+
+
+def _unique_copy_name(source: str, existing: list[str], *, max_length: int) -> str:
+    base = f"Copy of {source}".strip()
+    if len(base) > max_length:
+        base = base[:max_length].rstrip()
+    if not base:
+        base = "Copy"
+    candidate = base
+    suffix = 2
+    existing_set = set(existing)
+    while candidate in existing_set:
+        tail = f" ({suffix})"
+        trimmed = base[: max_length - len(tail)].rstrip()
+        candidate = f"{trimmed}{tail}"
+        suffix += 1
+    return candidate
 
 
 def _validated_dashboard_layout(
