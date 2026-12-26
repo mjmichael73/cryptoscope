@@ -1561,6 +1561,45 @@ async def get_trigger_summary(
         symbols=symbols,
     )
 
+
+@router.get("/v1/triggers/summary/export")
+async def export_trigger_summary(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    days: int = Query(default=7, ge=1, le=90),
+    symbol: str | None = Query(default=None, min_length=1, max_length=32),
+    format: str = "csv",
+) -> Response:
+    if format not in ("csv", "json"):
+        raise HTTPException(status_code=400, detail="format must be csv or json")
+    summary = await get_trigger_summary(session_factory, tenant, days=days, symbol=symbol)
+    rows = [{"day": d.day, "triggers": d.triggers} for d in summary.by_day]
+    if format == "json":
+        return Response(
+            content=json.dumps(
+                {
+                    "days": summary.days,
+                    "from_ms": summary.from_ms,
+                    "to_ms": summary.to_ms,
+                    "total": summary.total,
+                    "by_day": rows,
+                    "symbols": [s.model_dump() for s in summary.symbols],
+                }
+            ),
+            media_type="application/json",
+            headers={"Content-Disposition": "attachment; filename=trigger-summary.json"},
+        )
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=["day", "triggers"])
+    writer.writeheader()
+    for row in rows:
+        writer.writerow(row)
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=trigger-summary.csv"},
+    )
+
 @router.get("/v1/triggers/stats", response_model=TriggerStatsOut)
 async def get_trigger_stats(
     session_factory: SessionFactory,
@@ -1611,6 +1650,52 @@ async def get_trigger_stats(
     rules.sort(key=lambda r: (-r.triggers, r.rule_id))
     return TriggerStatsOut(days=days, from_ms=from_ms, to_ms=to_ms, total=len(rows), rules=rules[:100])
 
+
+
+@router.get("/v1/triggers/stats/export")
+async def export_trigger_stats(
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    days: int = Query(default=7, ge=1, le=90),
+    symbol: str | None = Query(default=None, min_length=1, max_length=32),
+    format: str = "csv",
+) -> Response:
+    if format not in ("csv", "json"):
+        raise HTTPException(status_code=400, detail="format must be csv or json")
+    stats = await get_trigger_stats(session_factory, tenant, days=days, symbol=symbol)
+    rows = [
+        {
+            "rule_id": r.rule_id,
+            "triggers": r.triggers,
+            "last_triggered_at": r.last_triggered_at.isoformat(),
+            "symbols": " ".join(r.symbols),
+        }
+        for r in stats.rules
+    ]
+    if format == "json":
+        return Response(
+            content=json.dumps(
+                {
+                    "days": stats.days,
+                    "from_ms": stats.from_ms,
+                    "to_ms": stats.to_ms,
+                    "total": stats.total,
+                    "rules": [r.model_dump(mode="json") for r in stats.rules],
+                }
+            ),
+            media_type="application/json",
+            headers={"Content-Disposition": "attachment; filename=trigger-stats.json"},
+        )
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=["rule_id", "triggers", "last_triggered_at", "symbols"])
+    writer.writeheader()
+    for row in rows:
+        writer.writerow(row)
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=trigger-stats.csv"},
+    )
 
 
 @router.get("/v1/trigger-markers", response_model=TriggerMarkerReportOut)

@@ -1521,10 +1521,22 @@ export const client = {
     return alertApi(`/v1/triggers/summary?${p}`);
   },
 
+  exportTriggerSummary(format: 'csv' | 'json', days = 7, symbol?: string): Promise<Blob> {
+    const p = new URLSearchParams({ format, days: String(days) });
+    if (symbol) p.set('symbol', symbol);
+    return apiBlob(`/v1/triggers/summary/export?${p}`);
+  },
+
   getTriggerStats(days = 7, symbol?: string): Promise<TriggerStats> {
     const p = new URLSearchParams({ days: String(days) });
     if (symbol) p.set('symbol', symbol);
     return alertApi(`/v1/triggers/stats?${p}`);
+  },
+
+  exportTriggerStats(format: 'csv' | 'json', days = 7, symbol?: string): Promise<Blob> {
+    const p = new URLSearchParams({ format, days: String(days) });
+    if (symbol) p.set('symbol', symbol);
+    return apiBlob(`/v1/triggers/stats/export?${p}`);
   },
 
   getAlertInsights(days = 30): Promise<AlertInsights> {

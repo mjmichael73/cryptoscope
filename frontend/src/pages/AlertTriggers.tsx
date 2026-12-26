@@ -157,6 +157,14 @@ export default function AlertTriggers() {
               <h2 className="text-sm font-semibold text-gray-900">Trigger summary (last {summary.days} days)</h2>
               <p className="text-xs text-gray-500">Total: {summary.total}</p>
             </div>
+            <div className="flex gap-2">
+              <button type="button" className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:border-violet-500" onClick={() => {
+                void client.exportTriggerSummary('csv', summary.days).then((blob) => { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'trigger-summary.csv'; a.click(); URL.revokeObjectURL(url); });
+              }}>Export CSV</button>
+              <button type="button" className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:border-violet-500" onClick={() => {
+                void client.exportTriggerSummary('json', summary.days).then((blob) => { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'trigger-summary.json'; a.click(); URL.revokeObjectURL(url); });
+              }}>Export JSON</button>
+            </div>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
             {summary.by_day.slice(-7).map((d) => (
@@ -175,7 +183,17 @@ export default function AlertTriggers() {
       )}
       {stats && stats.rules.length > 0 && (
         <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
-          <h3 className="text-sm font-medium text-gray-300 mb-2">Rule trigger stats ({stats.days}d)</h3>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h3 className="text-sm font-medium text-gray-300">Rule trigger stats ({stats.days}d)</h3>
+            <div className="flex gap-2">
+              <button type="button" className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-300 hover:border-violet-500" onClick={() => {
+                void client.exportTriggerStats('csv', stats.days).then((blob) => { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'trigger-stats.csv'; a.click(); URL.revokeObjectURL(url); });
+              }}>Export CSV</button>
+              <button type="button" className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-300 hover:border-violet-500" onClick={() => {
+                void client.exportTriggerStats('json', stats.days).then((blob) => { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'trigger-stats.json'; a.click(); URL.revokeObjectURL(url); });
+              }}>Export JSON</button>
+            </div>
+          </div>
           <div className="overflow-x-auto">
             <table className="min-w-full text-left text-xs">
               <thead className="text-gray-500"><tr><th className="py-1 pr-4 font-medium">Rule</th><th className="py-1 pr-4 font-medium">Triggers</th><th className="py-1 pr-4 font-medium">Last triggered</th><th className="py-1 font-medium">Symbols</th></tr></thead>
