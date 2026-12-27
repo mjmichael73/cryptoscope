@@ -1111,6 +1111,21 @@ export const client = {
     return api(`/v1/ticker?${p}`);
   },
 
+  getVolumeLeaders(
+    interval = '1h',
+    lookbackDays = 1,
+    limit = 10,
+    symbols?: string[],
+  ): Promise<import('../types').VolumeLeadersResult> {
+    const p = new URLSearchParams({
+      interval,
+      lookback_days: String(lookbackDays),
+      limit: String(limit),
+    });
+    if (symbols && symbols.length > 0) p.set('symbols', symbols.join(','));
+    return api(`/v1/volume-leaders?${p}`);
+  },
+
   getScreener(
     interval = '1h',
     days = 7,

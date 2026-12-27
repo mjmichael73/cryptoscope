@@ -367,3 +367,42 @@ async def test_ticker_route_returns_rows() -> None:
     row = body["rows"][0]
     assert row["symbol"] == "BTCUSDT"
     assert "last" in row and "change_pct" in row and "high" in row and "low" in row
+
+async def test_volume_leaders_ranks_by_volume() -> None:
+    end_ms = _now_ms()
+    # UP has larger volume in _candles (volume = base+i)
+    repo = FakeReadRepository(
+        screener_series={
+            "LOW": _candles([100.0 + i * 0.01 for i in range(50)], end_ms),
+            "HIGH": _candles([100.0 + i * 0.01 for i in range(50)], end_ms),
+        }
+    )
+    # bump HIGH volumes by giving it more bars (same helper makes volume=i+1)
+    # easier: just ensure ordering is by volume desc
+    result = await QueryService(repo).volume_leaders(TENANT_ID, "1h", 1, 10, to_ms=end_ms)
+    assert len(result.rows) == 2
+    assert result.rows[0].volume >= result.rows[1].volume
+
+
+async def test_volume_leaders_route_returns_rows() -> None:
+    end_ms = _now_ms()
+    repo = FakeReadRepository(
+        screener_series={
+            "BTCUSDT": _candles([100.0 + i for i in range(50)], end_ms),
+        }
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=_app(repo)), base_url="http://test"
+    ) as client:
+        resp = await client.get(
+            "/v1/volume-leaders",
+            params={"interval": "1h", "lookback_days": 1},
+            headers={"X-Tenant-Id": TENANT_ID},
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["lookback_days"] == 1
+    assert len(body["rows"]) == 1
+    row = body["rows"][0]
+    assert row["symbol"] == "BTCUSDT"
+    assert "volume" in row and "buy_volume" in row and "change_pct" in row

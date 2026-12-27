@@ -209,6 +209,39 @@ def rank_ticker(rows: list[TickerRow]) -> list[TickerRow]:
     return sorted(rows, key=lambda row: (row.change_pct is None, -(row.change_pct or 0.0), row.symbol))
 
 
+@dataclass(frozen=True)
+class VolumeLeaderRow:
+    """One symbol ranked by traded volume over a bounded window."""
+
+    symbol: str
+    close: float
+    volume: float
+    buy_volume: float
+    change_pct: float | None
+
+
+def volume_leader_row(symbol: str, candles: list[Candle], interval: str, lookback_days: int) -> VolumeLeaderRow:
+    interval_ms = INTERVAL_MS[interval]
+    window_ms = lookback_days * 86_400_000
+    bars_back = max(1, round(window_ms / interval_ms))
+    window = candles[-bars_back:] if bars_back < len(candles) else candles
+    close = candles[-1].close
+    change = _return_pct(candles, window_ms, interval_ms)
+    volume = sum(c.volume for c in window)
+    buy_volume = sum(c.buy_volume for c in window)
+    return VolumeLeaderRow(
+        symbol=symbol,
+        close=close,
+        volume=volume,
+        buy_volume=buy_volume,
+        change_pct=change,
+    )
+
+
+def rank_volume_leaders(rows: list[VolumeLeaderRow]) -> list[VolumeLeaderRow]:
+    return sorted(rows, key=lambda row: (-row.volume, row.symbol))
+
+
 
 def _last_value(points: list) -> float | None:
     return points[-1].value if points else None

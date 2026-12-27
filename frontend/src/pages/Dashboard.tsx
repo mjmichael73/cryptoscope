@@ -46,6 +46,7 @@ export default function Dashboard() {
   const [layouts, setLayouts] = useState<DashboardLayout[]>([]);
   const [leaderboard, setLeaderboard] = useState<import('../types').LeaderboardRow[]>([]);
   const [tickerRows, setTickerRows] = useState<import('../types').TickerRow[]>([]);
+  const [volumeLeaders, setVolumeLeaders] = useState<import('../types').VolumeLeaderRow[]>([]);
   const [layoutName, setLayoutName] = useState("");
   const [selectedLayoutId, setSelectedLayoutId] = useState("");
   const [visibleWidgets, setVisibleWidgets] = useState<Set<WidgetKey>>(
@@ -72,6 +73,12 @@ export default function Dashboard() {
         setTickerRows(tick.rows);
       } catch {
         setTickerRows([]);
+      }
+      try {
+        const vl = await client.getVolumeLeaders("1h", 1, 10, s.symbols.slice(0, 30));
+        setVolumeLeaders(vl.rows);
+      } catch {
+        setVolumeLeaders([]);
       }
       try {
         const b = await client.getMarketBreadth("1h", 1, s.symbols.slice(0, 30));
@@ -419,6 +426,28 @@ export default function Dashboard() {
                   {row.change_pct == null ? '—' : `${row.change_pct >= 0 ? '+' : ''}${row.change_pct.toFixed(2)}%`}
                 </span>
                 <span className="font-mono text-gray-500">V {row.volume.toFixed(0)}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+      )}
+
+      {volumeLeaders.length > 0 && (
+      <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
+        <div className="mb-3 flex items-baseline justify-between gap-2">
+          <h3 className="text-sm font-medium text-gray-300">Volume leaders</h3>
+          <span className="text-xs text-gray-500">24h volume</span>
+        </div>
+        <ul className="divide-y divide-gray-800/60">
+          {volumeLeaders.map((row) => (
+            <li key={row.symbol} className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
+              <span className="font-mono text-sm text-gray-200">{row.symbol}</span>
+              <div className="flex items-center gap-3 text-xs">
+                <span className="font-mono text-gray-400">{row.volume.toFixed(0)}</span>
+                <span className={`font-mono ${(row.change_pct ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {row.change_pct == null ? '—' : `${row.change_pct >= 0 ? '+' : ''}${row.change_pct.toFixed(2)}%`}
+                </span>
               </div>
             </li>
           ))}

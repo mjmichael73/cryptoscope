@@ -108,6 +108,8 @@ from app.api.schemas import (
     LeaderboardRowOut,
     TickerOut,
     TickerRowOut,
+    VolumeLeadersOut,
+    VolumeLeaderRowOut,
     ScreenerOut,
     SeasonBucketOut,
     SeasonCellOut,
@@ -402,6 +404,37 @@ async def get_ticker(
                 low=row.low,
                 volume=row.volume,
                 buy_volume=row.buy_volume,
+            )
+            for row in result.rows
+        ],
+    )
+
+
+@router.get("/volume-leaders", response_model=VolumeLeadersOut)
+async def get_volume_leaders(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    interval: IntervalParam = "1h",
+    lookback_days: int = Query(default=1, ge=1, le=screening.MAX_DAYS),
+    limit: int = Query(default=10, ge=1, le=100),
+    symbols: str | None = Query(default=None, description="Comma-separated symbols to include"),
+) -> VolumeLeadersOut:
+    """Rank symbols by traded volume over a bounded window."""
+    result = await _service(request).volume_leaders(
+        tenant.id, interval, lookback_days, limit, symbols=_parse_symbols(symbols)
+    )
+    return VolumeLeadersOut(
+        interval=result.interval,
+        lookback_days=result.lookback_days,
+        from_ms=result.from_ms,
+        to_ms=result.to_ms,
+        rows=[
+            VolumeLeaderRowOut(
+                symbol=row.symbol,
+                close=row.close,
+                volume=row.volume,
+                buy_volume=row.buy_volume,
+                change_pct=row.change_pct,
             )
             for row in result.rows
         ],

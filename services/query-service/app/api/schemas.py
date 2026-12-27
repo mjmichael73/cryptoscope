@@ -358,6 +358,22 @@ class TickerOut(BaseModel):
     rows: list[TickerRowOut]
 
 
+class VolumeLeaderRowOut(BaseModel):
+    symbol: str
+    close: float
+    volume: float
+    buy_volume: float
+    change_pct: float | None
+
+
+class VolumeLeadersOut(BaseModel):
+    interval: str
+    lookback_days: int
+    from_ms: int
+    to_ms: int
+    rows: list[VolumeLeaderRowOut]
+
+
 class ScreenerOut(BaseModel):
     """A screener snapshot; rows are ranked by 24-hour return, strongest first."""
 

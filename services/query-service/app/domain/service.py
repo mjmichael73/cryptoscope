@@ -131,6 +131,15 @@ class TickerResult:
 
 
 @dataclass(frozen=True)
+class VolumeLeadersResult:
+    interval: str
+    lookback_days: int
+    from_ms: int
+    to_ms: int
+    rows: list[screening.VolumeLeaderRow]
+
+
+@dataclass(frozen=True)
 class CorrelationResult:
     """Pairwise correlations and relative strength over one fixed window."""
 
@@ -536,6 +545,39 @@ class QueryService:
         return TickerResult(
             interval=interval,
             window_hours=window_hours,
+            from_ms=start_ms,
+            to_ms=end_ms,
+            rows=ranked[:limit],
+        )
+
+    async def volume_leaders(
+        self,
+        tenant_id: str,
+        interval: str = "1h",
+        lookback_days: int = 1,
+        limit: int = 10,
+        to_ms: int | None = None,
+        symbols: list[str] | None = None,
+    ) -> VolumeLeadersResult:
+        """Rank symbols by traded volume over a bounded window."""
+        window_ms = screening.checked_window(interval, lookback_days)
+        if limit < 1 or limit > 100:
+            raise ValidationError("limit must be between 1 and 100")
+        end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
+        start_ms = end_ms - window_ms - screening.INTERVAL_MS[interval]
+        series = await self._repo.screener_candles(tenant_id, interval, start_ms, end_ms)
+        wanted: set[str] | None = None
+        if symbols is not None:
+            wanted = {s.strip().upper() for s in symbols if s and s.strip()}
+        rows = [
+            screening.volume_leader_row(symbol, candles, interval, lookback_days)
+            for symbol, candles in series.items()
+            if candles and (wanted is None or symbol.upper() in wanted)
+        ]
+        ranked = screening.rank_volume_leaders(rows)
+        return VolumeLeadersResult(
+            interval=interval,
+            lookback_days=lookback_days,
             from_ms=start_ms,
             to_ms=end_ms,
             rows=ranked[:limit],

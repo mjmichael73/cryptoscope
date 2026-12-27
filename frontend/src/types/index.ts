@@ -1253,6 +1253,22 @@ export interface TickerResult {
   rows: TickerRow[];
 }
 
+export interface VolumeLeaderRow {
+  symbol: string;
+  close: number;
+  volume: number;
+  buy_volume: number;
+  change_pct: number | null;
+}
+
+export interface VolumeLeadersResult {
+  interval: string;
+  lookback_days: number;
+  from_ms: number;
+  to_ms: number;
+  rows: VolumeLeaderRow[];
+}
+
 /** One pair of the correlation matrix, upper triangle only. */
 export interface CorrelationPair {
   a: string;
