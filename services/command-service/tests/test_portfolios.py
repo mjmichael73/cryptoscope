@@ -87,8 +87,40 @@ class TestPortfolioService:
         position = await service.add_portfolio_position(add(portfolio_id))
 
         await service.delete_portfolio(TENANT, portfolio_id)
-
         assert position.id not in repo.portfolio_positions
+
+    async def test_duplicate_copies_positions_and_is_idempotent(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        portfolio_id = await service.create_portfolio(create(name="Spot book"))
+        await service.add_portfolio_position(add(portfolio_id, symbol="BTCUSDT", quantity=1.5, price=100.0))
+        await service.add_portfolio_position(add(portfolio_id, symbol="ETHUSDT", quantity=2.0, price=50.0))
+
+        first = await service.duplicate_portfolio(TENANT, portfolio_id, "dup-p-1")
+        second = await service.duplicate_portfolio(TENANT, portfolio_id, "dup-p-1")
+        third = await service.duplicate_portfolio(TENANT, portfolio_id, "dup-p-2")
+
+        assert first == second
+        assert third != first
+        assert repo.portfolios[first].name == "Copy of Spot book"
+        assert repo.portfolios[third].name == "Copy of Spot book (2)"
+        first_positions = [p for p in repo.portfolio_positions.values() if p.portfolio_id == first]
+        third_positions = [p for p in repo.portfolio_positions.values() if p.portfolio_id == third]
+        assert {(p.symbol, p.quantity, p.average_cost, p.side) for p in first_positions} == {
+            ("BTCUSDT", 1.5, 100.0, "long"),
+            ("ETHUSDT", 2.0, 50.0, "long"),
+        }
+        assert {(p.symbol, p.quantity, p.average_cost) for p in third_positions} == {
+            ("BTCUSDT", 1.5, 100.0),
+            ("ETHUSDT", 2.0, 50.0),
+        }
+
+    async def test_duplicate_portfolio_missing_or_foreign(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        portfolio_id = await service.create_portfolio(create())
+        with pytest.raises(NotFoundError):
+            await service.duplicate_portfolio(OTHER_TENANT, portfolio_id, "dup-x")
+        with pytest.raises(NotFoundError):
+            await service.duplicate_portfolio(TENANT, "missing", "dup-y")
 
     async def test_add_position_normalizes_and_aggregates(self, repo, publisher) -> None:
         service = CommandService(repo, publisher)
@@ -714,3 +746,40 @@ async def test_clear_portfolio_positions_removes_all_for_owner(client: AsyncClie
     # idempotent
     again = await client.delete(f"/v1/portfolios/{portfolio_id}/positions", headers=HEADERS)
     assert again.status_code == 204
+
+
+    async def test_duplicate_portfolio_route_copies_positions(self, client: AsyncClient) -> None:
+        created = await client.post(
+            "/v1/portfolios",
+            headers={**HEADERS, "Idempotency-Key": "dup-route-p"},
+            json={"name": "My book"},
+        )
+        assert created.status_code == 201
+        portfolio_id = created.json()["id"]
+        pos = await client.post(
+            f"/v1/portfolios/{portfolio_id}/positions",
+            headers=HEADERS,
+            json={"symbol": "BTCUSDT", "side": "long", "quantity": 1.0, "price": 100.0},
+        )
+        assert pos.status_code == 201
+
+        dup = await client.post(
+            f"/v1/portfolios/{portfolio_id}/duplicate",
+            headers={**HEADERS, "Idempotency-Key": "dup-route-p-2"},
+        )
+        assert dup.status_code == 201
+        new_id = dup.json()["id"]
+        assert new_id != portfolio_id
+
+        detail = await client.get(f"/v1/portfolios/{new_id}", headers=HEADERS)
+        assert detail.status_code == 200
+        assert detail.json()["name"] == "Copy of My book"
+        assert len(detail.json()["positions"]) == 1
+        assert detail.json()["positions"][0]["symbol"] == "BTCUSDT"
+
+        other = {"X-Tenant-Id": OTHER_TENANT, "X-Tenant-Slug": "other"}
+        foreign = await client.post(
+            f"/v1/portfolios/{portfolio_id}/duplicate",
+            headers={**other, "Idempotency-Key": "dup-route-p-3"},
+        )
+        assert foreign.status_code == 404

@@ -1875,6 +1875,21 @@ async def rename_portfolio(
     return _portfolio_out(portfolio)
 
 
+@router.post(
+    "/portfolios/{portfolio_id}/duplicate",
+    response_model=CreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def duplicate_portfolio(
+    portfolio_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CreatedResponse:
+    new_id = await service.duplicate_portfolio(tenant.id, portfolio_id, idempotency_key)
+    return CreatedResponse(id=new_id)
+
+
 @router.delete("/portfolios/{portfolio_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_portfolio(
     portfolio_id: str,

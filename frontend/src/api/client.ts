@@ -1721,6 +1721,12 @@ export const client = {
     });
   },
 
+  duplicatePortfolio(id: string): Promise<{ id: string }> {
+    return api(`/v1/portfolios/${encodeURIComponent(id)}/duplicate`, {
+      method: 'POST',
+    });
+  },
+
   deletePortfolio(id: string): Promise<void> {
     return api(`/v1/portfolios/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },

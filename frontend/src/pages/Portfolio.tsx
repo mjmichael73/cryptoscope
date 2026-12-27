@@ -390,6 +390,19 @@ export default function PortfolioPage() {
     }
   };
 
+  const handleDuplicate = async (portfolio: Portfolio) => {
+    setError(null);
+    setSuccess(null);
+    try {
+      const created = await client.duplicatePortfolio(portfolio.id);
+      setSuccess(`Portfolio "${portfolio.name}" duplicated`);
+      await load();
+      setSelectedId(created.id);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Portfolio could not be duplicated');
+    }
+  };
+
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <header>
@@ -451,6 +464,14 @@ export default function PortfolioPage() {
                   className="min-h-11 rounded-lg border border-gray-700 px-3 text-xs text-gray-300 hover:bg-gray-800"
                 >
                   Rename
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Duplicate ${portfolio.name}`}
+                  onClick={() => void handleDuplicate(portfolio)}
+                  className="min-h-11 rounded-lg border border-gray-700 px-3 text-xs text-gray-300 hover:bg-gray-800"
+                >
+                  Duplicate
                 </button>
                 <button
                   type="button"

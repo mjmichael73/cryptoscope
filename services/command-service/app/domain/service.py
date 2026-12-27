@@ -982,6 +982,40 @@ class CommandService:
         await self._repo.delete_portfolio(portfolio)
         await self._repo.commit()
 
+    async def duplicate_portfolio(
+        self, tenant_id: str, portfolio_id: str, idempotency_key: str
+    ) -> str:
+        existing = await self._repo.resource_for_key(tenant_id, idempotency_key)
+        if existing is not None:
+            return existing
+        source = await self.get_portfolio(tenant_id, portfolio_id)
+        positions = await self._repo.list_portfolio_positions(tenant_id, portfolio_id)
+        name = _unique_copy_name(
+            source.name,
+            [p.name for p in await self._repo.list_portfolios(tenant_id)],
+            max_length=128,
+        )
+        portfolio = Portfolio(id=str(uuid.uuid4()), tenant_id=tenant_id, name=name)
+        await self._repo.add_portfolio(portfolio)
+        for pos in positions:
+            await self._repo.add_portfolio_position(
+                PortfolioPosition(
+                    id=str(uuid.uuid4()),
+                    portfolio_id=portfolio.id,
+                    tenant_id=tenant_id,
+                    symbol=pos.symbol,
+                    side=pos.side,
+                    quantity=pos.quantity,
+                    average_cost=pos.average_cost,
+                    realized_pnl=pos.realized_pnl,
+                    opened_at=pos.opened_at,
+                    closed_at=pos.closed_at,
+                )
+            )
+        await self._repo.record_command(tenant_id, idempotency_key, portfolio.id)
+        await self._repo.commit()
+        return portfolio.id
+
     async def _reject_duplicate_portfolio(
         self, tenant_id: str, name: str, exclude_id: str | None = None
     ) -> None:
