@@ -99,3 +99,20 @@ async def test_market_breadth_route_returns_report() -> None:
     assert body["interval"] == "1h"
     assert body["advancers"] == 1
     assert body["top_gainer"]["symbol"] == "BTCUSDT"
+
+@pytest.mark.asyncio
+async def test_market_breadth_export_csv_and_json() -> None:
+    app = _app()
+    params = {"symbols": "BTCUSDT", "interval": "1h", "lookback_days": 1, "to_ms": START + 24 * HOUR}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        csv_resp = await client.get("/v1/market-breadth/export", headers=_headers(), params={**params, "format": "csv"})
+        json_resp = await client.get("/v1/market-breadth/export", headers=_headers(), params={**params, "format": "json"})
+    assert csv_resp.status_code == 200
+    assert "text/csv" in csv_resp.headers["content-type"]
+    assert "advancers" in csv_resp.text
+    assert "BTCUSDT" in csv_resp.text
+    assert json_resp.status_code == 200
+    body = json_resp.json()
+    assert body["advancers"] == 1
+    assert body["top_gainer_symbol"] == "BTCUSDT"
+

@@ -2137,6 +2137,56 @@ async def get_market_breadth(
 
 
 
+@router.get("/market-breadth/export")
+async def export_market_breadth(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    symbols: str | None = None,
+    interval: IntervalParam = "1h",
+    lookback_days: int = Query(default=1, ge=1, le=30),
+    to_ms: int | None = Query(default=None),
+    fmt: str = Query(default="csv", alias="format"),
+) -> Response:
+    """Download the market breadth snapshot as CSV or JSON."""
+    names = _parse_symbols(symbols) if symbols is not None else None
+    result = await _service(request).market_breadth(tenant.id, names, interval, lookback_days, to_ms)
+    row = {
+        "interval": result.interval,
+        "lookback_days": result.lookback_days,
+        "from_ms": result.from_ms,
+        "to_ms": result.to_ms,
+        "symbols_evaluated": result.symbols_evaluated,
+        "advancers": result.advancers,
+        "decliners": result.decliners,
+        "unchanged": result.unchanged,
+        "avg_return_pct": result.avg_return_pct,
+        "total_volume": result.total_volume,
+        "top_gainer_symbol": result.top_gainer.symbol if result.top_gainer else None,
+        "top_gainer_return_pct": result.top_gainer.return_pct if result.top_gainer else None,
+        "top_gainer_close": result.top_gainer.close if result.top_gainer else None,
+        "top_gainer_volume": result.top_gainer.volume if result.top_gainer else None,
+        "top_loser_symbol": result.top_loser.symbol if result.top_loser else None,
+        "top_loser_return_pct": result.top_loser.return_pct if result.top_loser else None,
+        "top_loser_close": result.top_loser.close if result.top_loser else None,
+        "top_loser_volume": result.top_loser.volume if result.top_loser else None,
+    }
+    if fmt == "json":
+        return Response(
+            content=json.dumps(row, indent=2),
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="market-breadth_{interval}_{lookback_days}d.json"'},
+        )
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=list(row.keys()))
+    writer.writeheader()
+    writer.writerow(row)
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="market-breadth_{interval}_{lookback_days}d.csv"'},
+    )
+
+
 @router.post("/position-sizing", response_model=PositionSizingOut)
 async def get_position_sizing(
     request: Request,

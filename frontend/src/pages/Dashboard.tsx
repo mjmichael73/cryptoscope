@@ -272,7 +272,37 @@ export default function Dashboard() {
 
       {breadth && (
         <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
-          <h3 className="text-sm font-medium text-gray-300 mb-2">Market pulse ({breadth.interval}, {breadth.lookback_days}d)</h3>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-medium text-gray-300">Market pulse ({breadth.interval}, {breadth.lookback_days}d)</h3>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const blob = await client.exportMarketBreadth(breadth.interval, breadth.lookback_days, 'csv', symbols.slice(0, 30));
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url; a.download = `market-breadth-${breadth.interval}-${breadth.lookback_days}d.csv`; a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-200 hover:bg-gray-800"
+              >
+                Export CSV
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const blob = await client.exportMarketBreadth(breadth.interval, breadth.lookback_days, 'json', symbols.slice(0, 30));
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url; a.download = `market-breadth-${breadth.interval}-${breadth.lookback_days}d.json`; a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-200 hover:bg-gray-800"
+              >
+                Export JSON
+              </button>
+            </div>
+          </div>
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-sm">
             <div><span className="text-gray-500">Advancers</span><p className="font-mono text-green-400">{breadth.advancers}</p></div>
             <div><span className="text-gray-500">Decliners</span><p className="font-mono text-red-400">{breadth.decliners}</p></div>

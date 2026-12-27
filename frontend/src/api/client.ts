@@ -1068,6 +1068,12 @@ export const client = {
     return api(`/v1/market-breadth?${p}`);
   },
 
+  exportMarketBreadth(interval = '1h', lookbackDays = 1, format: 'csv' | 'json' = 'csv', symbols?: string[]): Promise<Blob> {
+    const p = new URLSearchParams({ interval, lookback_days: String(lookbackDays), format });
+    if (symbols && symbols.length > 0) p.set('symbols', symbols.join(','));
+    return apiBlob(`/v1/market-breadth/export?${p}`);
+  },
+
   getBasis(symbolA: string, symbolB: string, interval: string, fromMs: number, toMs: number): Promise<import('../types').BasisResponse> {
     const p = new URLSearchParams({ symbol_a: symbolA, symbol_b: symbolB, interval, from_ms: String(fromMs), to_ms: String(toMs) });
     return api(`/v1/basis?${p}`);
