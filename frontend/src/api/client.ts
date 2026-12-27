@@ -1096,6 +1096,21 @@ export const client = {
     return api(`/v1/leaderboard?${p}`);
   },
 
+  getTicker(
+    interval = '1m',
+    windowHours = 24,
+    limit = 50,
+    symbols?: string[],
+  ): Promise<import('../types').TickerResult> {
+    const p = new URLSearchParams({
+      interval,
+      window_hours: String(windowHours),
+      limit: String(limit),
+    });
+    if (symbols && symbols.length > 0) p.set('symbols', symbols.join(','));
+    return api(`/v1/ticker?${p}`);
+  },
+
   getScreener(
     interval = '1h',
     days = 7,

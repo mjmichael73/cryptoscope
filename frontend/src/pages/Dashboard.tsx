@@ -45,6 +45,7 @@ export default function Dashboard() {
   const [error, setError] = useState<string | null>(null);
   const [layouts, setLayouts] = useState<DashboardLayout[]>([]);
   const [leaderboard, setLeaderboard] = useState<import('../types').LeaderboardRow[]>([]);
+  const [tickerRows, setTickerRows] = useState<import('../types').TickerRow[]>([]);
   const [layoutName, setLayoutName] = useState("");
   const [selectedLayoutId, setSelectedLayoutId] = useState("");
   const [visibleWidgets, setVisibleWidgets] = useState<Set<WidgetKey>>(
@@ -66,6 +67,12 @@ export default function Dashboard() {
       setTriggers(t);
       setScreenerRows(screener.rows);
       setLayouts(savedLayouts);
+      try {
+        const tick = await client.getTicker("1h", 24, 12, s.symbols.slice(0, 12));
+        setTickerRows(tick.rows);
+      } catch {
+        setTickerRows([]);
+      }
       try {
         const b = await client.getMarketBreadth("1h", 1, s.symbols.slice(0, 30));
         setBreadth(b);
@@ -395,6 +402,29 @@ export default function Dashboard() {
           </div>
         )}
       </div>
+
+      {tickerRows.length > 0 && (
+      <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
+        <div className="mb-3 flex items-baseline justify-between gap-2">
+          <h3 className="text-sm font-medium text-gray-300">Ticker</h3>
+          <span className="text-xs text-gray-500">24h snapshot</span>
+        </div>
+        <ul className="divide-y divide-gray-800/60">
+          {tickerRows.map((row) => (
+            <li key={row.symbol} className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
+              <span className="font-mono text-sm text-gray-200">{row.symbol}</span>
+              <div className="flex items-center gap-3 text-xs">
+                <span className="font-mono text-gray-400">{row.last.toFixed(2)}</span>
+                <span className={`font-mono ${(row.change_pct ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {row.change_pct == null ? '—' : `${row.change_pct >= 0 ? '+' : ''}${row.change_pct.toFixed(2)}%`}
+                </span>
+                <span className="font-mono text-gray-500">V {row.volume.toFixed(0)}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+      )}
 
       {visibleWidgets.has("top_movers") && leaderboard.length > 0 && (
       <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">

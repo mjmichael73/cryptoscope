@@ -122,6 +122,15 @@ class LeaderboardResult:
 
 
 @dataclass(frozen=True)
+class TickerResult:
+    interval: str
+    window_hours: int
+    from_ms: int
+    to_ms: int
+    rows: list[screening.TickerRow]
+
+
+@dataclass(frozen=True)
 class CorrelationResult:
     """Pairwise correlations and relative strength over one fixed window."""
 
@@ -489,6 +498,44 @@ class QueryService:
             interval=interval,
             lookback_days=lookback_days,
             direction=direction,
+            from_ms=start_ms,
+            to_ms=end_ms,
+            rows=ranked[:limit],
+        )
+
+    async def ticker(
+        self,
+        tenant_id: str,
+        interval: str = "1m",
+        window_hours: int = 24,
+        limit: int = 50,
+        to_ms: int | None = None,
+        symbols: list[str] | None = None,
+    ) -> TickerResult:
+        """Compact per-symbol market snapshot over a bounded window."""
+        if interval not in screening.INTERVAL_MS:
+            raise ValidationError(f"unsupported interval: {interval}")
+        if window_hours < 1 or window_hours > 168:
+            raise ValidationError("window_hours must be between 1 and 168")
+        if limit < 1 or limit > 100:
+            raise ValidationError("limit must be between 1 and 100")
+        end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
+        window_ms = window_hours * 3_600_000
+        # Pad by one bar so the window has a base candle for change %.
+        start_ms = end_ms - window_ms - screening.INTERVAL_MS[interval]
+        series = await self._repo.screener_candles(tenant_id, interval, start_ms, end_ms)
+        wanted: set[str] | None = None
+        if symbols is not None:
+            wanted = {s.strip().upper() for s in symbols if s and s.strip()}
+        rows = [
+            screening.ticker_row(symbol, candles, interval, window_hours)
+            for symbol, candles in series.items()
+            if candles and (wanted is None or symbol.upper() in wanted)
+        ]
+        ranked = screening.rank_ticker(rows)
+        return TickerResult(
+            interval=interval,
+            window_hours=window_hours,
             from_ms=start_ms,
             to_ms=end_ms,
             rows=ranked[:limit],

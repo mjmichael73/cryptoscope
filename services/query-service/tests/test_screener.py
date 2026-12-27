@@ -320,3 +320,50 @@ async def test_leaderboard_ranks_gainers_and_losers() -> None:
     assert gainers.rows[0].return_pct is not None and gainers.rows[0].return_pct > 0
     assert [r.symbol for r in losers.rows][0] == "DOWN"
     assert losers.rows[0].return_pct is not None and losers.rows[0].return_pct < 0
+
+async def test_ticker_returns_window_snapshot() -> None:
+    end_ms = _now_ms()
+    repo = FakeReadRepository(
+        screener_series={
+            "UP": _candles([100.0 + i for i in range(50)], end_ms),
+            "DOWN": _candles([100.0 - i for i in range(50)], end_ms),
+        }
+    )
+
+    result = await QueryService(repo).ticker(TENANT_ID, "1h", 24, 10, to_ms=end_ms)
+
+    assert result.window_hours == 24
+    assert {r.symbol for r in result.rows} == {"UP", "DOWN"}
+    up = next(r for r in result.rows if r.symbol == "UP")
+    down = next(r for r in result.rows if r.symbol == "DOWN")
+    assert up.last > up.low
+    assert up.high >= up.last
+    assert up.volume > 0
+    assert up.change_pct is not None and up.change_pct > 0
+    assert down.change_pct is not None and down.change_pct < 0
+
+
+async def test_ticker_route_returns_rows() -> None:
+    end_ms = _now_ms()
+    repo = FakeReadRepository(
+        screener_series={
+            "BTCUSDT": _candles([100.0 + i for i in range(50)], end_ms),
+        }
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=_app(repo)), base_url="http://test"
+    ) as client:
+        resp = await client.get(
+            "/v1/ticker",
+            params={"interval": "1h", "window_hours": 24},
+            headers={"X-Tenant-Id": TENANT_ID},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["window_hours"] == 24
+    assert len(body["rows"]) == 1
+    row = body["rows"][0]
+    assert row["symbol"] == "BTCUSDT"
+    assert "last" in row and "change_pct" in row and "high" in row and "low" in row

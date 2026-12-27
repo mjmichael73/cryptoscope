@@ -106,6 +106,8 @@ from app.api.schemas import (
     RiskOut,
     LeaderboardOut,
     LeaderboardRowOut,
+    TickerOut,
+    TickerRowOut,
     ScreenerOut,
     SeasonBucketOut,
     SeasonCellOut,
@@ -367,6 +369,39 @@ async def get_leaderboard(
                 close=row.close,
                 return_pct=row.return_pct,
                 volume=row.volume,
+            )
+            for row in result.rows
+        ],
+    )
+
+
+@router.get("/ticker", response_model=TickerOut)
+async def get_ticker(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    interval: IntervalParam = "1m",
+    window_hours: int = Query(default=24, ge=1, le=168),
+    limit: int = Query(default=50, ge=1, le=100),
+    symbols: str | None = Query(default=None, description="Comma-separated symbols to include"),
+) -> TickerOut:
+    """Compact per-symbol market snapshot over a bounded window."""
+    result = await _service(request).ticker(
+        tenant.id, interval, window_hours, limit, symbols=_parse_symbols(symbols)
+    )
+    return TickerOut(
+        interval=result.interval,
+        window_hours=result.window_hours,
+        from_ms=result.from_ms,
+        to_ms=result.to_ms,
+        rows=[
+            TickerRowOut(
+                symbol=row.symbol,
+                last=row.last,
+                change_pct=row.change_pct,
+                high=row.high,
+                low=row.low,
+                volume=row.volume,
+                buy_volume=row.buy_volume,
             )
             for row in result.rows
         ],

@@ -340,6 +340,24 @@ class LeaderboardOut(BaseModel):
     rows: list[LeaderboardRowOut]
 
 
+class TickerRowOut(BaseModel):
+    symbol: str
+    last: float
+    change_pct: float | None
+    high: float
+    low: float
+    volume: float
+    buy_volume: float
+
+
+class TickerOut(BaseModel):
+    interval: str
+    window_hours: int
+    from_ms: int
+    to_ms: int
+    rows: list[TickerRowOut]
+
+
 class ScreenerOut(BaseModel):
     """A screener snapshot; rows are ranked by 24-hour return, strongest first."""
 

@@ -170,6 +170,45 @@ def rank_leaderboard(rows: list[LeaderboardRow], direction: str) -> list[Leaderb
     return sorted(rows, key=key)
 
 
+@dataclass(frozen=True)
+class TickerRow:
+    """Compact market snapshot for one symbol over a bounded window."""
+
+    symbol: str
+    last: float
+    change_pct: float | None
+    high: float
+    low: float
+    volume: float
+    buy_volume: float
+
+
+def ticker_row(symbol: str, candles: list[Candle], interval: str, window_hours: int) -> TickerRow:
+    interval_ms = INTERVAL_MS[interval]
+    window_ms = window_hours * 3_600_000
+    bars_back = max(1, round(window_ms / interval_ms))
+    window = candles[-bars_back:] if bars_back < len(candles) else candles
+    last = candles[-1].close
+    change = _return_pct(candles, window_ms, interval_ms)
+    high = max(c.high for c in window)
+    low = min(c.low for c in window)
+    volume = sum(c.volume for c in window)
+    buy_volume = sum(c.buy_volume for c in window)
+    return TickerRow(
+        symbol=symbol,
+        last=last,
+        change_pct=change,
+        high=high,
+        low=low,
+        volume=volume,
+        buy_volume=buy_volume,
+    )
+
+
+def rank_ticker(rows: list[TickerRow]) -> list[TickerRow]:
+    return sorted(rows, key=lambda row: (row.change_pct is None, -(row.change_pct or 0.0), row.symbol))
+
+
 
 def _last_value(points: list) -> float | None:
     return points[-1].value if points else None

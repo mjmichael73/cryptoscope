@@ -1235,6 +1235,24 @@ export interface LeaderboardResult {
   rows: LeaderboardRow[];
 }
 
+export interface TickerRow {
+  symbol: string;
+  last: number;
+  change_pct: number | null;
+  high: number;
+  low: number;
+  volume: number;
+  buy_volume: number;
+}
+
+export interface TickerResult {
+  interval: string;
+  window_hours: number;
+  from_ms: number;
+  to_ms: number;
+  rows: TickerRow[];
+}
+
 /** One pair of the correlation matrix, upper triangle only. */
 export interface CorrelationPair {
   a: string;

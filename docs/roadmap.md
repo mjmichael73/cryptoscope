@@ -23,6 +23,18 @@ This page lists only what is open. What is already delivered is inventoried in t
 
 Open phases are tracked in the tables below; each is independently shippable and ships with its own tests, docs, and commit.
 
+#### Market snapshot & workspace cleanup (P91–P95, approved 2026-12-27)
+
+Five features that add quick market-glance endpoints and workspace cleanup controls. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P91 Symbol ticker snapshot | Delivered | Compact per-symbol market snapshot over a bounded window. | `GET /v1/ticker?symbols=&interval=&window_hours=` returns tenant-scoped per-symbol last price, change %, high, low, volume, and buy volume (bounded symbols/window), the gateway proxies it, and the Dashboard shows a Ticker card, with tests. |
+| P92 Volume leaders | Planned | Rank symbols by traded volume over a bounded window. | `GET /v1/volume-leaders?interval=&lookback_days=&limit=` returns tenant-scoped symbols ranked by volume with volume/change context (bounded), the gateway proxies it, and the Dashboard shows a Volume leaders card, with tests. |
+| P93 Backtest run delete | Planned | Delete a tenant-owned backtest run. | `DELETE /v1/backtests/{run_id}` removes a tenant-owned backtest run (404 on foreign/missing), the gateway proxies it, and the Alert Rules/Backtests UI offers a Delete action with confirmation, with tests. |
+| P94 Replay session delete | Planned | Delete a tenant-owned replay session and its orders. | `DELETE /v1/replay-sessions/{id}` removes a tenant-owned replay session and its orders (404 on foreign/missing), the gateway proxies it, and the Replay page offers a Delete action with confirmation, with tests. |
+| P95 Optimization run delete | Planned | Delete tenant-owned optimization runs (alert-rule and strategy). | `DELETE /v1/optimizations/{run_id}` and `DELETE /v1/strategy-optimizations/{run_id}` remove tenant-owned runs (404 on foreign/missing), the gateway proxies them, and the Strategy Lab / Alert Rules UI offer Delete actions with confirmation, with tests. |
+
 #### Workspace lifecycle & export parity (P86–P90, approved 2026-12-27)
 
 Five features that close remaining chart-workspace lifecycle gaps and add portable exports for backtests, portfolios, and market breadth. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
@@ -358,6 +370,8 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - Historical planning documents live in git history; don't resurrect them as current truth. ADRs are the exception and stay in [adr/](adr/README.md).
 
 - **2026-12-26.** Market breadth pulse (phase P61): `GET /v1/market-breadth` summarizes advancers/decliners, average return, total volume, and top gainer/loser for a bounded symbol set (tenant-scoped, query-service), the gateway proxies it, and the Dashboard shows a Market Pulse card.
+
+- **2026-12-27.** Symbol ticker snapshot (phase P91): `GET /v1/ticker?symbols=&interval=&window_hours=` returns a compact tenant-scoped per-symbol 24h-style snapshot (last, change %, high, low, volume, buy volume) over a bounded window, the gateway proxies it, and the Dashboard shows a Ticker card.
 
 - **2026-12-26.** Watchlist symbol removal (phase P62): `POST /v1/watchlists/{id}/symbols/remove` removes bounded symbols from a tenant-owned watchlist (idempotent, missing symbols ignored), the gateway proxies it, and the Watchlists page offers a Remove-symbols control.
 
