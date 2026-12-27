@@ -76,7 +76,7 @@ The Market Data page renders the candle chart with overlays and panes, depth lad
 | Trigger history | `GET /v1/triggers`, `GET /v1/triggers/summary` (+ `/export`), `GET /v1/triggers/stats` (+ `/export`), `GET /v1/triggers/export`, `POST /v1/triggers/{id}/ack`, `POST /v1/triggers/ack-all`, `POST /v1/triggers/prune`, `DELETE /v1/triggers`, `GET /v1/alert-insights` | Alert Triggers page; summary and per-rule stats with CSV/JSON export, trigger history export, bulk acknowledge, and age-based prune |
 | Per-rule notification routing | `/v1/notification-channels`, `/v1/alert-rules/{id}/channels` | Email, Slack, Telegram, Discord, webhook; secrets encrypted |
 | Quiet hours and trigger digests | `/v1/notification-settings`, `/v1/notification-digests` | Delivery attempts recorded |
-| Rule backtests | `/v1/alert-rules/{id}/backtests`, `/v1/backtests...` | Queued worker, close-based metrics, trigger-marked chart |
+| Rule backtests | `/v1/alert-rules/{id}/backtests`, `/v1/backtests...` (+ export) | Queued worker, close-based metrics, trigger-marked chart, CSV/JSON export |
 | Rule preview (dry run) | `POST /v1/alert-rules/preview` | Evaluate an unsaved rule over recent candles in the builder; nothing persisted |
 | Synchronous rule replay | `POST /v1/alert-rules/{id}/replay-triggers` | Feeds replay markers |
 | Walk-forward optimizer | `POST /v1/alert-rules/{id}/optimizations`, `/v1/optimizations...` | Grid sweep with in-sample/out-of-sample split and overfit delta (migration `0024_optimization_runs`) |

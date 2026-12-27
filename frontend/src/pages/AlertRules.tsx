@@ -335,6 +335,22 @@ export default function AlertRules() {
     }
   };
 
+  const exportBacktest = async (format: 'csv' | 'json') => {
+    if (!backtest) return;
+    setBacktestError(null);
+    try {
+      const blob = await client.exportBacktestRun(backtest.id, format);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `backtest-${backtest.id}.${format}`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (reason) {
+      setBacktestError(reason instanceof Error ? reason.message : 'Backtest export failed');
+    }
+  };
+
   const applyTemplate = (id: string) => {
     setTemplateId(id);
     const template = templates.find((t) => t.id === id);
@@ -1045,18 +1061,38 @@ export default function AlertRules() {
       <section aria-live="polite" className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-800 px-4 py-3">
           <h3 className="text-sm font-medium text-gray-200">Backtest result</h3>
-          {backtest &&
-            (backtest.status === "pending" || backtest.status === "running") && (
-              <button
-                type="button"
-                aria-label="Cancel backtest run"
-                disabled={runActionBusy}
-                onClick={() => void cancelBacktest()}
-                className="min-h-10 rounded-lg border border-rose-900 px-3 text-xs font-medium text-rose-300 hover:bg-rose-950/60 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400"
-              >
-                {runActionBusy ? "Cancelling…" : "Cancel"}
-              </button>
+          <div className="flex flex-wrap gap-2">
+            {backtest && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void exportBacktest('csv')}
+                  className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400"
+                >
+                  Export CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void exportBacktest('json')}
+                  className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400"
+                >
+                  Export JSON
+                </button>
+              </>
             )}
+            {backtest &&
+              (backtest.status === "pending" || backtest.status === "running") && (
+                <button
+                  type="button"
+                  aria-label="Cancel backtest run"
+                  disabled={runActionBusy}
+                  onClick={() => void cancelBacktest()}
+                  className="min-h-10 rounded-lg border border-rose-900 px-3 text-xs font-medium text-rose-300 hover:bg-rose-950/60 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400"
+                >
+                  {runActionBusy ? "Cancelling…" : "Cancel"}
+                </button>
+              )}
+          </div>
           {backtest?.status === "failed" && (
             <button
               type="button"

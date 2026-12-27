@@ -327,6 +327,7 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/backtests", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/backtests/{run_id}", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/backtests/{run_id}/export", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
 		Post("/v1/backtests/{run_id}/cancel", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).

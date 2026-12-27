@@ -778,6 +778,58 @@ async def test_cancel_backtest_run(
     assert resp.json()["status"] == "cancelled"
     assert calls == {"tenant_id": TENANT_A, "run_id": RUN_ID}
 
+async def test_export_backtest_run_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_get(session_factory: Any, **kwargs: Any) -> SimpleNamespace:
+        return _run_model(status="succeeded", bars=12, trigger_count=1, result={
+            "bars": 12,
+            "trigger_count": 1,
+            "triggers": [{"open_time_ms": 1000, "close": 10.0, "value": 11.0, "matched_symbol": None}],
+            "triggers_truncated": False,
+            "warmup_bars": 1,
+            "window_fits_history": True,
+            "forward_returns": {},
+            "max_adverse_excursion_pct": None,
+            "longest_quiet_seconds": None,
+            "evaluation": "close_based",
+            "note": "ok",
+        })
+
+    monkeypatch.setattr("app.api.routes.get_run", fake_get)
+
+    resp = await _request(_app(), "GET", f"/v1/backtests/{RUN_ID}/export?format=json")
+
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("application/json")
+    body = resp.json()
+    assert body["id"] == RUN_ID
+    assert body["triggers"][0]["close"] == 10.0
+    assert "attachment;" in resp.headers["content-disposition"]
+
+
+async def test_export_backtest_run_csv(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_get(session_factory: Any, **kwargs: Any) -> SimpleNamespace:
+        return _run_model(status="succeeded", bars=12, trigger_count=0, result=None)
+
+    monkeypatch.setattr("app.api.routes.get_run", fake_get)
+
+    resp = await _request(_app(), "GET", f"/v1/backtests/{RUN_ID}/export?format=csv")
+
+    assert resp.status_code == 200
+    assert "text/csv" in resp.headers["content-type"]
+    assert "run_id" in resp.text
+    assert RUN_ID in resp.text
+
+
+async def test_export_backtest_run_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_get(session_factory: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr("app.api.routes.get_run", fake_get)
+
+    resp = await _request(_app(), "GET", f"/v1/backtests/{RUN_ID}/export?format=json")
+
+    assert resp.status_code == 404
+
 
 async def test_cancel_a_finished_run_returns_409(
     monkeypatch: pytest.MonkeyPatch,

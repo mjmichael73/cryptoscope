@@ -1539,6 +1539,10 @@ export const client = {
     return alertApi(`/v1/backtests/${encodeURIComponent(runId)}`);
   },
 
+  exportBacktestRun(id: string, format: 'csv' | 'json' = 'csv'): Promise<Blob> {
+    return apiBlob(`/v1/backtests/${encodeURIComponent(id)}/export?format=${format}`);
+  },
+
   cancelBacktestRun(runId: string): Promise<BacktestRun> {
     return alertApi(`/v1/backtests/${encodeURIComponent(runId)}/cancel`, {
       method: 'POST',

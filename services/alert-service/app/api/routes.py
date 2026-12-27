@@ -897,6 +897,73 @@ async def get_backtest_run(
     return _run_out(run)
 
 
+@router.get("/v1/backtests/{run_id}/export")
+async def export_backtest_run(
+    run_id: str,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+    format: str = "csv",
+) -> Response:
+    if format not in ("csv", "json"):
+        raise HTTPException(status_code=400, detail="format must be csv or json")
+    try:
+        uuid.UUID(run_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="backtest run not found") from None
+    run = await get_run(session_factory, tenant_id=tenant.id, run_id=run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="backtest run not found")
+
+    out = _run_out(run)
+    triggers = []
+    if out.result is not None:
+        triggers = [t.model_dump() for t in out.result.triggers]
+
+    if format == "json":
+        payload = out.model_dump(mode="json")
+        payload["triggers"] = triggers
+        return Response(
+            content=json.dumps(payload),
+            media_type="application/json",
+            headers={"Content-Disposition": f"attachment; filename=backtest-{run_id}.json"},
+        )
+
+    output = io.StringIO()
+    fieldnames = [
+        "run_id", "rule_id", "symbol", "symbol_b", "interval", "comparator",
+        "threshold", "window_seconds", "cooldown_seconds", "status", "bars",
+        "trigger_count", "from_ms", "to_ms", "open_time_ms", "close", "value", "matched_symbol",
+    ]
+    writer = csv.DictWriter(output, fieldnames=fieldnames)
+    writer.writeheader()
+    base = {
+        "run_id": out.id,
+        "rule_id": out.rule_id,
+        "symbol": out.symbol,
+        "symbol_b": out.symbol_b or "",
+        "interval": out.interval,
+        "comparator": out.comparator,
+        "threshold": out.threshold,
+        "window_seconds": out.window_seconds if out.window_seconds is not None else "",
+        "cooldown_seconds": out.cooldown_seconds,
+        "status": out.status,
+        "bars": out.bars,
+        "trigger_count": out.trigger_count,
+        "from_ms": out.from_ms,
+        "to_ms": out.to_ms,
+    }
+    if triggers:
+        for t in triggers:
+            writer.writerow({**base, "open_time_ms": t["open_time_ms"], "close": t["close"], "value": t["value"], "matched_symbol": t.get("matched_symbol") or ""})
+    else:
+        writer.writerow({**base, "open_time_ms": "", "close": "", "value": "", "matched_symbol": ""})
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename=backtest-{run_id}.csv"},
+    )
+
+
 @router.post("/v1/backtests/{run_id}/cancel", response_model=BacktestRunOut)
 async def cancel_backtest_run(
     run_id: str,

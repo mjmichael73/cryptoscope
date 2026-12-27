@@ -211,6 +211,7 @@ A rule may also carry one paper action: `paper_action` (`buy` or `sell`) plus `p
 | `POST /v1/alert-rules/preview` | Dry-run an unsaved rule over the last `bars` (2–2000, default 500) closes and return what it would have triggered: body is either `{ "expression", "bars" }` or the flat `{ "symbol", "comparator", "threshold", "interval"?, "window_seconds"?, "symbol_b"?, "cooldown_seconds"?, "bars" }` → `{ "symbol", "comparator", "interval", "bars", "trigger_count", "triggers", "warmup_bars", "window_fits_history", "evaluation", "note" }`. Nothing is persisted and no trigger is written; an unknown or invalid comparator, missing window on a windowed comparator, or oversized `bars` is `422` |
 | `GET /v1/backtests?rule_id={rule_id}&limit=20` | List the caller's backtest runs, optionally for one rule (`limit` 1–100) |
 | `GET /v1/backtests/{run_id}` | Fetch one run and its metrics; another tenant's run is `404` |
+| `GET /v1/backtests/{run_id}/export?format=csv\|json` | Download a tenant-owned backtest run's summary and recorded trigger timeline as CSV or JSON; another tenant's run is `404` |
 | `POST /v1/backtests/{run_id}/cancel` | Cancel a queued or running run; a terminal run is `409` |
 | `POST /v1/backtests/{run_id}/retry` | Re-queue a failed run (`202`); any other status is `409` |
 | `POST /v1/alert-rules/{rule_id}/optimizations` | Queue a walk-forward sweep of one of the caller's rules; body `{ "days"?, "to_ms"?, "train_fraction"?, "grid": { "thresholds"?, "windows"? } }`; returns `202` with the run |
