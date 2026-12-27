@@ -32,7 +32,7 @@ Five features that add quick market-glance endpoints and workspace cleanup contr
 | P91 Symbol ticker snapshot | Delivered | Compact per-symbol market snapshot over a bounded window. | `GET /v1/ticker?symbols=&interval=&window_hours=` returns tenant-scoped per-symbol last price, change %, high, low, volume, and buy volume (bounded symbols/window), the gateway proxies it, and the Dashboard shows a Ticker card, with tests. |
 | P92 Volume leaders | Delivered | Rank symbols by traded volume over a bounded window. | `GET /v1/volume-leaders?interval=&lookback_days=&limit=` returns tenant-scoped symbols ranked by volume with volume/change context (bounded), the gateway proxies it, and the Dashboard shows a Volume leaders card, with tests. |
 | P93 Backtest run delete | Delivered | Delete a tenant-owned backtest run. | `DELETE /v1/backtests/{run_id}` removes a tenant-owned backtest run (404 on foreign/missing), the gateway proxies it, and the Alert Rules/Backtests UI offers a Delete action with confirmation, with tests. |
-| P94 Replay session delete | Planned | Delete a tenant-owned replay session and its orders. | `DELETE /v1/replay-sessions/{id}` removes a tenant-owned replay session and its orders (404 on foreign/missing), the gateway proxies it, and the Replay page offers a Delete action with confirmation, with tests. |
+| P94 Replay session delete | Delivered | Delete a tenant-owned replay session and its orders. | `DELETE /v1/replay-sessions/{id}` removes a tenant-owned replay session and its orders (404 on foreign/missing), the gateway proxies it, and the Replay page offers a Delete action with confirmation, with tests. |
 | P95 Optimization run delete | Planned | Delete tenant-owned optimization runs (alert-rule and strategy). | `DELETE /v1/optimizations/{run_id}` and `DELETE /v1/strategy-optimizations/{run_id}` remove tenant-owned runs (404 on foreign/missing), the gateway proxies them, and the Strategy Lab / Alert Rules UI offer Delete actions with confirmation, with tests. |
 
 #### Workspace lifecycle & export parity (P86–P90, approved 2026-12-27)
@@ -376,6 +376,8 @@ A condensed timeline. The [capability inventory](capabilities.md) is the current
 - **2026-12-27.** Volume leaders (phase P92): `GET /v1/volume-leaders?interval=&lookback_days=&limit=` ranks tenant-scoped symbols by traded volume over a bounded window (with close, buy volume, and change %), the gateway proxies it, and the Dashboard shows a Volume leaders card.
 
 - **2026-12-27.** Backtest run delete (phase P93): `DELETE /v1/backtests/{run_id}` removes a tenant-owned backtest run (404 on foreign/missing), the gateway proxies it, and the Alert Rules backtest panel offers a Delete action with confirmation.
+
+- **2026-12-27.** Replay session delete (phase P94): `DELETE /v1/replay-sessions/{id}` removes a tenant-owned replay session and its fills/positions (404 on foreign/missing), the gateway proxies it, and the Replay page offers a Delete action with confirmation.
 
 - **2026-12-26.** Watchlist symbol removal (phase P62): `POST /v1/watchlists/{id}/symbols/remove` removes bounded symbols from a tenant-owned watchlist (idempotent, missing symbols ignored), the gateway proxies it, and the Watchlists page offers a Remove-symbols control.
 

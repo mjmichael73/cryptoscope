@@ -1035,6 +1035,17 @@ async def get_replay_session(
     return await _replay_detail(service, tenant.id, session)
 
 
+@router.delete(
+    "/replay-sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def delete_replay_session(
+    session_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> None:
+    await service.delete_replay_session(tenant.id, session_id)
+
+
 @router.post(
     "/replay-sessions/{session_id}/orders",
     response_model=ReplaySessionDetailOut,

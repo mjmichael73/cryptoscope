@@ -791,6 +791,12 @@ class CommandService:
             raise NotFoundError("replay session not found")
         return session
 
+    async def delete_replay_session(self, tenant_id: str, session_id: str) -> None:
+        deleted = await self._repo.delete_replay_session(tenant_id, session_id)
+        if not deleted:
+            raise NotFoundError("replay session not found")
+        await self._repo.commit()
+
     async def get_open_replay_position(
         self, tenant_id: str, session_id: str
     ) -> ReplayPosition | None:

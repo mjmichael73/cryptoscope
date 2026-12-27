@@ -291,6 +291,7 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/replay-sessions", g.proxyToCommand)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/replay-sessions/*", g.proxyToCommand)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/replay-sessions/*", g.proxyToCommand)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Delete("/v1/replay-sessions/{session_id}", g.proxyToCommand)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Delete("/v1/triggers", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/triggers/prune", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/triggers/ack-all", g.proxyToAlert)

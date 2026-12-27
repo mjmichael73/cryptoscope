@@ -364,3 +364,26 @@ class TestReplayRoutes:
                 json={"side": "sell", "price": 1, "time_ms": 0},
             )
         ).status_code == 422
+
+    async def test_delete_replay_session_removes_it(self, client: AsyncClient) -> None:
+        created = await client.post(
+            "/v1/replay-sessions",
+            headers={**HEADERS, "Idempotency-Key": "del-replay"},
+            json={"symbol": "BTCUSDT"},
+        )
+        assert created.status_code == 201
+        session_id = created.json()["id"]
+
+        deleted = await client.delete(
+            f"/v1/replay-sessions/{session_id}", headers=HEADERS
+        )
+        assert deleted.status_code == 204
+
+        listed = await client.get("/v1/replay-sessions", headers=HEADERS)
+        assert listed.status_code == 200
+        assert all(row["id"] != session_id for row in listed.json())
+
+        missing = await client.delete(
+            f"/v1/replay-sessions/{session_id}", headers=HEADERS
+        )
+        assert missing.status_code == 404

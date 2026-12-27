@@ -233,6 +233,21 @@ export default function Replay() {
     }
   };
 
+  const deletePractice = async () => {
+    if (!session) return;
+    if (!window.confirm('Delete this replay session and its orders?')) return;
+    setTradeError('');
+    setTrading(true);
+    try {
+      await client.deleteReplaySession(session.id);
+      setSession(null);
+    } catch (err) {
+      setTradeError(err instanceof Error ? err.message : 'Could not delete the session');
+    } finally {
+      setTrading(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-6xl">
       <div>
@@ -512,6 +527,14 @@ export default function Replay() {
                 className="ml-auto px-3 py-1.5 rounded text-xs font-medium bg-gray-800 text-gray-300 hover:bg-gray-700 disabled:opacity-50"
               >
                 Close account
+              </button>
+              <button
+                type="button"
+                onClick={() => void deletePractice()}
+                disabled={trading}
+                className="px-3 py-1.5 rounded text-xs font-medium border border-rose-900 text-rose-300 hover:bg-rose-950/60 disabled:opacity-50"
+              >
+                Delete
               </button>
             </div>
 

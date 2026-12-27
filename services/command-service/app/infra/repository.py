@@ -471,6 +471,32 @@ class SqlAlchemyWriteRepository:
         )
         return list(result.scalars().all())
 
+    async def delete_replay_session(
+        self, tenant_id: str, session_id: str
+    ) -> bool:
+        session = await self.get_replay_session(tenant_id, session_id)
+        if session is None:
+            return False
+        await self._session.execute(
+            delete(ReplayFill).where(
+                ReplayFill.session_id == session_id,
+                ReplayFill.tenant_id == tenant_id,
+            )
+        )
+        await self._session.execute(
+            delete(ReplayPosition).where(
+                ReplayPosition.session_id == session_id,
+                ReplayPosition.tenant_id == tenant_id,
+            )
+        )
+        await self._session.execute(
+            delete(ReplaySession).where(
+                ReplaySession.id == session_id,
+                ReplaySession.tenant_id == tenant_id,
+            )
+        )
+        return True
+
     async def add_portfolio(self, portfolio: Portfolio) -> None:
         self._session.add(portfolio)
         await self._session.flush()

@@ -295,6 +295,7 @@ A replay session is a tenant-owned, discretionary paper account for a replay win
 | `GET /v1/replay-sessions/{session_id}` | One session with its open position, fills, `equity`, and `unrealized_pnl`; fills carry the executed `price`, the market `raw_price`, and the `fee`; another tenant's session is `404` |
 | `POST /v1/replay-sessions/{session_id}/orders` | Fill a manual order; body `{ "side": "buy"\|"sell", "price", "time_ms", "size"? }`; `size` is required to buy and defaults to the whole position on a sell; the fill pays the session's slippage and fee, and an order cannot precede the session's replay clock |
 | `POST /v1/replay-sessions/{session_id}/close` | Exit any open position at the given `price`/`time_ms` and mark the session `closed` |
+| `DELETE /v1/replay-sessions/{session_id}` | Delete a tenant-owned replay session and its fills/positions (404 on missing/foreign) |
 
 ## Portfolios
 

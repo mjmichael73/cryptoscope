@@ -910,6 +910,12 @@ export const client = {
     });
   },
 
+  deleteReplaySession(id: string): Promise<void> {
+    return api(`/v1/replay-sessions/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
   runStrategyBacktest(input: {
     symbol: string;
     interval: string;
