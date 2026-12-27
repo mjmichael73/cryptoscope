@@ -1272,6 +1272,13 @@ export const client = {
     });
   },
 
+  renameChartWorkspace(id: string, name: string): Promise<ChartWorkspace> {
+    return api(`/v1/chart-workspaces/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    });
+  },
+
   deleteChartWorkspace(id: string): Promise<void> {
     return api(`/v1/chart-workspaces/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },

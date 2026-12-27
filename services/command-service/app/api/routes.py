@@ -35,6 +35,7 @@ from app.api.schemas import (
     DashboardLayoutOut,
     DashboardLayoutRequest,
     RenameDashboardLayoutRequest,
+    RenameChartWorkspaceRequest,
     ClosePortfolioPositionRequest,
     CloseReplaySessionRequest,
     CopilotConversationOut,
@@ -122,6 +123,7 @@ from app.domain.commands import (
     UpdateChartWorkspace,
     UpdateDashboardLayout,
     RenameDashboardLayout,
+    RenameChartWorkspace,
     UpdatePortfolio,
     UpdatePortfolioPosition,
     UpdateWatchlist,
@@ -1148,6 +1150,19 @@ async def update_chart_workspace(
             interval=body.interval,
             indicators=body.indicators,
         )
+    )
+    return _workspace_out(workspace)
+
+
+@router.patch("/chart-workspaces/{workspace_id}", response_model=ChartWorkspaceOut)
+async def rename_chart_workspace(
+    workspace_id: str,
+    body: RenameChartWorkspaceRequest,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> ChartWorkspaceOut:
+    workspace = await service.rename_chart_workspace(
+        RenameChartWorkspace(tenant_id=tenant.id, workspace_id=workspace_id, name=body.name)
     )
     return _workspace_out(workspace)
 

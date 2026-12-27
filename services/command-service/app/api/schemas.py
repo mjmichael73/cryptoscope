@@ -355,6 +355,10 @@ class ChartWorkspaceOut(BaseModel):
     updated_at: datetime
 
 
+class RenameChartWorkspaceRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+
+
 class DashboardLayoutRequest(BaseModel):
     """A saved Dashboard view. ``widgets`` are visible section keys."""
 

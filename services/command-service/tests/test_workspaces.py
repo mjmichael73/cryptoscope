@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from httpx import AsyncClient
 
-from app.domain.commands import CreateChartWorkspace, UpdateChartWorkspace
+from app.domain.commands import CreateChartWorkspace, RenameChartWorkspace, UpdateChartWorkspace
 from app.domain.errors import NotFoundError, ValidationError
 from app.domain.service import CommandService
 from tests.conftest import TENANT_ID
@@ -108,6 +108,35 @@ class TestWorkspaceService:
         await service.delete_chart_workspace(TENANT, workspace_id)
         assert workspace_id not in repo.chart_workspaces
 
+    async def test_rename_updates_name_only(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        workspace_id = await service.create_chart_workspace(command())
+
+        renamed = await service.rename_chart_workspace(
+            RenameChartWorkspace(tenant_id=TENANT, workspace_id=workspace_id, name="  Macro view  ")
+        )
+
+        assert renamed.name == "Macro view"
+        workspace = repo.chart_workspaces[workspace_id]
+        assert workspace.name == "Macro view"
+        assert workspace.symbol == "BTCUSDT"
+        assert workspace.interval == "5m"
+        assert workspace.indicators == ["sma", "rsi"]
+
+    async def test_rename_rejects_duplicate_or_missing(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        workspace_id = await service.create_chart_workspace(command())
+        await service.create_chart_workspace(command(idempotency_key="second", name="Other view"))
+
+        with pytest.raises(ValidationError, match="already exists"):
+            await service.rename_chart_workspace(
+                RenameChartWorkspace(tenant_id=TENANT, workspace_id=workspace_id, name="Other view")
+            )
+        with pytest.raises(NotFoundError):
+            await service.rename_chart_workspace(
+                RenameChartWorkspace(tenant_id=OTHER_TENANT, workspace_id=workspace_id, name="Nope")
+            )
+
     async def test_update_rejects_another_workspaces_name(
         self, repo, publisher
     ) -> None:
@@ -174,6 +203,34 @@ class TestWorkspaceRoutes:
             f"/v1/chart-workspaces/{workspace_id}", headers=HEADERS
         )
         assert missing.status_code == 404
+
+    async def test_rename_route_scoped_to_tenant(self, client: AsyncClient) -> None:
+        created = await client.post(
+            "/v1/chart-workspaces",
+            headers={**HEADERS, "Idempotency-Key": "rename-workspace"},
+            json={"name": "Mine", "symbol": "BTCUSDT", "interval": "1m", "indicators": ["sma"]},
+        )
+        assert created.status_code == 201
+        workspace_id = created.json()["id"]
+        other = {"X-Tenant-Id": OTHER_TENANT, "X-Tenant-Slug": "other"}
+
+        renamed = await client.patch(
+            f"/v1/chart-workspaces/{workspace_id}",
+            headers=HEADERS,
+            json={"name": "Renamed"},
+        )
+        assert renamed.status_code == 200
+        body = renamed.json()
+        assert body["name"] == "Renamed"
+        assert body["symbol"] == "BTCUSDT"
+        assert body["indicators"] == ["sma"]
+
+        foreign = await client.patch(
+            f"/v1/chart-workspaces/{workspace_id}",
+            headers=other,
+            json={"name": "Nope"},
+        )
+        assert foreign.status_code == 404
 
     async def test_other_tenant_cannot_read_update_or_delete(
         self, client: AsyncClient

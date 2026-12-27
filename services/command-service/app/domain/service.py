@@ -56,6 +56,7 @@ from app.domain.commands import (
     UpdateChartWorkspace,
     UpdateDashboardLayout,
     RenameDashboardLayout,
+    RenameChartWorkspace,
     UpdatePortfolio,
     UpdatePortfolioPosition,
     UpdateWatchlist,
@@ -1353,6 +1354,19 @@ class CommandService:
         workspace.symbol = symbol
         workspace.interval = interval
         workspace.indicators = indicators
+        await self._repo.update_chart_workspace(workspace)
+        await self._repo.commit()
+        return workspace
+
+    async def rename_chart_workspace(self, cmd: RenameChartWorkspace) -> ChartWorkspace:
+        workspace = await self.get_chart_workspace(cmd.tenant_id, cmd.workspace_id)
+        name = cmd.name.strip()
+        if not name:
+            raise ValidationError("chart workspace name must not be empty")
+        if len(name) > 64:
+            raise ValidationError("chart workspace name is too long")
+        await self._reject_duplicate_workspace(cmd.tenant_id, name, exclude_id=workspace.id)
+        workspace.name = name
         await self._repo.update_chart_workspace(workspace)
         await self._repo.commit()
         return workspace

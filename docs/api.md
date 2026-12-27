@@ -144,6 +144,7 @@ Command-service routes are proxied by the gateway. The Admin page searches activ
 | `GET /v1/chart-workspaces` | List the caller's saved views, most recently updated first |
 | `GET /v1/chart-workspaces/{workspace_id}` | Fetch one; another tenant's view is `404` |
 | `PUT /v1/chart-workspaces/{workspace_id}` | Replace the view's name, symbol, interval, and indicators |
+| `PATCH /v1/chart-workspaces/{workspace_id}` | Rename one of the caller's views; body `{ "name": string }`; `404` on foreign/missing |
 | `DELETE /v1/chart-workspaces/{workspace_id}` | Delete one of the caller's views; `204` on success |
 | `POST /v1/dashboards` | Save a Dashboard layout; requires `Idempotency-Key`; body `{ "name": string, "symbol": string, "interval": string, "widgets": string[] }` (widgets from `stats`, `latest_candle`, `recent_trigger`, `top_movers`, `watchlist`); returns `201 {"id": string}` |
 | `GET /v1/dashboards` | List the caller's saved dashboard layouts, most recently updated first |

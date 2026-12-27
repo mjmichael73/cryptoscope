@@ -498,6 +498,22 @@ export default function MarketData() {
     setWorkspaceMessage(`Applied “${workspace.name}”`);
   };
 
+  const renameWorkspace = async () => {
+    if (!workspaceToApply) return;
+    const workspace = workspaces.find((w) => w.id === workspaceToApply);
+    const name = window.prompt('Rename workspace', workspace?.name ?? '');
+    if (name == null) return;
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    try {
+      const updated = await client.renameChartWorkspace(workspaceToApply, trimmed);
+      setWorkspaceMessage(`Renamed to “${updated.name}”`);
+      await loadWorkspaces();
+    } catch (e) {
+      setWorkspaceMessage(e instanceof Error ? e.message : 'Could not rename workspace');
+    }
+  };
+
   const deleteWorkspace = async () => {
     if (!workspaceToApply) return;
     try {
@@ -664,6 +680,14 @@ export default function MarketData() {
           className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-gray-300 transition-colors hover:bg-gray-700 disabled:opacity-50"
         >
           Apply
+        </button>
+        <button
+          type="button"
+          onClick={() => void renameWorkspace()}
+          disabled={!workspaceToApply}
+          className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-gray-300 transition-colors hover:bg-gray-700 disabled:opacity-50"
+        >
+          Rename
         </button>
         <button
           type="button"

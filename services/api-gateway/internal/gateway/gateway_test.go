@@ -552,6 +552,7 @@ func TestChartWorkspaceRoutesProxyToCommandService(t *testing.T) {
 		{http.MethodGet, "/v1/chart-workspaces"},
 		{http.MethodGet, "/v1/chart-workspaces/ws-1"},
 		{http.MethodPut, "/v1/chart-workspaces/ws-1"},
+		{http.MethodPatch, "/v1/chart-workspaces/ws-1"},
 		{http.MethodDelete, "/v1/chart-workspaces/ws-1"},
 	}
 	for _, tc := range cases {
