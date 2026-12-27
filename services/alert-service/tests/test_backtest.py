@@ -758,6 +758,38 @@ async def test_get_backtest_rejects_invalid_id() -> None:
 
     assert resp.status_code == 404
 
+async def test_delete_backtest_is_tenant_scoped(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: dict[str, Any] = {}
+
+    async def fake_delete(session_factory: Any, **kwargs: Any) -> bool:
+        calls.update(kwargs)
+        return True
+
+    monkeypatch.setattr("app.api.routes.delete_run", fake_delete)
+
+    resp = await _request(_app(), "DELETE", f"/v1/backtests/{RUN_ID}")
+
+    assert resp.status_code == 200
+    assert resp.json() == {"deleted": True}
+    assert calls == {"tenant_id": TENANT_A, "run_id": RUN_ID}
+
+
+async def test_delete_other_tenants_backtest_returns_404(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_delete(session_factory: Any, **kwargs: Any) -> bool:
+        return False
+
+    monkeypatch.setattr("app.api.routes.delete_run", fake_delete)
+
+    resp = await _request(_app(), "DELETE", f"/v1/backtests/{RUN_ID}")
+
+    assert resp.status_code == 404
+
+
+async def test_delete_backtest_rejects_invalid_id() -> None:
+    resp = await _request(_app(), "DELETE", "/v1/backtests/not-a-uuid")
+
+    assert resp.status_code == 404
+
 
 async def test_cancel_backtest_run(
     monkeypatch: pytest.MonkeyPatch,

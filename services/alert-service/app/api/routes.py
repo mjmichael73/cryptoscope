@@ -104,7 +104,7 @@ from app.infra.backfill_store import (
     list_jobs,
     retry_job,
 )
-from app.infra.backtest_store import cancel_run, create_run, get_run, list_runs, retry_run
+from app.infra.backtest_store import cancel_run, create_run, delete_run, get_run, list_runs, retry_run
 from app.infra.backtest_worker import (
     evaluate_rule,
     load_imbalance_series,
@@ -895,6 +895,23 @@ async def get_backtest_run(
     if run is None:
         raise HTTPException(status_code=404, detail="backtest run not found")
     return _run_out(run)
+
+
+@router.delete("/v1/backtests/{run_id}")
+async def delete_backtest_run(
+    run_id: str,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> dict[str, bool]:
+    """Delete a tenant-owned backtest run. Missing or foreign runs 404."""
+    try:
+        uuid.UUID(run_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="backtest run not found") from None
+    deleted = await delete_run(session_factory, tenant_id=tenant.id, run_id=run_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="backtest run not found")
+    return {"deleted": True}
 
 
 @router.get("/v1/backtests/{run_id}/export")

@@ -351,6 +351,21 @@ export default function AlertRules() {
     }
   };
 
+  const deleteBacktest = async () => {
+    if (!backtest) return;
+    if (!window.confirm('Delete this backtest run?')) return;
+    setRunActionBusy(true);
+    setBacktestError(null);
+    try {
+      await client.deleteBacktestRun(backtest.id);
+      setBacktest(null);
+    } catch (reason) {
+      setBacktestError(reason instanceof Error ? reason.message : 'Backtest could not be deleted');
+    } finally {
+      setRunActionBusy(false);
+    }
+  };
+
   const applyTemplate = (id: string) => {
     setTemplateId(id);
     const template = templates.find((t) => t.id === id);
@@ -1077,6 +1092,14 @@ export default function AlertRules() {
                   className="min-h-10 rounded-lg border border-gray-700 px-3 text-xs font-medium text-gray-200 hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-400"
                 >
                   Export JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void deleteBacktest()}
+                  disabled={runActionBusy}
+                  className="min-h-10 rounded-lg border border-rose-900 px-3 text-xs font-medium text-rose-300 hover:bg-rose-950/60 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-400"
+                >
+                  Delete
                 </button>
               </>
             )}

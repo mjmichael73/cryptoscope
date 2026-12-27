@@ -1591,6 +1591,12 @@ export const client = {
     });
   },
 
+  deleteBacktestRun(runId: string): Promise<{ deleted: boolean }> {
+    return alertApi(`/v1/backtests/${encodeURIComponent(runId)}`, {
+      method: 'DELETE',
+    });
+  },
+
   createOptimizationRun(
     ruleId: string,
     payload: { days: number; train_fraction: number; grid: OptimizationGrid },

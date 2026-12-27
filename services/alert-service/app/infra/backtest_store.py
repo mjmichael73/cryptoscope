@@ -99,6 +99,24 @@ async def list_runs(
         return list(result.scalars().all())
 
 
+async def delete_run(
+    session_factory: SessionFactory, *, tenant_id: str, run_id: str
+) -> bool:
+    async with session_factory() as session:
+        result = await session.execute(
+            select(BacktestRunModel).where(
+                BacktestRunModel.id == run_id,
+                BacktestRunModel.tenant_id == tenant_id,
+            )
+        )
+        run = result.scalar_one_or_none()
+        if run is None:
+            return False
+        await session.delete(run)
+        await session.commit()
+        return True
+
+
 async def claim_next_run(
     session_factory: SessionFactory,
 ) -> BacktestRunModel | None:
