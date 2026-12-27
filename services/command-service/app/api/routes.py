@@ -1167,6 +1167,21 @@ async def rename_chart_workspace(
     return _workspace_out(workspace)
 
 
+@router.post(
+    "/chart-workspaces/{workspace_id}/duplicate",
+    response_model=CreatedResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def duplicate_chart_workspace(
+    workspace_id: str,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    idempotency_key: Annotated[str, Depends(require_idempotency_key)],
+    service: Annotated[CommandService, Depends(get_service)],
+) -> CreatedResponse:
+    new_id = await service.duplicate_chart_workspace(tenant.id, workspace_id, idempotency_key)
+    return CreatedResponse(id=new_id)
+
+
 @router.delete(
     "/chart-workspaces/{workspace_id}", status_code=status.HTTP_204_NO_CONTENT
 )

@@ -1371,6 +1371,31 @@ class CommandService:
         await self._repo.commit()
         return workspace
 
+    async def duplicate_chart_workspace(
+        self, tenant_id: str, workspace_id: str, idempotency_key: str
+    ) -> str:
+        existing = await self._repo.resource_for_key(tenant_id, idempotency_key)
+        if existing is not None:
+            return existing
+        source = await self.get_chart_workspace(tenant_id, workspace_id)
+        name = _unique_copy_name(
+            source.name,
+            [workspace.name for workspace in await self._repo.list_chart_workspaces(tenant_id)],
+            max_length=64,
+        )
+        workspace = ChartWorkspace(
+            id=str(uuid.uuid4()),
+            tenant_id=tenant_id,
+            name=name,
+            symbol=source.symbol,
+            interval=source.interval,
+            indicators=list(source.indicators),
+        )
+        await self._repo.add_chart_workspace(workspace)
+        await self._repo.record_command(tenant_id, idempotency_key, workspace.id)
+        await self._repo.commit()
+        return workspace.id
+
     async def delete_chart_workspace(self, tenant_id: str, workspace_id: str) -> None:
         workspace = await self.get_chart_workspace(tenant_id, workspace_id)
         await self._repo.delete_chart_workspace(workspace)

@@ -1279,6 +1279,12 @@ export const client = {
     });
   },
 
+  duplicateChartWorkspace(id: string): Promise<{ id: string }> {
+    return api(`/v1/chart-workspaces/${encodeURIComponent(id)}/duplicate`, {
+      method: 'POST',
+    });
+  },
+
   deleteChartWorkspace(id: string): Promise<void> {
     return api(`/v1/chart-workspaces/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },

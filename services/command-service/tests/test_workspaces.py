@@ -137,6 +137,34 @@ class TestWorkspaceService:
                 RenameChartWorkspace(tenant_id=OTHER_TENANT, workspace_id=workspace_id, name="Nope")
             )
 
+    async def test_duplicate_copies_config_and_is_idempotent(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        workspace_id = await service.create_chart_workspace(command(name="Scalping view"))
+
+        first = await service.duplicate_chart_workspace(TENANT, workspace_id, "dup-1")
+        second = await service.duplicate_chart_workspace(TENANT, workspace_id, "dup-1")
+        third = await service.duplicate_chart_workspace(TENANT, workspace_id, "dup-2")
+
+        assert first == second
+        assert third != first
+        original = repo.chart_workspaces[workspace_id]
+        copy = repo.chart_workspaces[first]
+        another = repo.chart_workspaces[third]
+        assert copy.name == "Copy of Scalping view"
+        assert another.name == "Copy of Scalping view (2)"
+        assert copy.symbol == original.symbol == "BTCUSDT"
+        assert copy.interval == original.interval == "5m"
+        assert copy.indicators == original.indicators == ["sma", "rsi"]
+        assert copy.id != original.id
+
+    async def test_duplicate_missing_or_foreign_is_not_found(self, repo, publisher) -> None:
+        service = CommandService(repo, publisher)
+        workspace_id = await service.create_chart_workspace(command())
+        with pytest.raises(NotFoundError):
+            await service.duplicate_chart_workspace(OTHER_TENANT, workspace_id, "dup-x")
+        with pytest.raises(NotFoundError):
+            await service.duplicate_chart_workspace(TENANT, "missing", "dup-y")
+
     async def test_update_rejects_another_workspaces_name(
         self, repo, publisher
     ) -> None:
@@ -229,6 +257,35 @@ class TestWorkspaceRoutes:
             f"/v1/chart-workspaces/{workspace_id}",
             headers=other,
             json={"name": "Nope"},
+        )
+        assert foreign.status_code == 404
+
+    async def test_duplicate_route_copies_and_is_tenant_scoped(self, client: AsyncClient) -> None:
+        created = await client.post(
+            "/v1/chart-workspaces",
+            headers={**HEADERS, "Idempotency-Key": "dup-workspace"},
+            json={"name": "Mine", "symbol": "BTCUSDT", "interval": "1h", "indicators": ["sma"]},
+        )
+        assert created.status_code == 201
+        workspace_id = created.json()["id"]
+        other = {"X-Tenant-Id": OTHER_TENANT, "X-Tenant-Slug": "other"}
+
+        dup = await client.post(
+            f"/v1/chart-workspaces/{workspace_id}/duplicate",
+            headers={**HEADERS, "Idempotency-Key": "dup-workspace-1"},
+        )
+        assert dup.status_code == 201
+        new_id = dup.json()["id"]
+        assert new_id != workspace_id
+
+        listing = await client.get("/v1/chart-workspaces", headers=HEADERS)
+        names = {row["name"] for row in listing.json()}
+        assert "Mine" in names
+        assert "Copy of Mine" in names
+
+        foreign = await client.post(
+            f"/v1/chart-workspaces/{workspace_id}/duplicate",
+            headers={**other, "Idempotency-Key": "dup-workspace-2"},
         )
         assert foreign.status_code == 404
 

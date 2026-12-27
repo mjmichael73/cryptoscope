@@ -514,6 +514,18 @@ export default function MarketData() {
     }
   };
 
+  const duplicateWorkspace = async () => {
+    if (!workspaceToApply) return;
+    try {
+      const created = await client.duplicateChartWorkspace(workspaceToApply);
+      setWorkspaceToApply(created.id);
+      setWorkspaceMessage('Workspace duplicated');
+      await loadWorkspaces();
+    } catch (e) {
+      setWorkspaceMessage(e instanceof Error ? e.message : 'Could not duplicate workspace');
+    }
+  };
+
   const deleteWorkspace = async () => {
     if (!workspaceToApply) return;
     try {
@@ -688,6 +700,14 @@ export default function MarketData() {
           className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-gray-300 transition-colors hover:bg-gray-700 disabled:opacity-50"
         >
           Rename
+        </button>
+        <button
+          type="button"
+          onClick={() => void duplicateWorkspace()}
+          disabled={!workspaceToApply}
+          className="rounded bg-gray-800 px-3 py-1.5 text-xs font-medium text-gray-300 transition-colors hover:bg-gray-700 disabled:opacity-50"
+        >
+          Duplicate
         </button>
         <button
           type="button"
