@@ -781,6 +781,12 @@ export const client = {
       { method: 'POST' },
     );
   },
+
+  deleteStrategyOptimization(id: string): Promise<{ deleted: boolean }> {
+    return alertApi(`/v1/strategy-optimizations/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
   getPaperPortfolio(id: string): Promise<PaperPortfolio> {
     return api(`/v1/paper-portfolios/${encodeURIComponent(id)}`);
   },
@@ -1626,6 +1632,12 @@ export const client = {
   retryOptimizationRun(runId: string): Promise<OptimizationRun> {
     return alertApi(`/v1/optimizations/${encodeURIComponent(runId)}/retry`, {
       method: 'POST',
+    });
+  },
+
+  deleteOptimizationRun(runId: string): Promise<{ deleted: boolean }> {
+    return alertApi(`/v1/optimizations/${encodeURIComponent(runId)}`, {
+      method: 'DELETE',
     });
   },
 

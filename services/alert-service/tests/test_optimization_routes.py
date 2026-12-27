@@ -319,6 +319,61 @@ async def test_get_another_tenants_run_returns_404(
     resp = await _request(_app(), "GET", f"/v1/optimizations/{RUN_ID}")
     assert resp.status_code == 404
 
+async def test_delete_optimization_run_is_tenant_scoped(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: dict[str, Any] = {}
+
+    async def fake_delete(session_factory: Any, **kwargs: Any) -> bool:
+        calls.update(kwargs)
+        return True
+
+    monkeypatch.setattr("app.infra.optimization_store.delete_run", fake_delete)
+
+    resp = await _request(_app(), "DELETE", f"/v1/optimizations/{RUN_ID}")
+
+    assert resp.status_code == 200
+    assert resp.json() == {"deleted": True}
+    assert calls == {"tenant_id": TENANT_A, "run_id": RUN_ID, "kind": "rule"}
+
+
+async def test_delete_optimization_run_missing_returns_404(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_delete(session_factory: Any, **kwargs: Any) -> bool:
+        return False
+
+    monkeypatch.setattr("app.infra.optimization_store.delete_run", fake_delete)
+
+    resp = await _request(_app(), "DELETE", f"/v1/optimizations/{RUN_ID}")
+    assert resp.status_code == 404
+
+
+async def test_delete_optimization_run_rejects_invalid_id() -> None:
+    resp = await _request(_app(), "DELETE", "/v1/optimizations/not-a-uuid")
+    assert resp.status_code == 404
+
+async def test_delete_strategy_optimization_run_is_tenant_scoped(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: dict[str, Any] = {}
+
+    async def fake_delete(session_factory: Any, **kwargs: Any) -> bool:
+        calls.update(kwargs)
+        return True
+
+    monkeypatch.setattr("app.infra.optimization_store.delete_run", fake_delete)
+
+    resp = await _request(_app(), "DELETE", f"/v1/strategy-optimizations/{RUN_ID}")
+
+    assert resp.status_code == 200
+    assert resp.json() == {"deleted": True}
+    assert calls == {"tenant_id": TENANT_A, "run_id": RUN_ID, "kind": "strategy"}
+
+
+async def test_delete_strategy_optimization_run_missing_returns_404(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_delete(session_factory: Any, **kwargs: Any) -> bool:
+        return False
+
+    monkeypatch.setattr("app.infra.optimization_store.delete_run", fake_delete)
+
+    resp = await _request(_app(), "DELETE", f"/v1/strategy-optimizations/{RUN_ID}")
+    assert resp.status_code == 404
+
 
 async def test_cancel_a_finished_run_returns_409(
     monkeypatch: pytest.MonkeyPatch,

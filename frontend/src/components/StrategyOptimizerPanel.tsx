@@ -63,6 +63,21 @@ export default function StrategyOptimizerPanel({ strategy }: { strategy: Strateg
     }
   };
 
+  const deleteRun = async () => {
+    if (!run) return;
+    if (!window.confirm('Delete this optimization run?')) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await client.deleteStrategyOptimization(run.id);
+      setRun(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Sweep could not be deleted");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   useEffect(() => {
     if (!run || (run.status !== "pending" && run.status !== "running")) return;
     const id = run.id;
@@ -143,6 +158,16 @@ export default function StrategyOptimizerPanel({ strategy }: { strategy: Strateg
             className="rounded bg-gray-800 px-3 py-1.5 text-red-400 hover:bg-gray-700 disabled:opacity-50"
           >
             Cancel
+          </button>
+        )}
+        {run && run.status !== "pending" && run.status !== "running" && (
+          <button
+            type="button"
+            onClick={() => void deleteRun()}
+            disabled={busy}
+            className="rounded border border-rose-900 px-3 py-1.5 text-rose-300 hover:bg-rose-950/60 disabled:opacity-50"
+          >
+            Delete
           </button>
         )}
       </div>

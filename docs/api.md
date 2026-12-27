@@ -223,10 +223,12 @@ A rule may also carry one paper action: `paper_action` (`buy` or `sell`) plus `p
 | `GET /v1/optimizations/{run_id}` | Fetch one run, its ranking, and its best row; another tenant's run is `404` |
 | `POST /v1/optimizations/{run_id}/cancel` | Cancel a queued or running sweep; a terminal run is `409` |
 | `POST /v1/optimizations/{run_id}/retry` | Re-queue a failed sweep over the same grid and split (`202`); any other status is `409` |
+| `DELETE /v1/optimizations/{run_id}` | Delete a tenant-owned alert-rule optimization run (404 on missing/foreign) |
 | `POST /v1/strategies/{strategy_id}/optimizations` | Queue a walk-forward sweep of one of the caller's saved strategies; body `{ "days"?, "to_ms"?, "train_fraction"?, "grid": { "entry_thresholds"?, "exit_thresholds"? } }`; returns `202` with the run; another tenant's strategy is `404` |
 | `GET /v1/strategy-optimizations?strategy_id={id}&limit=20` | List the caller's strategy sweeps, optionally for one strategy (`limit` 1–100) |
 | `GET /v1/strategy-optimizations/{run_id}` | Fetch one strategy sweep with every ranked combination and its overfit delta; another tenant's run is `404` |
 | `POST /v1/strategy-optimizations/{run_id}/cancel` | Cancel a queued or running strategy sweep; a terminal run is `409` |
+| `DELETE /v1/strategy-optimizations/{run_id}` | Delete a tenant-owned strategy optimization run (404 on missing/foreign) |
 
 A strategy sweep re-simulates the saved entry/exit trees with each swept threshold pair over two independent halves of the window: the share set by `train_fraction` is in-sample and the rest is the honest out-of-sample test, which starts flat at the split boundary. Rows rank by out-of-sample return, and `overfit_delta` is the in-sample return minus the out-of-sample one, so a large positive value marks thresholds fitted to noise.
 

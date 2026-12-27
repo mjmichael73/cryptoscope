@@ -156,6 +156,25 @@ async def list_runs(
         return list(result.scalars().all())
 
 
+async def delete_run(
+    session_factory: SessionFactory, *, tenant_id: str, run_id: str, kind: str | None = None
+) -> bool:
+    async with session_factory() as session:
+        query = select(OptimizationRunModel).where(
+            OptimizationRunModel.id == run_id,
+            OptimizationRunModel.tenant_id == tenant_id,
+        )
+        if kind is not None:
+            query = query.where(OptimizationRunModel.kind == kind)
+        result = await session.execute(query)
+        run = result.scalar_one_or_none()
+        if run is None:
+            return False
+        await session.delete(run)
+        await session.commit()
+        return True
+
+
 async def list_strategy_runs(
     session_factory: SessionFactory,
     *,

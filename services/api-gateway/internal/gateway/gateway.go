@@ -343,6 +343,7 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 		Post("/v1/alert-rules/{rule_id}/optimizations", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/optimizations", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/optimizations/{run_id}", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Delete("/v1/optimizations/{run_id}", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
 		Post("/v1/optimizations/{run_id}/cancel", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
@@ -353,6 +354,7 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 		Post("/v1/strategies/{strategy_id}/optimizations", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/strategy-optimizations", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/strategy-optimizations/{run_id}", g.proxyToAlert)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Delete("/v1/strategy-optimizations/{run_id}", g.proxyToAlert)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).
 		Post("/v1/strategy-optimizations/{run_id}/cancel", g.proxyToAlert)
 

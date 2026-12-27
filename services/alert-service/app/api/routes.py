@@ -1181,6 +1181,25 @@ async def get_optimization_run(
     return _optimization_out(run)
 
 
+@router.delete("/v1/optimizations/{run_id}")
+async def delete_optimization_run(
+    run_id: str,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> dict[str, bool]:
+    """Delete a tenant-owned alert-rule optimization run."""
+    try:
+        uuid.UUID(run_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="optimization run not found") from None
+    deleted = await optimization_store.delete_run(
+        session_factory, tenant_id=tenant.id, run_id=run_id, kind="rule"
+    )
+    if not deleted:
+        raise HTTPException(status_code=404, detail="optimization run not found")
+    return {"deleted": True}
+
+
 @router.post("/v1/optimizations/{run_id}/cancel", response_model=OptimizationRunOut)
 async def cancel_optimization_run(
     run_id: str,
@@ -1377,6 +1396,25 @@ async def get_strategy_optimization_run(
     if run is None:
         raise HTTPException(status_code=404, detail="optimization run not found")
     return _strategy_optimization_out(run)
+
+
+@router.delete("/v1/strategy-optimizations/{run_id}")
+async def delete_strategy_optimization_run(
+    run_id: str,
+    session_factory: SessionFactory,
+    tenant: Tenant,
+) -> dict[str, bool]:
+    """Delete a tenant-owned strategy optimization run."""
+    try:
+        uuid.UUID(run_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="optimization run not found") from None
+    deleted = await optimization_store.delete_run(
+        session_factory, tenant_id=tenant.id, run_id=run_id, kind="strategy"
+    )
+    if not deleted:
+        raise HTTPException(status_code=404, detail="optimization run not found")
+    return {"deleted": True}
 
 
 @router.post(
