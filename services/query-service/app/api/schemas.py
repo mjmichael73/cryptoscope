@@ -374,6 +374,42 @@ class VolumeLeadersOut(BaseModel):
     rows: list[VolumeLeaderRowOut]
 
 
+class SentimentComponentOut(BaseModel):
+    key: str
+    label: str
+    score: float | None
+    weight: float
+    value: float | None
+
+
+class SentimentPointOut(BaseModel):
+    ts_ms: int
+    score: float
+    label: str
+
+
+class SentimentSymbolRowOut(BaseModel):
+    symbol: str
+    close: float
+    return_pct: float | None
+    volatility_pct: float | None
+    buy_ratio: float | None
+
+
+class SentimentOut(BaseModel):
+    interval: str
+    lookback_days: int
+    from_ms: int
+    to_ms: int
+    available: bool
+    score: float | None
+    label: str
+    components: list[SentimentComponentOut]
+    history: list[SentimentPointOut]
+    symbols_evaluated: int
+    rows: list[SentimentSymbolRowOut]
+
+
 class ScreenerOut(BaseModel):
     """A screener snapshot; rows are ranked by 24-hour return, strongest first."""
 

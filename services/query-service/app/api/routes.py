@@ -142,6 +142,10 @@ from app.api.schemas import (
     SeasonalityOut,
     SeasonBucketOut,
     SeasonCellOut,
+    SentimentComponentOut,
+    SentimentOut,
+    SentimentPointOut,
+    SentimentSymbolRowOut,
     SessionsOut,
     SessionStatsOut,
     SizingTargetOut,
@@ -425,6 +429,62 @@ async def get_volume_leaders(
                 volume=row.volume,
                 buy_volume=row.buy_volume,
                 change_pct=row.change_pct,
+            )
+            for row in result.rows
+        ],
+    )
+
+
+@router.get("/sentiment", response_model=SentimentOut)
+async def get_market_sentiment(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    interval: IntervalParam = "1h",
+    lookback_days: int = Query(default=7, ge=1, le=30),
+    history_bars: int = Query(default=24, ge=0, le=120),
+    symbols: str | None = Query(default=None, description="Comma-separated symbols to include"),
+    to_ms: int | None = Query(default=None),
+) -> SentimentOut:
+    """Composite Fear/Greed-style sentiment across a bounded symbol set."""
+    names = _parse_symbols(symbols) if symbols is not None else None
+    result = await _service(request).market_sentiment(
+        tenant.id,
+        interval=interval,
+        lookback_days=lookback_days,
+        symbols=names,
+        history_bars=history_bars,
+        to_ms=to_ms,
+    )
+    return SentimentOut(
+        interval=result.interval,
+        lookback_days=result.lookback_days,
+        from_ms=result.from_ms,
+        to_ms=result.to_ms,
+        available=result.available,
+        score=result.score,
+        label=result.label,
+        components=[
+            SentimentComponentOut(
+                key=component.key,
+                label=component.label,
+                score=component.score,
+                weight=component.weight,
+                value=component.value,
+            )
+            for component in result.components
+        ],
+        history=[
+            SentimentPointOut(ts_ms=point.ts_ms, score=point.score, label=point.label)
+            for point in result.history
+        ],
+        symbols_evaluated=result.symbols_evaluated,
+        rows=[
+            SentimentSymbolRowOut(
+                symbol=row.symbol,
+                close=row.close,
+                return_pct=row.return_pct,
+                volatility_pct=row.volatility_pct,
+                buy_ratio=row.buy_ratio,
             )
             for row in result.rows
         ],

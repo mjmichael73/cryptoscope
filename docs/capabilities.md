@@ -4,7 +4,7 @@ What the platform already does, grouped by product area, so a new feature reques
 
 Sources of truth, strongest first: the implementation, [api.md](api.md) for routes, then this file. If they disagree, the code wins and both docs should be corrected in the same change.
 
-Last reviewed: **December 22, 2026** against the checked-in source and the route tables in [api.md](api.md).
+Last reviewed: **January 1, 2027** against the checked-in source and the route tables in [api.md](api.md).
 
 ## How to use and maintain it
 
@@ -43,6 +43,7 @@ All reads are tenant-scoped through `query-service` (REST, some over gRPC) and p
 | Live candle streaming | `POST /v1/candles/stream-token`, `GET /v1/candles/stream` (SSE, up to 20 series per token) |
 | Historical replay | `GET /v1/replay` (paced SSE, optional trigger markers) |
 | Screener and anomalies | `GET /v1/screener`, `GET /v1/screener/export`, `GET /v1/leaderboard`, `GET /v1/ticker`, `GET /v1/volume-leaders`, `GET /v1/breakouts`, `GET /v1/market-breadth`, `GET /v1/anomalies`, `GET /v1/anomalies/stream` | Screener supports an optional `symbols` filter (and export respects it) for watchlist-scoped snapshots; leaderboard ranks gainers/losers over a bounded window; ticker returns a compact per-symbol window snapshot (last/change/high/low/volume); volume leaders ranks symbols by traded volume; breakout scanner ranks N-bar high/low breaks; market breadth summarizes advancers/decliners and leaders for a symbol set (exportable as CSV/JSON) |
+| Market sentiment (Fear/Greed index) | `GET /v1/sentiment` | Composite 0–100 score from stored candles fusing median momentum, above-mean trend share, advancer/decliner breadth, annualized volatility (high vol = fear), and taker-buy pressure, with weighted component scores, a trailing score history, and per-symbol rows; rendered as the Dashboard Sentiment card |
 | Correlation and relative strength | `GET /v1/correlation` / `GET /v1/correlation/export` (matrix, clusters, benchmark excess, CSV/JSON export), `GET /v1/compare` / `GET /v1/compare/export` (percent-normalized multi-symbol comparison, CSV/JSON export), `GET /v1/basis` (pair bps/ratio basis series + summary), `GET /v1/momentum-rotation` (multi-horizon return heatmap and recency-weighted momentum rank) |
 | Derivatives history | `GET /v1/derivatives` (funding, open interest, long/short samples; charted in the Funding & derivatives panel) |
 | Funding arbitrage ranking | `GET /v1/funding-arbitrage`, `GET /v1/funding-arbitrage/export`, `GET /v1/funding-carry` (newest sample per perpetual ranked by absolute annualized funding; CSV/JSON export, plus a carry projection with break-even move and sign consistency; shown as a Screener panel) |

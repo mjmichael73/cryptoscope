@@ -53,6 +53,7 @@ from app.domain import (
     risk,
     screening,
     seasonality,
+    sentiment,
     sessions,
     smc,
     volatility_cone,
@@ -1990,6 +1991,51 @@ class QueryService:
             )
         return market_breadth.build(normalized, candles_by_symbol, interval, lookback_days, from_ms, end_ms)
 
+    async def market_sentiment(
+        self,
+        tenant_id: str,
+        interval: str = "1h",
+        lookback_days: int = sentiment.DEFAULT_LOOKBACK_DAYS,
+        symbols: list[str] | None = None,
+        history_bars: int = sentiment.DEFAULT_HISTORY_BARS,
+        to_ms: int | None = None,
+    ) -> sentiment.SentimentReport:
+        """Composite Fear/Greed-style sentiment across a bounded symbol set."""
+        self._check_interval(interval)
+        if not isinstance(lookback_days, int) or isinstance(lookback_days, bool):
+            raise ValidationError("lookback_days must be an integer")
+        if lookback_days < sentiment.MIN_LOOKBACK_DAYS or lookback_days > sentiment.MAX_LOOKBACK_DAYS:
+            raise ValidationError(
+                f"lookback_days must be between {sentiment.MIN_LOOKBACK_DAYS} and {sentiment.MAX_LOOKBACK_DAYS}"
+            )
+        if not isinstance(history_bars, int) or isinstance(history_bars, bool):
+            raise ValidationError("history_bars must be an integer")
+        if history_bars < sentiment.MIN_HISTORY_BARS or history_bars > sentiment.MAX_HISTORY_BARS:
+            raise ValidationError(
+                f"history_bars must be between {sentiment.MIN_HISTORY_BARS} and {sentiment.MAX_HISTORY_BARS}"
+            )
+        end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
+        if end_ms < 0:
+            raise ValidationError("to_ms must not be negative")
+
+        raw = await self._repo.symbols(tenant_id) if symbols is None else symbols
+        normalized = list(dict.fromkeys(s.strip().upper() for s in raw if s.strip()))
+        if len(normalized) > sentiment.MAX_SYMBOLS:
+            raise ValidationError(f"at most {sentiment.MAX_SYMBOLS} symbols are supported")
+
+        interval_ms = screening.INTERVAL_MS[interval]
+        # Pad one bar so the window return has a base candle for the full span.
+        start_ms = end_ms - lookback_days * 86_400_000 - interval_ms
+        series_all = await self._repo.screener_candles(tenant_id, interval, start_ms, end_ms)
+        series = {symbol: series_all.get(symbol, []) for symbol in normalized}
+        return sentiment.build_report(
+            series,
+            interval=interval,
+            lookback_days=lookback_days,
+            from_ms=start_ms,
+            to_ms=end_ms,
+            history_bars=history_bars,
+        )
 
     async def position_sizing(
         self,

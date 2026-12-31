@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { client } from "../api/client";
 import LiveWatchlist, { type LiveSeed } from "../components/LiveWatchlist";
+import SentimentCard from "../components/SentimentCard";
 import Sparkline from "../components/Sparkline";
-import type { AlertRule, AlertTrigger, Candle, DashboardLayout, MarketBreadth, ScreenerRow } from "../types";
+import type { AlertRule, AlertTrigger, Candle, DashboardLayout, MarketBreadth, ScreenerRow, SentimentReport } from "../types";
 
 // The screener already ranks by 24-hour return, so the dashboard only slices.
 const TOP_MOVERS = 5;
@@ -42,6 +43,7 @@ export default function Dashboard() {
   const [btcCandle, setBtcCandle] = useState<Candle | null>(null);
   const [screenerRows, setScreenerRows] = useState<ScreenerRow[]>([]);
   const [breadth, setBreadth] = useState<MarketBreadth | null>(null);
+  const [sentiment, setSentiment] = useState<SentimentReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [layouts, setLayouts] = useState<DashboardLayout[]>([]);
   const [leaderboard, setLeaderboard] = useState<import('../types').LeaderboardRow[]>([]);
@@ -91,6 +93,12 @@ export default function Dashboard() {
         setBreadth(b);
       } catch {
         setBreadth(null);
+      }
+      try {
+        const sent = await client.getSentiment("1h", 7, 24, s.symbols.slice(0, 30));
+        setSentiment(sent);
+      } catch {
+        setSentiment(null);
       }
 
       if (s.symbols.length > 0) {
@@ -337,6 +345,8 @@ export default function Dashboard() {
           </div>
         </div>
       )}
+
+      {sentiment && <SentimentCard report={sentiment} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {visibleWidgets.has("latest_candle") && btcCandle && (

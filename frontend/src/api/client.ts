@@ -1138,6 +1138,21 @@ export const client = {
     return api(`/v1/volume-leaders?${p}`);
   },
 
+  getSentiment(
+    interval = '1h',
+    lookbackDays = 7,
+    historyBars = 24,
+    symbols?: string[],
+  ): Promise<import('../types').SentimentReport> {
+    const p = new URLSearchParams({
+      interval,
+      lookback_days: String(lookbackDays),
+      history_bars: String(historyBars),
+    });
+    if (symbols && symbols.length > 0) p.set('symbols', symbols.join(','));
+    return api(`/v1/sentiment?${p}`);
+  },
+
   getScreener(
     interval = '1h',
     days = 7,

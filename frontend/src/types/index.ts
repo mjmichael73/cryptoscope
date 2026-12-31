@@ -1269,6 +1269,42 @@ export interface VolumeLeadersResult {
   rows: VolumeLeaderRow[];
 }
 
+export interface SentimentComponent {
+  key: string;
+  label: string;
+  score: number | null;
+  weight: number;
+  value: number | null;
+}
+
+export interface SentimentPoint {
+  ts_ms: number;
+  score: number;
+  label: string;
+}
+
+export interface SentimentSymbolRow {
+  symbol: string;
+  close: number;
+  return_pct: number | null;
+  volatility_pct: number | null;
+  buy_ratio: number | null;
+}
+
+export interface SentimentReport {
+  interval: string;
+  lookback_days: number;
+  from_ms: number;
+  to_ms: number;
+  available: boolean;
+  score: number | null;
+  label: string;
+  components: SentimentComponent[];
+  history: SentimentPoint[];
+  symbols_evaluated: number;
+  rows: SentimentSymbolRow[];
+}
+
 /** One pair of the correlation matrix, upper triangle only. */
 export interface CorrelationPair {
   a: string;
