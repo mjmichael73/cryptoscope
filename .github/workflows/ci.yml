@@ -1,0 +1,301 @@
+# Professional CI for cryptoscope.
+#
+# Every test, lint, and build command routes through the existing Docker rig
+# (docker-compose.tests.yml) via `make` targets: nothing installs Go, Python,
+# or Node on the runner. Compose's `depends_on` healthchecks provision the
+# Redis, Postgres, MongoDB, and ClickHouse dependencies each suite needs.
+#
+# Job map:
+#   lint-*                gofmt/vet, ruff+mypy, eslint/tsc
+#   test-*                one job per suite, existing one-off make targets
+#   proto-check           regenerated protobuf stubs must match the committed files
+#   build-frontend        production frontend image build
+#   docker-build          all backend service images must build
+#   ci                    single meta-job for branch protection to require
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+
+# Least privilege.
+permissions:
+  contents: read
+
+# Superseded runs on the same PR are cancelled; main runs are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # ── Lint ────────────────────────────────────────────────────────────────
+  lint-go:
+    name: Lint (Go)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Lint Go code
+        run: make lint-go
+
+  lint-python:
+    name: Lint (Python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Lint Python code
+        run: make lint-python
+
+  lint-frontend:
+    name: Lint (frontend)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Lint frontend code
+        run: make lint-frontend
+
+  # ── Go tests ───────────────────────────────────────────────────────────
+  test-ingest:
+    name: Test (ingest-service)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Restore Go module cache
+        id: go-cache
+        uses: ./.github/actions/go-cache-restore
+        with:
+          cache-key: go-mod-cache-${{ hashFiles('go.work', 'go.work.sum') }}-${{ github.job }}
+      - name: Run tests
+        run: make test-ingest
+      - name: Save Go module cache
+        if: steps.go-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/go-cache-save
+        with:
+          cache-key: go-mod-cache-${{ hashFiles('go.work', 'go.work.sum') }}-${{ github.job }}
+
+  test-processor:
+    name: Test (stream-processor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Restore Go module cache
+        id: go-cache
+        uses: ./.github/actions/go-cache-restore
+        with:
+          cache-key: go-mod-cache-${{ hashFiles('go.work', 'go.work.sum') }}-${{ github.job }}
+      - name: Run tests
+        run: make test-processor
+      - name: Save Go module cache
+        if: steps.go-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/go-cache-save
+        with:
+          cache-key: go-mod-cache-${{ hashFiles('go.work', 'go.work.sum') }}-${{ github.job }}
+
+  test-gateway:
+    name: Test (api-gateway)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Restore Go module cache
+        id: go-cache
+        uses: ./.github/actions/go-cache-restore
+        with:
+          cache-key: go-mod-cache-${{ hashFiles('go.work', 'go.work.sum') }}-${{ github.job }}
+      - name: Run tests
+        run: make test-gateway
+      - name: Save Go module cache
+        if: steps.go-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/go-cache-save
+        with:
+          cache-key: go-mod-cache-${{ hashFiles('go.work', 'go.work.sum') }}-${{ github.job }}
+
+  test-libs-go:
+    name: Test (libs/go)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Restore Go module cache
+        id: go-cache
+        uses: ./.github/actions/go-cache-restore
+        with:
+          cache-key: go-mod-cache-${{ hashFiles('go.work', 'go.work.sum') }}-${{ github.job }}
+      - name: Run tests
+        run: make test-libs-go
+      - name: Save Go module cache
+        if: steps.go-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/go-cache-save
+        with:
+          cache-key: go-mod-cache-${{ hashFiles('go.work', 'go.work.sum') }}-${{ github.job }}
+
+  # ── Python tests ────────────────────────────────────────────────────────
+  test-command:
+    name: Test (command-service)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Run tests
+        run: make test-command
+
+  test-query:
+    name: Test (query-service)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Run tests
+        run: make test-query
+
+  test-query-integration:
+    name: Test (query-service integration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Run integration tests against a real ClickHouse
+        run: make test-query-integration
+
+  test-alert:
+    name: Test (alert-service)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Run tests
+        run: make test-alert
+
+  test-libs-python:
+    name: Test (libs/python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Run tests
+        run: make test-libs-python
+
+  # ── Frontend tests ──────────────────────────────────────────────────────
+  test-frontend:
+    name: Test (frontend)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Run tests
+        run: make test-frontend
+
+  # ── Contract freshness ───────────────────────────────────────────────────
+  proto-check:
+    name: Proto stubs up to date
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Regenerate protobuf stubs
+        run: make proto
+      - name: Fail if generated stubs are stale
+        run: |
+          status="$(git status --porcelain --untracked-files=all -- proto libs)"
+          if [ -n "$status" ]; then
+            echo "Generated proto stubs do not match the committed files:"
+            echo "$status"
+            git diff -- proto libs
+            exit 1
+          fi
+
+  # ── Image builds ────────────────────────────────────────────────────────
+  build-frontend:
+    name: Build (frontend)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Build production frontend image
+        run: docker build -t cryptoscope-frontend:ci -f frontend/Dockerfile frontend/
+
+  docker-build:
+    name: Build (docker ${{ matrix.service }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [ingest-service, stream-processor, api-gateway, command-service, query-service, alert-service]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Build image
+        run: docker build -t cryptoscope/${{ matrix.service }}:ci -f services/${{ matrix.service }}/Dockerfile .
+
+  # ── Branch-protection meta-job ──────────────────────────────────────────
+  # The single required check: passes only when every job above passed.
+  ci:
+    name: CI summary
+    needs:
+      - lint-go
+      - lint-python
+      - lint-frontend
+      - test-ingest
+      - test-processor
+      - test-gateway
+      - test-libs-go
+      - test-command
+      - test-query
+      - test-query-integration
+      - test-alert
+      - test-libs-python
+      - test-frontend
+      - proto-check
+      - build-frontend
+      - docker-build
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail if any required job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

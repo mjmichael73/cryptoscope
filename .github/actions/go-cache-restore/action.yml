@@ -1,0 +1,44 @@
+name: go-mod-cache-restore
+description: >-
+  Restore the cryptoscope-tests Go module cache Docker volume from the GitHub
+  Actions cache.
+
+inputs:
+  cache-key:
+    description: Cache key; must match the key used by go-mod-cache-save.
+    required: true
+  restore-keys:
+    description: >-
+      Fallback prefix(es) when the exact key misses. Restoring from the
+      go-mod-cache- family lets each Go job start from another job's
+      module union and save its own (larger) union back.
+    required: false
+    default: go-mod-cache-
+
+outputs:
+  cache-hit:
+    description: Whether the exact cache key was hit ('true' or 'false').
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Restore Go module cache tarball
+      id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: /tmp/go-mod-cache.tar
+        key: ${{ inputs.cache-key }}
+        restore-keys: ${{ inputs.restore-keys }}
+
+    # Compose adopts a pre-existing volume of this name with only a warning,
+    # so creating it here is safe even though Compose did not create it.
+    - name: Load tarball into Docker volume
+      if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: |
+        docker volume create cryptoscope-tests_go-mod-cache
+        docker run --rm \
+          -v cryptoscope-tests_go-mod-cache:/vol \
+          -v /tmp/go-mod-cache.tar:/cache.tar:ro \
+          alpine:3 sh -c 'cd /vol && tar xzf /cache.tar'
