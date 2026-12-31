@@ -874,6 +874,28 @@ export type CopilotStreamEvent =
     }
   | { type: 'error'; detail: string };
 
+export interface CopilotUsageDay {
+  day: string;
+  tokens: number;
+  cost_usd: number;
+}
+
+export interface CopilotUsage {
+  days: number;
+  start_day: string;
+  end_day: string;
+  daily: CopilotUsageDay[];
+  total_tokens: number;
+  total_cost_usd: number;
+  active_days: number;
+  today_tokens: number;
+  today_cost_usd: number;
+  token_limit: number;
+  cost_limit_usd: number;
+  tokens_remaining: number | null;
+  cost_remaining_usd: number | null;
+}
+
 /** A large print aligned to the candle whose window contains it. */
 export interface PrintMarker {
   time_ms: number;

@@ -957,6 +957,10 @@ export const client = {
     return api('/v1/copilot/conversations');
   },
 
+  getCopilotUsage(days = 30): Promise<import('../types').CopilotUsage> {
+    return api(`/v1/copilot/usage?days=${days}`);
+  },
+
   listCopilotMessages(conversationId: string): Promise<CopilotMessage[]> {
     return api(`/v1/copilot/conversations/${encodeURIComponent(conversationId)}/messages`);
   },

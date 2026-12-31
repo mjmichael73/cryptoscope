@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Protocol
 
 from cryptoscope_shared.comparators import (
@@ -30,7 +30,7 @@ from cryptoscope_shared.expressions import (
     primary_condition,
 )
 
-from app.domain import copilot, events, journal
+from app.domain import copilot, events, journal, usage
 from app.domain.commands import (
     AddPortfolioPosition,
     BulkDeleteAlertRules,
@@ -1827,6 +1827,33 @@ class CommandService:
         usage.cost_usd = round(usage.cost_usd + cost_usd, 6)
         await self._repo.save_llm_usage(usage)
         await self._repo.commit()
+
+    async def copilot_usage(
+        self,
+        tenant_id: str,
+        days: int = usage.DEFAULT_DAYS,
+        *,
+        token_limit: int = 0,
+        cost_limit_usd: float = 0.0,
+        today: date | None = None,
+    ) -> usage.UsageReport:
+        """Read the tenant's bounded daily LLM usage series and budget state."""
+        if not isinstance(days, int) or isinstance(days, bool):
+            raise ValidationError("days must be an integer")
+        if days < usage.MIN_DAYS or days > usage.MAX_DAYS:
+            raise ValidationError(
+                f"days must be between {usage.MIN_DAYS} and {usage.MAX_DAYS}"
+            )
+        current_day = today or datetime.now(UTC).date()
+        start_day = usage.window_start(days, current_day)
+        rows = await self._repo.list_llm_usage(tenant_id, start_day, current_day)
+        return usage.build(
+            rows,
+            days=days,
+            today=current_day,
+            token_limit=token_limit,
+            cost_limit_usd=cost_limit_usd,
+        )
 
 
 @dataclass(frozen=True)

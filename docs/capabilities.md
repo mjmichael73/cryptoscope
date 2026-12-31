@@ -108,6 +108,7 @@ Tenant-owned conversations over the market-data tools, served by `command-servic
 
 - `POST/GET /v1/copilot/conversations`, messages, SSE-streamed turns.
 - Each model call is metered in the per-tenant daily usage ledger and refused past the configured token/cost limits.
+- `GET /v1/copilot/usage?days=` reads that ledger into a zero-filled daily token/cost series with window totals, active days, and today's budget remaining; the Copilot page's **Usage** modal renders totals, budget bars, a daily token chart, and a recent-day table.
 - Draft write proposals are stored and only executed by an explicit confirm route (cancel supported).
 
 ## 7. Identity, edge, and administration

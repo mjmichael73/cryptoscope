@@ -327,6 +327,20 @@ class SqlAlchemyWriteRepository:
         await self._session.merge(usage)
         await self._session.flush()
 
+    async def list_llm_usage(
+        self, tenant_id: str, start_day: date, end_day: date
+    ) -> list[LlmUsage]:
+        result = await self._session.execute(
+            select(LlmUsage)
+            .where(
+                LlmUsage.tenant_id == tenant_id,
+                LlmUsage.day >= start_day,
+                LlmUsage.day <= end_day,
+            )
+            .order_by(LlmUsage.day.asc())
+        )
+        return list(result.scalars().all())
+
     async def add_paper_portfolio(self, portfolio: PaperPortfolio) -> None:
         self._session.add(portfolio)
         await self._session.flush()

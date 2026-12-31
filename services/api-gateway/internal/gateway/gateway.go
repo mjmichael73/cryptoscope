@@ -230,6 +230,7 @@ func New(query QueryService, cfg *config.Config, logger *slog.Logger, limiter *r
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/copilot/conversations", g.proxyToCommand)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/copilot/conversations/*", g.proxyToCommand)
 	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Post("/v1/copilot/conversations/*", g.proxyToCommand)
+	g.mux.With(authMW, RateLimitMiddleware(limiter, logger)).Get("/v1/copilot/usage", g.proxyToCommand)
 
 	// Manual portfolios are command-owned holdings; the valuation read is a
 	// pure pricing call on query-service (it needs only candles).

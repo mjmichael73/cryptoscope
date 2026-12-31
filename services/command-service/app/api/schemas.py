@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from cryptoscope_shared.comparators import ALLOWED_INTERVALS
@@ -486,6 +486,28 @@ class CopilotReplyOut(BaseModel):
     message: CopilotMessageOut
     tool: dict[str, Any] | None = None
     draft: CopilotDraftOut | None = None
+
+
+class CopilotUsageDayOut(BaseModel):
+    day: date
+    tokens: int
+    cost_usd: float
+
+
+class CopilotUsageOut(BaseModel):
+    days: int
+    start_day: date
+    end_day: date
+    daily: list[CopilotUsageDayOut]
+    total_tokens: int
+    total_cost_usd: float
+    active_days: int
+    today_tokens: int
+    today_cost_usd: float
+    token_limit: int
+    cost_limit_usd: float
+    tokens_remaining: int | None
+    cost_remaining_usd: float | None
 
 
 class CreatePortfolioRequest(BaseModel):

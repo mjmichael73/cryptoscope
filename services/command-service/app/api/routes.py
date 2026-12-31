@@ -49,6 +49,8 @@ from app.api.schemas import (
     CopilotMessageOut,
     CopilotMessageRequest,
     CopilotReplyOut,
+    CopilotUsageDayOut,
+    CopilotUsageOut,
     CreateAlertRuleRequest,
     CreateCopilotConversationRequest,
     CreatedResponse,
@@ -1547,6 +1549,41 @@ async def list_copilot_messages(
 ) -> list[CopilotMessageOut]:
     messages = await service.list_copilot_messages(tenant.id, conversation_id)
     return [_copilot_message_out(message) for message in messages]
+
+
+@router.get("/copilot/usage", response_model=CopilotUsageOut)
+async def get_copilot_usage(
+    request: Request,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+    service: Annotated[CommandService, Depends(get_service)],
+    days: int = Query(default=30, ge=1, le=90),
+) -> CopilotUsageOut:
+    """Tenant-scoped daily copilot token/cost usage and today's budget."""
+    settings = request.app.state.settings
+    report = await service.copilot_usage(
+        tenant.id,
+        days,
+        token_limit=settings.llm_daily_token_limit,
+        cost_limit_usd=settings.llm_daily_cost_limit_usd,
+    )
+    return CopilotUsageOut(
+        days=report.days,
+        start_day=report.start_day,
+        end_day=report.end_day,
+        daily=[
+            CopilotUsageDayOut(day=day.day, tokens=day.tokens, cost_usd=day.cost_usd)
+            for day in report.daily
+        ],
+        total_tokens=report.total_tokens,
+        total_cost_usd=report.total_cost_usd,
+        active_days=report.active_days,
+        today_tokens=report.today_tokens,
+        today_cost_usd=report.today_cost_usd,
+        token_limit=report.token_limit,
+        cost_limit_usd=report.cost_limit_usd,
+        tokens_remaining=report.tokens_remaining,
+        cost_remaining_usd=report.cost_remaining_usd,
+    )
 
 
 async def _copilot_llm(

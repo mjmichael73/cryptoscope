@@ -417,6 +417,14 @@ class FakeRepository:
     async def save_llm_usage(self, usage: LlmUsage) -> None:
         self.llm_usage[(usage.tenant_id, usage.day)] = usage
 
+    async def list_llm_usage(self, tenant_id: str, start_day: object, end_day: object) -> list[LlmUsage]:
+        rows = [
+            usage
+            for (owner, _day), usage in self.llm_usage.items()
+            if owner == tenant_id and start_day <= usage.day <= end_day
+        ]
+        return sorted(rows, key=lambda usage: usage.day)
+
     async def add_share_link(self, link: ShareLink) -> None:
         self._pending.append(link)
 

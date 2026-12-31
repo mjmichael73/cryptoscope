@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { client } from "../api/client";
+import CopilotUsagePanel from "../components/CopilotUsagePanel";
 import type { CopilotConversation, CopilotDraft, CopilotMessage } from "../types";
 
 /**
@@ -18,6 +19,7 @@ export default function Copilot() {
   const [sending, setSending] = useState(false);
   const [stage, setStage] = useState("");
   const [error, setError] = useState("");
+  const [showUsage, setShowUsage] = useState(false);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   const loadConversations = async (preferId?: string) => {
@@ -192,11 +194,22 @@ export default function Copilot() {
 
       <section className="flex min-w-0 flex-1 flex-col rounded-lg border border-gray-800 bg-gray-900">
         <div className="border-b border-gray-800 p-3">
-          <h2 className="text-sm font-medium text-gray-300">Market copilot</h2>
-          <p className="text-xs text-gray-500">
-            Ask about candles, indicators, prints, depth, order flow, or the screener.
-            Requested changes arrive as drafts you confirm.
-          </p>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-medium text-gray-300">Market copilot</h2>
+              <p className="text-xs text-gray-500">
+                Ask about candles, indicators, prints, depth, order flow, or the screener.
+                Requested changes arrive as drafts you confirm.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowUsage(true)}
+              className="shrink-0 rounded-lg border border-gray-700 px-3 py-1.5 text-xs font-medium text-gray-200 hover:bg-gray-800"
+            >
+              Usage
+            </button>
+          </div>
         </div>
 
         {error && (
@@ -290,6 +303,8 @@ export default function Copilot() {
           </button>
         </div>
       </section>
+
+      {showUsage && <CopilotUsagePanel onClose={() => setShowUsage(false)} />}
     </div>
   );
 }
