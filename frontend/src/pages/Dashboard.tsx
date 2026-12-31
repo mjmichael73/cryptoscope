@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { client } from "../api/client";
 import LiveWatchlist, { type LiveSeed } from "../components/LiveWatchlist";
+import MarketTreemap from "../components/MarketTreemap";
 import SentimentCard from "../components/SentimentCard";
 import Sparkline from "../components/Sparkline";
 import type { AlertRule, AlertTrigger, Candle, DashboardLayout, MarketBreadth, ScreenerRow, SentimentReport } from "../types";
@@ -347,6 +348,8 @@ export default function Dashboard() {
       )}
 
       {sentiment && <SentimentCard report={sentiment} />}
+
+      <MarketTreemap />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {visibleWidgets.has("latest_candle") && btcCandle && (
