@@ -8,6 +8,7 @@ directional meaning; the panel decides whether that agrees with the pattern.
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Sequence
 from dataclasses import dataclass
 from statistics import median
@@ -40,7 +41,7 @@ def context(candles: Sequence[Candle], mtf_label: str = "mixed") -> ConfluenceCo
     structure = smc.build(candles)
     fib_map = fibonacci.build(candles)
     times = [candle.open_time_ms for candle in candles]
-    bar_ms = int(median([b - a for a, b in zip(times, times[1:])])) if len(times) > 1 else 60_000
+    bar_ms = int(median([b - a for a, b in itertools.pairwise(times)])) if len(times) > 1 else 60_000
     return ConfluenceContext(
         levels=level_set.levels,
         gaps=structure.fvgs,

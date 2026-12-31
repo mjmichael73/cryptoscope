@@ -7,7 +7,6 @@ from app.domain.models import Candle
 from app.domain.price_action import confluence
 
 
-
 def _context(**overrides) -> confluence.ConfluenceContext:
     return confluence.ConfluenceContext(**overrides)
 

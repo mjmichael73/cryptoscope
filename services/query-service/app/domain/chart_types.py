@@ -91,7 +91,7 @@ def build(
         reversal = None
     elif kind == "renko":
         brick = (candles[0].close * brick_pct / 100) if candles and candles[0].close > 0 else None
-        bars = _renko(candles, brick) if brick else ()
+        bars = _renko(candles, brick) if brick else []
         reversal = None
     else:
         reversal = (
@@ -99,7 +99,7 @@ def build(
             if candles and candles[0].close > 0
             else None
         )
-        bars = _kagi(candles, reversal) if reversal else ()
+        bars = _kagi(candles, reversal) if reversal else []
         brick = None
 
     truncated = len(bars) > MAX_BARS

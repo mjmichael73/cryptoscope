@@ -9,6 +9,7 @@ window always yields the same hits.
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass
 
 from app.domain.models import Candle
@@ -115,7 +116,7 @@ def _rising_run(window: list[Candle]) -> bool:
     """Three bullish bars, each closing higher and opening inside the last body."""
     if not all(_bullish(candle) for candle in window):
         return False
-    for previous, candle in zip(window, window[1:]):
+    for previous, candle in itertools.pairwise(window):
         if candle.close <= previous.close:
             return False
         if not min(previous.open, previous.close) <= candle.open <= max(
@@ -129,7 +130,7 @@ def _falling_run(window: list[Candle]) -> bool:
     """Three bearish bars, each closing lower and opening inside the last body."""
     if not all(_bearish(candle) for candle in window):
         return False
-    for previous, candle in zip(window, window[1:]):
+    for previous, candle in itertools.pairwise(window):
         if candle.close >= previous.close:
             return False
         if not min(previous.open, previous.close) <= candle.open <= max(

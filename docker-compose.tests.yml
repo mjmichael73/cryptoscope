@@ -292,7 +292,7 @@ services:
         for svc in command-service query-service alert-service; do
           echo "--- $$svc ---"
           cd /app/services/$$svc
-          pip install -q /app/libs/python ".[dev]" 2>/dev/null
+          pip install -q /app/libs/python ".[dev]"
           ruff check . || exit 1
           mypy app || exit 1
           cd /app

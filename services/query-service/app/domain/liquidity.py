@@ -22,6 +22,7 @@ report.
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 
@@ -112,7 +113,7 @@ def _roll(candles: list[Candle]) -> float | None:
     """Roll's spread in basis points from the first-order covariance."""
     changes = [
         current.close - previous.close
-        for previous, current in zip(candles, candles[1:])
+        for previous, current in itertools.pairwise(candles)
     ]
     if len(changes) < 3:
         return None

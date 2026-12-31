@@ -81,6 +81,12 @@ export default function Dashboard() {
         setVolumeLeaders([]);
       }
       try {
+        const lb = await client.getLeaderboard("1h", 1, "both", 10, s.symbols.slice(0, 30));
+        setLeaderboard(lb.rows);
+      } catch {
+        setLeaderboard([]);
+      }
+      try {
         const b = await client.getMarketBreadth("1h", 1, s.symbols.slice(0, 30));
         setBreadth(b);
       } catch {

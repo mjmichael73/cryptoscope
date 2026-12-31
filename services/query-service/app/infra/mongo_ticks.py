@@ -82,5 +82,5 @@ async def connect(uri: str, database: str) -> MongoTickRepository:
     """Open the archive collection, importing the async driver on demand."""
     from motor.motor_asyncio import AsyncIOMotorClient
 
-    client = AsyncIOMotorClient(uri)
+    client: Any = AsyncIOMotorClient(uri)
     return MongoTickRepository(client[database]["raw_ticks"])

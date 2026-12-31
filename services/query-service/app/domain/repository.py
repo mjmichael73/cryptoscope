@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from app.domain.footprint import RawTick
-from app.domain.models import Candle, DepthSnapshot, LargePrint, SymbolSummary
+from app.domain.models import Candle, DepthSnapshot, LargePrint, Liquidation, SymbolSummary
 
 
 class ReadRepository(Protocol):
@@ -40,6 +40,10 @@ class ReadRepository(Protocol):
         min_notional: float,
         limit: int,
     ) -> list[LargePrint]: ...
+
+    async def liquidations(
+        self, tenant_id: str, symbol: str, limit: int
+    ) -> list[Liquidation]: ...
 
     async def symbols(self, tenant_id: str) -> list[str]: ...
 

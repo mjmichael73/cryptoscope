@@ -10,6 +10,7 @@ each symbol's window return with a benchmark's.
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 
@@ -154,8 +155,8 @@ def _correlation(
     closes_a: dict[int, float], closes_b: dict[int, float], min_bars: int
 ) -> tuple[float | None, int]:
     times = sorted(set(closes_a) & set(closes_b))
-    returns_a = [math.log(closes_a[t] / closes_a[p]) for p, t in zip(times, times[1:])]
-    returns_b = [math.log(closes_b[t] / closes_b[p]) for p, t in zip(times, times[1:])]
+    returns_a = [math.log(closes_a[t] / closes_a[p]) for p, t in itertools.pairwise(times)]
+    returns_b = [math.log(closes_b[t] / closes_b[p]) for p, t in itertools.pairwise(times)]
     overlap = len(returns_a)
     if overlap < min_bars:
         return None, overlap

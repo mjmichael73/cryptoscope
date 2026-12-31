@@ -7,6 +7,7 @@ transport, so the same handler serves both REST and gRPC.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass(frozen=True)

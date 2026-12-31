@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Self
 
 import pytest
 from fastapi import FastAPI
@@ -131,7 +131,7 @@ class _FakeSession:
         self._seen.update(_where_values(query.whereclause))
         return _FakeResult(self._rows)
 
-    async def __aenter__(self) -> _FakeSession:
+    async def __aenter__(self) -> Self:
         return self
 
     async def __aexit__(self, *args: object) -> None:

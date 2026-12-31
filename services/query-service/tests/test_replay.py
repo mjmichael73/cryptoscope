@@ -159,23 +159,22 @@ class TestReplayRoute:
         app = self._app()
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://test"
-        ) as client:
-            async with client.stream(
-                "GET",
-                "/v1/replay",
-                params={
-                    "symbol": "BTCUSDT",
-                    "interval": "1m",
-                    "from_ms": START_MS,
-                    "to_ms": START_MS + 120_000,
-                    # A fast speed keeps the paced sleeps in the test tiny.
-                    "speed": 1000,
-                },
-                headers=headers,
-            ) as response:
-                assert response.status_code == 200
-                assert response.headers["content-type"].startswith("text/event-stream")
-                body = "".join([chunk async for chunk in response.aiter_text()])
+        ) as client, client.stream(
+            "GET",
+            "/v1/replay",
+            params={
+                "symbol": "BTCUSDT",
+                "interval": "1m",
+                "from_ms": START_MS,
+                "to_ms": START_MS + 120_000,
+                # A fast speed keeps the paced sleeps in the test tiny.
+                "speed": 1000,
+            },
+            headers=headers,
+        ) as response:
+            assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/event-stream")
+            body = "".join([chunk async for chunk in response.aiter_text()])
 
         assert "event: replay_started" in body
         assert body.count("event: candle") == 2
@@ -196,22 +195,21 @@ class TestReplayRoute:
         app = self._app()
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://test"
-        ) as client:
-            async with client.stream(
-                "GET",
-                "/v1/replay",
-                params={
-                    "symbol": "BTCUSDT",
-                    "interval": "1m",
-                    "from_ms": START_MS,
-                    "to_ms": START_MS + 120_000,
-                    "speed": 1000,
-                    "triggers": f"{START_MS},{START_MS + 60_000}",
-                },
-                headers=headers,
-            ) as response:
-                assert response.status_code == 200
-                body = "".join([chunk async for chunk in response.aiter_text()])
+        ) as client, client.stream(
+            "GET",
+            "/v1/replay",
+            params={
+                "symbol": "BTCUSDT",
+                "interval": "1m",
+                "from_ms": START_MS,
+                "to_ms": START_MS + 120_000,
+                "speed": 1000,
+                "triggers": f"{START_MS},{START_MS + 60_000}",
+            },
+            headers=headers,
+        ) as response:
+            assert response.status_code == 200
+            body = "".join([chunk async for chunk in response.aiter_text()])
 
         assert body.count("event: trigger") == 2
         # A trigger follows the candle it was derived from.

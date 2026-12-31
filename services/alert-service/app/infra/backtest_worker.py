@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.domain.backtest import run_backtest
 from app.domain.evaluation import expression_uses_orderflow
 from app.domain.imbalance import ImbalancePoint
+from app.domain.large_prints import LargePrintPoint
 from app.domain.liquidations import LiquidationPoint
 from app.infra.backfill import fetch_bars, fetch_closes
 from app.infra.backtest_store import (
@@ -134,6 +135,7 @@ class BacktestWorker:
                 symbol_b=run.symbol_b,
                 liquidations=liquidations,
                 imbalances=imbalances,
+                large_prints=large_prints,
             )
             await mark_succeeded(
                 self._session_factory,
@@ -266,7 +268,7 @@ async def load_rule_series(
         return closes, None
 
     series = None
-    bar_series = None
+    bar_series: dict[str, list[Any]] | None = None
     closes_b = None
     bars = None
     if expression is not None:

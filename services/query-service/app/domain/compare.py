@@ -6,7 +6,6 @@ from dataclasses import dataclass
 
 from app.domain.models import Candle
 
-
 MAX_SYMBOLS = 10
 
 

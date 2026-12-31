@@ -119,7 +119,7 @@ def test_too_few_aligned_bars_is_rejected() -> None:
 
 
 async def test_service_reads_both_symbols() -> None:
-    leg_a, leg_b = _cointegrated_pair()
+    leg_a, _leg_b = _cointegrated_pair()
     repo = FakeReadRepository(candles=leg_a)
 
     report = await QueryService(repo).cointegration_scan(

@@ -124,7 +124,7 @@ async def test_trigger_summary_export_csv_and_json(app_ctx, headers) -> None:
     assert "text/csv" in csv_resp.headers["content-type"]
     assert "day,triggers" in csv_resp.text
     # only tenant rows counted (2 triggers total)
-    assert "2" in csv_resp.text or any(line.endswith(",1") or line.endswith(",2") for line in csv_resp.text.splitlines())
+    assert "2" in csv_resp.text or any(line.endswith((",1", ",2")) for line in csv_resp.text.splitlines())
 
     assert json_resp.status_code == 200
     body = json_resp.json()

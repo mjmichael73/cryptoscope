@@ -68,12 +68,15 @@ def _parse_json(text: str, name: str | None) -> tuple[str, list[str]]:
         elif isinstance(raw, list):
             parts = [str(item) for item in raw]
         else:
-            raise ValueError("JSON object must contain a 'symbols' list or string")
+            # Input parsing reports every user-facing error as ValueError so the
+            # HTTP layer maps all of them to a 400; a TypeError here would 500.
+            raise ValueError("JSON object must contain a 'symbols' list or string")  # noqa: TRY004
     elif isinstance(payload, list):
         list_name = name
         parts = [str(item) for item in payload]
     else:
-        raise ValueError("JSON content must be an object or an array of symbols")
+        # Same contract as above: all malformed-input errors are ValueError.
+        raise ValueError("JSON content must be an object or an array of symbols")  # noqa: TRY004
     return _clean_name(list_name), _clean_symbols(parts)
 
 

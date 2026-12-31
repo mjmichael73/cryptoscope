@@ -11,6 +11,7 @@ is pure, so a fixed window produces a fixed ladder.
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass
 
 from app.domain.errors import ValidationError
@@ -212,7 +213,7 @@ def _zone(retracement: float | None) -> str | None:
     if retracement > 100:
         return "beyond origin"
     bounds = (0.0, *[ratio * 100.0 for ratio in RETRACEMENTS], 100.0)
-    for lower, upper in zip(bounds, bounds[1:]):
+    for lower, upper in itertools.pairwise(bounds):
         if lower <= retracement <= upper:
             return f"{lower:g}% – {upper:g}%"
     return None

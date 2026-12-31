@@ -71,9 +71,11 @@ def expand_grid(
     an oversized grid is a rejected request, not a half-finished run.
     """
     threshold_values = sorted({base_threshold, *thresholds})
-    window_values = sorted({window for window in windows if window is not None})
+    known_windows = sorted({window for window in windows if window is not None})
     if base_window is not None:
-        window_values = sorted({base_window, *window_values})
+        known_windows = sorted({base_window, *known_windows})
+    # An empty grid still replays the rule's own window_seconds once.
+    window_values: list[int | None] = list(known_windows)
     if not window_values:
         window_values = [None]
 

@@ -67,7 +67,7 @@ export default function StrategyOptimizerPanel({ strategy }: { strategy: Strateg
     if (!run) return;
     if (!window.confirm('Delete this optimization run?')) return;
     setBusy(true);
-    setError(null);
+    setError("");
     try {
       await client.deleteStrategyOptimization(run.id);
       setRun(null);

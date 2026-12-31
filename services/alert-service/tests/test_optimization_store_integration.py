@@ -18,7 +18,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.infra.db import OptimizationRunModel
 from app.infra.optimization_store import (
     STATUS_CANCELLED,
-    STATUS_FAILED,
     STATUS_PENDING,
     STATUS_RUNNING,
     STATUS_SUCCEEDED,

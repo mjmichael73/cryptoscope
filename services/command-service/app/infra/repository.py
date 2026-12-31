@@ -591,7 +591,7 @@ class SqlAlchemyWriteRepository:
             )
         )
         await self._session.flush()
-        return int(result.rowcount or 0)
+        return int(getattr(result, "rowcount", 0) or 0)
 
     async def get_portfolio_position(
         self, tenant_id: str, portfolio_id: str, position_id: str

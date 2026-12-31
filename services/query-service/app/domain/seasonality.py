@@ -10,6 +10,7 @@ return.
 
 from __future__ import annotations
 
+import itertools
 import statistics
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -97,7 +98,7 @@ def build(candles: list[Candle]) -> SeasonalityReport:
     }
 
     returns = 0
-    for previous, candle in zip(candles, candles[1:]):
+    for previous, candle in itertools.pairwise(candles):
         if previous.close <= 0:
             continue
         value = (candle.close - previous.close) / previous.close

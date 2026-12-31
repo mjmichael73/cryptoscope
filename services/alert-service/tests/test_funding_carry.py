@@ -10,8 +10,8 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from app.api.routes import router
-from app.domain.funding_carry import project
 from app.domain.derivatives import annualized_funding_pct
+from app.domain.funding_carry import project
 
 TENANT = "11111111-1111-1111-1111-111111111111"
 

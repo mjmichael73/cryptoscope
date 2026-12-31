@@ -918,7 +918,7 @@ class TestMarketDigestRoutes:
     async def test_lists_and_reads_reports(
         self, client: AsyncClient, monkeypatch
     ) -> None:
-        from datetime import UTC, datetime, timedelta
+        from datetime import UTC, datetime
 
         from app.infra import market_digest_store
 

@@ -10,15 +10,16 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, replace
 
-from app.domain import compare
 from app.domain import (
     anchored_vwap,
     anomaly,
     basis,
     book_imbalance,
+    breakouts,
     cascades,
     chart_types,
     cointegration,
+    compare,
     correlation,
     data_quality,
     divergence,
@@ -35,6 +36,7 @@ from app.domain import (
     levels,
     liquidation_heatmap,
     liquidity,
+    market_breadth,
     markov_regime,
     momentum,
     monte_carlo,
@@ -45,8 +47,6 @@ from app.domain import (
     portfolio,
     portfolio_risk,
     portfolio_stress,
-    breakouts,
-    market_breadth,
     position_sizing,
     regime,
     replay,
@@ -68,12 +68,10 @@ from app.domain.models import (
     Liquidation,
     SymbolSummary,
 )
-from app.domain.price_action import (
-    build as price_action_build,
-    chart_patterns as price_action_patterns,
-    mtf as price_action_mtf,
-    swings as price_action_swings,
-)
+from app.domain.price_action import build as price_action_build
+from app.domain.price_action import chart_patterns as price_action_patterns
+from app.domain.price_action import mtf as price_action_mtf
+from app.domain.price_action import swings as price_action_swings
 from app.domain.repository import ReadRepository, TickRepository
 
 _INTERVALS = {"1m", "5m", "1h", "1d"}
@@ -1915,7 +1913,7 @@ class QueryService:
         candles_by_symbol: dict[str, list[Candle]] = {}
         for symbol in normalized:
             candles_by_symbol[symbol] = await self._repo.candles(
-                tenant_id, symbol, interval, from_ms, to_ms
+                tenant_id, symbol, interval, from_ms, end_ms
             )
         return momentum.MomentumReport(
             interval=interval,
@@ -1951,7 +1949,7 @@ class QueryService:
         candles_by_symbol: dict[str, list[Candle]] = {}
         for symbol in normalized:
             candles_by_symbol[symbol] = await self._repo.candles(
-                tenant_id, symbol, interval, from_ms, to_ms
+                tenant_id, symbol, interval, from_ms, end_ms
             )
         return breakouts.BreakoutReport(
             interval=interval,
@@ -1988,7 +1986,7 @@ class QueryService:
         candles_by_symbol: dict[str, list[Candle]] = {}
         for symbol in normalized:
             candles_by_symbol[symbol] = await self._repo.candles(
-                tenant_id, symbol, interval, from_ms, to_ms
+                tenant_id, symbol, interval, from_ms, end_ms
             )
         return market_breadth.build(normalized, candles_by_symbol, interval, lookback_days, from_ms, end_ms)
 

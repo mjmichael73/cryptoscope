@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, ClassVar, Self
 
 import pytest
 from httpx import AsyncClient
@@ -114,15 +114,15 @@ class FakeResponse:
 
 
 class FakeAsyncClient:
-    calls: list[tuple[str, dict[str, str] | None, dict[str, str] | None]] = []
+    calls: ClassVar[list[tuple[str, dict[str, str] | None, dict[str, str] | None]]] = []
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         pass
 
-    async def __aenter__(self) -> FakeAsyncClient:
+    async def __aenter__(self) -> Self:
         return self
 
-    async def __aexit__(self, *args: Any) -> None:
+    async def __aexit__(self, *args: object) -> None:
         pass
 
     async def get(

@@ -15,7 +15,7 @@ import json
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from typing import Any, Protocol
 
 from cryptoscope_shared.comparators import (
     ALLOWED_INTERVALS,
@@ -33,37 +33,37 @@ from cryptoscope_shared.expressions import (
 from app.domain import copilot, events, journal
 from app.domain.commands import (
     AddPortfolioPosition,
+    BulkDeleteAlertRules,
+    BulkDeleteWatchlists,
+    BulkSnoozeAlertRules,
+    BulkUpdateAlertRuleStatus,
     ClosePortfolioPosition,
     CloseReplaySession,
     CreateAlertRule,
-    UpdateAlertRuleStatus,
-    BulkUpdateAlertRuleStatus,
-    BulkSnoozeAlertRules,
-    BulkDeleteAlertRules,
     CreateChartNote,
     CreateChartWorkspace,
     CreateDashboardLayout,
     CreatePaperPortfolio,
     CreatePortfolio,
     CreateReplaySession,
-    CreateShareLink,
     CreateScreenerScreen,
-    RenameScreenerScreen,
+    CreateShareLink,
     CreateStrategy,
     CreateWatchlist,
+    MergeWatchlistSymbols,
     PlaceReplayOrder,
+    RemoveWatchlistSymbols,
+    RenameChartWorkspace,
+    RenameDashboardLayout,
+    RenameScreenerScreen,
+    RenameWatchlist,
+    UpdateAlertRuleStatus,
     UpdateChartNote,
     UpdateChartWorkspace,
     UpdateDashboardLayout,
-    RenameDashboardLayout,
-    RenameChartWorkspace,
     UpdatePortfolio,
     UpdatePortfolioPosition,
     UpdateWatchlist,
-    RenameWatchlist,
-    MergeWatchlistSymbols,
-    RemoveWatchlistSymbols,
-    BulkDeleteWatchlists,
 )
 from app.domain.errors import NotFoundError, RateLimitedError, ValidationError
 from app.domain.models import (
@@ -1169,7 +1169,7 @@ class CommandService:
         return position
 
     async def import_portfolio_positions(
-        self, tenant_id: str, portfolio_id: str, items: list[dict[str, object]]
+        self, tenant_id: str, portfolio_id: str, items: list[dict[str, Any]]
     ) -> tuple[list[PortfolioPosition], int, int]:
         await self.get_portfolio(tenant_id, portfolio_id)
         if not items:
@@ -1183,8 +1183,8 @@ class CommandService:
             symbol, side, quantity, price = _validated_position_entry(
                 str(raw.get("symbol", "")),
                 str(raw.get("side", "")),
-                raw.get("quantity"),
-                raw.get("average_cost"),
+                float(raw.get("quantity", 0.0)),
+                float(raw.get("average_cost", 0.0)),
             )
             deduped[(symbol, side)] = (quantity, price)
 

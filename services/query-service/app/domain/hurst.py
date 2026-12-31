@@ -17,6 +17,7 @@ math is pure, so a fixed window always produces the same report.
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 
@@ -103,7 +104,7 @@ def build(
 
 def _log_returns(candles: list[Candle]) -> list[float]:
     returns: list[float] = []
-    for previous, current in zip(candles, candles[1:]):
+    for previous, current in itertools.pairwise(candles):
         if previous.close > 0 and current.close > 0:
             returns.append(math.log(current.close / previous.close))
     return returns

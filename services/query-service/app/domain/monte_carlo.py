@@ -13,6 +13,7 @@ confident guess; the caller renders that as "not enough history".
 
 from __future__ import annotations
 
+import itertools
 import math
 import random
 import statistics
@@ -95,7 +96,7 @@ def checked_horizon(horizon: int) -> int:
 
 def _log_returns(candles: list[Candle]) -> list[float]:
     returns: list[float] = []
-    for previous, candle in zip(candles, candles[1:]):
+    for previous, candle in itertools.pairwise(candles):
         if previous.close > 0 and candle.close > 0:
             returns.append(math.log(candle.close / previous.close))
     return returns

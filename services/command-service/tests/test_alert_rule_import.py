@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
 
 from app.api.schemas import CreateAlertRuleRequest, ImportAlertRulesRequest
 from app.domain.commands import CreateAlertRule
-from app.domain.errors import ValidationError
 from app.domain.service import CommandService
 from tests.conftest import TENANT_ID
 
@@ -38,7 +38,8 @@ class TestAlertRuleImport:
             ]
         )
         # simulate route logic: fingerprint dedupe within request
-        import hashlib, json
+        import hashlib
+        import json
         ids = []
         seen = set()
         for index, rule in enumerate(req.rules):
@@ -64,5 +65,5 @@ class TestAlertRuleImport:
         assert len(repo.alert_rules) == 2
 
     async def test_import_rejects_invalid_rule_payload(self) -> None:
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             ImportAlertRulesRequest(rules=[CreateAlertRuleRequest(symbol="BTCUSDT", comparator="nope", threshold=1)])  # type: ignore[arg-type]

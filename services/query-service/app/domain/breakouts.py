@@ -74,7 +74,7 @@ def _scan_one(symbol: str, candles: list[Candle], lookback: int) -> BreakoutRow:
     direction = "none"
     level: float | None = None
     magnitude_pct: float | None = None
-    if latest.close > high_level and high_level > 0:
+    if latest.close > high_level > 0:
         direction = "up"
         level = high_level
         magnitude_pct = ((latest.close - high_level) / high_level) * 100.0

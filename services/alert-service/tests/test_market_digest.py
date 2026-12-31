@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Self
 
 import httpx
 
@@ -154,7 +155,7 @@ class FakeDigestSession:
         self._positions = positions
         self._triggers = triggers
 
-    async def __aenter__(self) -> FakeDigestSession:
+    async def __aenter__(self) -> Self:
         return self
 
     async def __aexit__(self, *args: object) -> None:
@@ -219,18 +220,18 @@ class FakeDeliver:
 def _worker_pieces(**overrides):
     from app.infra.market_digest_store import MarketDigestWorker
 
-    defaults = dict(
-        settings=[
+    defaults = {
+        "settings": [
             SimpleNamespace(tenant_id="t-1", enabled=True, hour=8),
             SimpleNamespace(tenant_id="t-2", enabled=False, hour=8),
         ],
-        last_date=None,
-        watchlists=[SimpleNamespace(symbols=["BTCUSDT", "ETHUSDT"])],
-        positions=[
+        "last_date": None,
+        "watchlists": [SimpleNamespace(symbols=["BTCUSDT", "ETHUSDT"])],
+        "positions": [
             SimpleNamespace(symbol="BTCUSDT", side="long", quantity=2.0, average_cost=100.0)
         ],
-        triggers=3,
-    )
+        "triggers": 3,
+    }
     defaults.update(overrides)
     factory = FakeDigestFactory(FakeDigestSession(**defaults))
     deliver = FakeDeliver()

@@ -5,9 +5,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from app.domain import watchlist_import
 from cryptoscope_shared.comparators import ALLOWED_INTERVALS
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+from app.domain import watchlist_import
 
 
 class CreateWatchlistRequest(BaseModel):

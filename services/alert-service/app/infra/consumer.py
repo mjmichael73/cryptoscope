@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -268,13 +269,13 @@ class AlertEngine:
                     rule.comparator.value, rule.threshold, closes_a, closes_b
                 )
             else:
-                bars = self._history.bars(tenant_id, symbol, interval)
+                flat_bars = self._history.bars(tenant_id, symbol, interval)
                 triggered, current_value = evaluate(
                     rule.comparator.value,
                     rule.threshold,
                     rule.window_seconds,
                     closes,
-                    bars,
+                    flat_bars,
                 )
             if triggered:
                 await self._fire_trigger(
@@ -433,7 +434,7 @@ class AlertEngine:
             not symbol
             or not tenant_id
             or ts_ms <= 0
-            or imbalance != imbalance  # NaN
+            or math.isnan(imbalance)
             or not -1.0 <= imbalance <= 1.0
         ):
             return

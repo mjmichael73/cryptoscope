@@ -140,7 +140,7 @@ class ClickHouseReadRepository:
             ORDER BY symbol, open_time DESC
             LIMIT 1 BY symbol
         """
-        params = {
+        params: dict[str, object] = {
             "tenant_id": tenant_id,
             "interval": interval,
             "symbols": symbols,

@@ -6,16 +6,16 @@ from app.domain.execution_quality import FillQualityInput, build_execution_quali
 
 
 def fill(**overrides):
-    base = dict(
-        side="buy",
-        price=101.0,
-        raw_price=100.0,
-        size=1.0,
-        notional=101.0,
-        fee=1.0,
-        fill_time_ms=1000,
-        reason="strategy",
-    )
+    base = {
+        "side": "buy",
+        "price": 101.0,
+        "raw_price": 100.0,
+        "size": 1.0,
+        "notional": 101.0,
+        "fee": 1.0,
+        "fill_time_ms": 1000,
+        "reason": "strategy",
+    }
     base.update(overrides)
     return FillQualityInput(**base)
 

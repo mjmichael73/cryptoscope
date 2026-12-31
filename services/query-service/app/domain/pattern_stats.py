@@ -76,7 +76,7 @@ def build(candles: list[Candle]) -> PatternStatsReport:
         index = index_by_open.get(hit.open_time_ms)
         if index is None or candles[index].close <= 0:
             continue
-        direction, by_horizon = grouped.setdefault(
+        _, by_horizon = grouped.setdefault(
             hit.pattern, (hit.direction, {horizon: [] for horizon in HORIZONS})
         )
         for horizon in HORIZONS:

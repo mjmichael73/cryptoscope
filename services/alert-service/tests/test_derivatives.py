@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Self
+
 import httpx
 import pytest
 
@@ -178,7 +180,7 @@ class FakePollerSession:
         self.added: list[object] = []
         self.commits = 0
 
-    async def __aenter__(self) -> FakePollerSession:
+    async def __aenter__(self) -> Self:
         return self
 
     async def __aexit__(self, *args: object) -> None:

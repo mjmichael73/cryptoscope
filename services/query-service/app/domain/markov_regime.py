@@ -14,6 +14,7 @@ observations and zero stationary weight rather than a fabricated distribution.
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 
@@ -109,7 +110,7 @@ def build(candles: list[Candle]) -> MarkovReport:
     states = [_classify(value, threshold) for value in returns]
 
     counts = [[0] * len(STATES) for _ in STATES]
-    for source, target in zip(states, states[1:]):
+    for source, target in itertools.pairwise(states):
         counts[STATES.index(source)][STATES.index(target)] += 1
     observed = [any(state == name for state in states) for name in STATES]
 
@@ -165,6 +166,6 @@ def build(candles: list[Candle]) -> MarkovReport:
         current_state=current,
         next_state=next_state,
         next_state_probability=next_probability[next_state],
-        counts=tuple(tuple(row) for row in counts),
+        counts=tuple((row[0], row[1], row[2]) for row in counts),
         states=tuple(rows),
     )

@@ -22,9 +22,11 @@ from app.domain.models import (
     PaperPortfolio,
     Portfolio,
     PortfolioPosition,
+    PortfolioSnapshot,
     ReplayFill,
     ReplayPosition,
     ReplaySession,
+    ScreenerScreen,
     ShareLink,
     Strategy,
     Watchlist,
@@ -168,6 +170,10 @@ class WriteRepository(Protocol):
 
     async def update_replay_session(self, session: ReplaySession) -> None: ...
 
+    async def delete_replay_session(
+        self, tenant_id: str, session_id: str
+    ) -> bool: ...
+
     async def add_replay_position(self, position: ReplayPosition) -> None: ...
 
     async def update_replay_position(self, position: ReplayPosition) -> None: ...
@@ -231,3 +237,13 @@ class WriteRepository(Protocol):
     async def get_tenant_share_link(
         self, tenant_id: str, share_id: str
     ) -> ShareLink | None: ...
+
+    async def add_screener_screen(self, screen: ScreenerScreen) -> None: ...
+
+    async def list_screener_screens(self, tenant_id: str) -> list[ScreenerScreen]: ...
+
+    async def get_screener_screen(
+        self, tenant_id: str, screen_id: str
+    ) -> ScreenerScreen | None: ...
+
+    async def delete_screener_screen(self, screen: ScreenerScreen) -> None: ...

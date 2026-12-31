@@ -14,6 +14,7 @@ late or early.
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Sequence
 
 from app.domain.errors import ValidationError
@@ -511,7 +512,7 @@ def _atr(candles: Sequence[Candle]) -> float:
             abs(candle.high - previous.close),
             abs(candle.low - previous.close),
         )
-        for previous, candle in zip(candles, candles[1:])
+        for previous, candle in itertools.pairwise(candles)
     ]
     period = min(ATR_PERIOD, len(ranges))
     return sum(ranges[-period:]) / period

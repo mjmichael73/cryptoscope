@@ -243,7 +243,7 @@ class DerivativePoller:
                 sample = await fetch_derivatives(
                     http_client, symbol, ts_ms=self._now_ms()
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001 — the poller must survive any fetch failure
                 self._logger.warning(f"derivatives fetch failed for {symbol}")
                 continue
             async with self._session_factory() as session:

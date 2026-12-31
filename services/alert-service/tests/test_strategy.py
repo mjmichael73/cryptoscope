@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from fastapi import FastAPI
@@ -31,7 +31,7 @@ EXIT = cond("below", 90.0)
 
 
 class TestSimulate:
-    closes = [
+    closes: ClassVar[list[tuple[int, float]]] = [
         (0, 95.0),
         (MINUTE, 105.0),
         (2 * MINUTE, 110.0),

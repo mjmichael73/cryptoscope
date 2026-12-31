@@ -53,7 +53,7 @@ def plan(holdings: list[HoldingInput], targets: list[TargetInput] | None, mode: 
             continue
         cleaned.append(HoldingInput(sym, h.side, h.quantity, h.price))
     # aggregate by symbol+side into value
-    values: dict[tuple[str, str, float], float] = {}
+    values: dict[tuple[str, str], float] = {}
     # keep order
     keys: list[tuple[str, str]] = []
     qty_price: dict[tuple[str, str], tuple[float, float]] = {}

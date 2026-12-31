@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Self
 
 import httpx
 import pytest
@@ -284,7 +284,7 @@ class FakeSession:
     async def commit(self) -> None:
         self.commits += 1
 
-    async def __aenter__(self) -> FakeSession:
+    async def __aenter__(self) -> Self:
         return self
 
     async def __aexit__(self, *args: object) -> None:
@@ -377,7 +377,7 @@ class TestPaperTrader:
         assert [fill.side for fill in session.fills] == ["buy", "sell"]
 
     async def test_marks_the_portfolio_to_the_latest_close(self) -> None:
-        _, session, trader = _setup()
+        _, _session, trader = _setup()
         await trader.on_candle(TENANT, "BTCUSDT", "1m", T0 + MINUTE, 101.0)
 
         views = await trader.list_portfolios(TENANT)

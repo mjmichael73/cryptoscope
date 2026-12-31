@@ -15,7 +15,6 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from app.api.routes import router
 from app.infra.backfill import BackfillWorker
 from app.infra.backtest_worker import BacktestWorker
-from app.infra.optimization_worker import OptimizationWorker
 from app.infra.consumer import AlertEngine
 from app.infra.db import build_engine, build_session_factory
 from app.infra.derivatives_store import DerivativePoller
@@ -23,10 +22,10 @@ from app.infra.history import PriceHistory
 from app.infra.history_store import load_recent
 from app.infra.imbalance_history import ImbalanceHistory
 from app.infra.imbalance_store import load_recent as load_recent_imbalances
-from app.infra.liquidation_history import LiquidationHistory
-from app.infra.liquidation_store import load_recent as load_recent_liquidations
 from app.infra.large_print_history import LargePrintHistory
 from app.infra.large_print_store import load_recent as load_recent_large_prints
+from app.infra.liquidation_history import LiquidationHistory
+from app.infra.liquidation_store import load_recent as load_recent_liquidations
 from app.infra.market_digest_store import MarketDigestWorker
 from app.infra.notification_worker import NotificationWorker
 from app.infra.notify import (
@@ -36,6 +35,7 @@ from app.infra.notify import (
     TelegramChannel,
     WebhookChannel,
 )
+from app.infra.optimization_worker import OptimizationWorker
 from app.infra.paper_store import PaperTrader
 from app.infra.secrets import SecretBox
 from app.settings import Settings

@@ -7,6 +7,7 @@ strategies is doing best" without pretending different markets are one.
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 
@@ -37,7 +38,7 @@ def bar_sharpe(curve: list[tuple[int, float]]) -> float | None:
         return None
     returns = [
         (later - earlier) / earlier
-        for (_, earlier), (_, later) in zip(curve, curve[1:])
+        for (_, earlier), (_, later) in itertools.pairwise(curve)
         if earlier > 0
     ]
     if len(returns) < 2:

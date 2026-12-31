@@ -312,7 +312,6 @@ async def test_get_another_tenants_run_returns_404(
 ) -> None:
     async def fake_get(session_factory: Any, **kwargs: Any) -> None:
         assert kwargs["tenant_id"] == TENANT_A
-        return None
 
     monkeypatch.setattr("app.infra.optimization_store.get_run", fake_get)
 

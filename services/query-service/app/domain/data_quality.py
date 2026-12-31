@@ -19,6 +19,7 @@ Nothing here modifies data; the audit only describes it.
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass
 
 from app.domain.models import Candle
@@ -113,7 +114,7 @@ def audit_series(
     missing = max(expected - aligned, 0)
     gap_count = 0
     max_gap_ms = 0
-    for previous, current in zip(unique, unique[1:]):
+    for previous, current in itertools.pairwise(unique):
         gap = current - previous
         if gap > step_ms:
             gap_count += 1

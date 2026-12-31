@@ -23,6 +23,7 @@ This is the portfolio-level read; the per-window market study lives in
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 
@@ -122,7 +123,7 @@ def build_portfolio_risk(
 
     returns: list[float] = []
     benchmark_returns: list[float] = []
-    for previous, current in zip(aligned, aligned[1:]):
+    for previous, current in itertools.pairwise(aligned):
         if total <= 0:
             break
         change = 0.0

@@ -248,9 +248,11 @@ def _summarize_candles(payload: Any) -> str:
     volumes = [float(c["volume"]) for c in candles]
     change = (closes[-1] - closes[0]) / closes[0] * 100 if closes[0] else 0.0
     lines = [
-        f"{len(candles)} candles, first close {closes[0]}, last close {closes[-1]}, "
-        f"change {change:.2f}%, high {max(float(c['high']) for c in candles)}, "
-        f"low {min(float(c['low']) for c in candles)}, total volume {sum(volumes):.4f}."
+        (
+            f"{len(candles)} candles, first close {closes[0]}, last close {closes[-1]}, "
+            f"change {change:.2f}%, high {max(float(c['high']) for c in candles)}, "
+            f"low {min(float(c['low']) for c in candles)}, total volume {sum(volumes):.4f}."
+        )
     ]
     lines.append("Last 10 bars (open_time_ms open high low close volume buy_volume):")
     for candle in candles[-10:]:
@@ -335,8 +337,10 @@ def _summarize_screener(payload: Any) -> str:
     if not rows:
         return "The screener returned no rows."
     lines = [
-        f"Screener at {payload.get('interval')} (sigma {payload.get('sigma')}): "
-        f"{len(rows)} symbols."
+        (
+            f"Screener at {payload.get('interval')} (sigma {payload.get('sigma')}): "
+            f"{len(rows)} symbols."
+        )
     ]
     for row in rows[:10]:
         lines.append(

@@ -17,6 +17,7 @@ noise strip.
 
 from __future__ import annotations
 
+import itertools
 from bisect import bisect_left, insort
 from collections import deque
 from dataclasses import dataclass
@@ -108,7 +109,7 @@ def _classify(
     # Prefix sums of the absolute bar-to-bar moves turn each window's path
     # length into one subtraction instead of a rescan.
     prefix = [0.0]
-    for previous, current in zip(closes, closes[1:]):
+    for previous, current in itertools.pairwise(closes):
         prefix.append(prefix[-1] + abs(current - previous))
 
     labels: list[tuple[int, str]] = []
@@ -163,13 +164,13 @@ def _segments(candles: list[Candle], labels: list[tuple[int, str]]) -> list[Segm
         candles[1].open_time_ms - candles[0].open_time_ms if len(candles) > 1 else 0
     )
     segments: list[Segment] = []
-    for label, start, end, bars in runs:
+    for run_label, start, end, bars in runs:
         start_index, end_index = int(start), int(end)
         base = candles[start_index].close
         last = candles[end_index].close
         segments.append(
             Segment(
-                regime=str(label),
+                regime=str(run_label),
                 start_ms=candles[start_index].open_time_ms,
                 # Exclusive end: the run covers the last bar's whole interval,
                 # so a start-to-end range display is not one bar short.

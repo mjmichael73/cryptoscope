@@ -8,6 +8,7 @@ milliseconds; the median gap for a rule fired once is unknown rather than zero.
 
 from __future__ import annotations
 
+import itertools
 import statistics
 from dataclasses import dataclass
 
@@ -89,5 +90,5 @@ def _median_gap(times: list[int]) -> float | None:
     if len(times) < 2:
         return None
     ordered = sorted(times)
-    gaps = [(later - earlier) / 1000.0 for earlier, later in zip(ordered, ordered[1:])]
+    gaps = [(later - earlier) / 1000.0 for earlier, later in itertools.pairwise(ordered)]
     return statistics.median(gaps)

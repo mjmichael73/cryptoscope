@@ -6,11 +6,16 @@ import json
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, TypedDict
 
 import httpx
 from cryptoscope_shared.comparators import spread_pair_required, validate_rule_params
-from cryptoscope_shared.expressions import ExpressionError, canonical_expression, expression_symbols, primary_condition
+from cryptoscope_shared.expressions import (
+    ExpressionError,
+    canonical_expression,
+    expression_symbols,
+    primary_condition,
+)
 from cryptoscope_shared.tenant import TenantIdentity
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import delete, select, update
@@ -26,13 +31,6 @@ from app.api.schemas import (
     AlertRuleOut,
     AlertTriggerMarkerOut,
     AlertTriggerOut,
-    TriggerSummaryDayOut,
-    TriggerSummaryOut,
-    TriggerRuleStatOut,
-    TriggerStatsOut,
-    TriggerSummarySymbolOut,
-    PruneTriggersRequest,
-    PruneTriggersOut,
     BackfillJobOut,
     BackfillRequest,
     BacktestMetricsOut,
@@ -42,8 +40,9 @@ from app.api.schemas import (
     DeliveryAttemptOut,
     DeliveryOut,
     DerivativeSampleOut,
-    FundingCarryOut,
     DigestOut,
+    ExecutionQualityOut,
+    FundingCarryOut,
     HealthResponse,
     MarketDigestDetailOut,
     MarketDigestOut,
@@ -58,19 +57,19 @@ from app.api.schemas import (
     OptimizationResultOut,
     OptimizationRowOut,
     OptimizationRunOut,
-    StrategyOptimizationRequest,
-    StrategyOptimizationRunOut,
     PaperAnalyticsOut,
     PaperEquityPointOut,
     PaperFillMarkerOut,
     PaperFillOut,
     PaperPortfolioOut,
     PaperPositionOut,
+    PruneTriggersOut,
+    PruneTriggersRequest,
+    ReplayTriggersOut,
+    ReplayTriggersRequest,
     RuleChannelsIn,
     RuleChannelsOut,
     RuleInsightOut,
-    ReplayTriggersOut,
-    ReplayTriggersRequest,
     StrategyBacktestOut,
     StrategyBacktestRequest,
     StrategyComparisonOut,
@@ -78,24 +77,35 @@ from app.api.schemas import (
     StrategyComparisonRowOut,
     StrategyEquityPointOut,
     StrategyFillOut,
+    StrategyOptimizationRequest,
+    StrategyOptimizationRunOut,
     StrategyTradeOut,
     SymbolInsightOut,
     TriggerMarkerReportOut,
-    ExecutionQualityOut,
+    TriggerRuleStatOut,
+    TriggerStatsOut,
+    TriggerSummaryDayOut,
+    TriggerSummaryOut,
+    TriggerSummarySymbolOut,
 )
 from app.domain import insights, optimizer, strategy_optimizer
 from app.domain.backtest import MAX_BARS, bar_count
-from app.domain.paper_analytics import compute_benchmark
-from app.domain.strategy import simulate
-from app.domain.strategy_compare import rank_comparisons
-from app.domain.trigger_markers import MAX_MARKERS, build_trigger_markers
 from app.domain.execution_quality import FillQualityInput, build_execution_quality
 from app.domain.notifications import (
     DigestSchedule,
     NotificationConfigError,
     QuietHours,
 )
-from app.infra import market_digest_store, notification_store, optimization_store, trigger_marker_store
+from app.domain.paper_analytics import compute_benchmark
+from app.domain.strategy import simulate
+from app.domain.strategy_compare import rank_comparisons
+from app.domain.trigger_markers import MAX_MARKERS, build_trigger_markers
+from app.infra import (
+    market_digest_store,
+    notification_store,
+    optimization_store,
+    trigger_marker_store,
+)
 from app.infra.backfill import INTERVAL_MS, compute_window, fetch_closes
 from app.infra.backfill_store import (
     cancel_job,
@@ -104,7 +114,14 @@ from app.infra.backfill_store import (
     list_jobs,
     retry_job,
 )
-from app.infra.backtest_store import cancel_run, create_run, delete_run, get_run, list_runs, retry_run
+from app.infra.backtest_store import (
+    cancel_run,
+    create_run,
+    delete_run,
+    get_run,
+    list_runs,
+    retry_run,
+)
 from app.infra.backtest_worker import (
     evaluate_rule,
     load_imbalance_series,
@@ -1748,11 +1765,22 @@ async def get_trigger_stats(
         result = await session.execute(stmt)
         rows = list(result.scalars().all())
 
-    by_rule: dict[str, dict[str, object]] = {}
+    class _RuleStat(TypedDict):
+        rule_id: str
+        triggers: int
+        last_triggered_at: datetime | None
+        symbols: set[str]
+
+    by_rule: dict[str, _RuleStat] = {}
     for row in rows:
         entry = by_rule.get(row.rule_id)
         if entry is None:
-            entry = {"rule_id": row.rule_id, "triggers": 0, "last_triggered_at": row.triggered_at, "symbols": set()}
+            entry = {
+                "rule_id": row.rule_id,
+                "triggers": 0,
+                "last_triggered_at": row.triggered_at,
+                "symbols": set(),
+            }
             by_rule[row.rule_id] = entry
         entry["triggers"] = int(entry["triggers"]) + 1
         syms = entry["symbols"]
@@ -1766,8 +1794,8 @@ async def get_trigger_stats(
         TriggerRuleStatOut(
             rule_id=str(v["rule_id"]),
             triggers=int(v["triggers"]),
-            last_triggered_at=v["last_triggered_at"],  # type: ignore[arg-type]
-            symbols=sorted(v["symbols"]),  # type: ignore[arg-type]
+            last_triggered_at=v["last_triggered_at"],
+            symbols=sorted(v["symbols"]),
         )
         for v in by_rule.values()
     ]
@@ -1791,7 +1819,9 @@ async def export_trigger_stats(
         {
             "rule_id": r.rule_id,
             "triggers": r.triggers,
-            "last_triggered_at": r.last_triggered_at.isoformat(),
+            "last_triggered_at": (
+                r.last_triggered_at.isoformat() if r.last_triggered_at is not None else ""
+            ),
             "symbols": " ".join(r.symbols),
         }
         for r in stats.rules
@@ -1920,7 +1950,7 @@ async def acknowledge_all_triggers(
             stmt = stmt.where(AlertTriggerModel.symbol == symbol.strip().upper())
         result = await session.execute(stmt.values(acknowledged=True))
         await session.commit()
-        return {"acknowledged": int(result.rowcount or 0)}
+        return {"acknowledged": int(getattr(result, "rowcount", 0) or 0)}
 
 
 @router.post("/v1/triggers/{trigger_id}/ack", response_model=AlertTriggerOut)

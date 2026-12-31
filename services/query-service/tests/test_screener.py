@@ -316,9 +316,9 @@ async def test_leaderboard_ranks_gainers_and_losers() -> None:
     gainers = await QueryService(repo).leaderboard(TENANT_ID, "1h", 1, "gainers", 10, to_ms=end_ms)
     losers = await QueryService(repo).leaderboard(TENANT_ID, "1h", 1, "losers", 10, to_ms=end_ms)
 
-    assert [r.symbol for r in gainers.rows][0] == "UP"
+    assert next(r.symbol for r in gainers.rows) == "UP"
     assert gainers.rows[0].return_pct is not None and gainers.rows[0].return_pct > 0
-    assert [r.symbol for r in losers.rows][0] == "DOWN"
+    assert next(r.symbol for r in losers.rows) == "DOWN"
     assert losers.rows[0].return_pct is not None and losers.rows[0].return_pct < 0
 
 async def test_ticker_returns_window_snapshot() -> None:

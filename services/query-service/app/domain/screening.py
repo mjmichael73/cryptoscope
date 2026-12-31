@@ -9,7 +9,9 @@ makes a fixed window of candles produce a fixed ranking.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from app.domain import indicators
 from app.domain.errors import ValidationError
@@ -161,6 +163,7 @@ def leaderboard_row(symbol: str, candles: list[Candle], interval: str, lookback_
 
 
 def rank_leaderboard(rows: list[LeaderboardRow], direction: str) -> list[LeaderboardRow]:
+    key: Callable[[LeaderboardRow], tuple[Any, ...]]
     if direction == "gainers":
         key = lambda row: (row.return_pct is None, -(row.return_pct or 0.0), row.symbol)
     elif direction == "losers":

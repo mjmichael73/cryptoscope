@@ -558,6 +558,11 @@ export default function PortfolioPage() {
                   .filter((p) => p.price > 0)
                   .map((p) => ({ symbol: p.symbol, side: p.side, quantity: p.quantity, price: p.price }))}
               />
+              <DriftPanel
+                positions={valuation.positions
+                  .filter((p) => p.price > 0)
+                  .map((p) => ({ symbol: p.symbol, side: p.side, quantity: p.quantity, price: p.price }))}
+              />
               <StressTestPanel
                 positions={valuation.positions
                   .filter((p) => p.price > 0)
