@@ -1305,6 +1305,68 @@ export interface SentimentReport {
   rows: SentimentSymbolRow[];
 }
 
+export interface DcaBuy {
+  index: number;
+  ts_ms: number;
+  price: number;
+  investment_usd: number;
+  fee_usd: number;
+  units: number;
+  cumulative_units: number;
+  cumulative_invested_usd: number;
+}
+
+export interface DcaCurvePoint {
+  ts_ms: number;
+  invested_usd: number;
+  value_usd: number;
+}
+
+export interface DcaLumpSum {
+  invested_usd: number;
+  fee_usd: number;
+  units: number;
+  entry_price: number;
+  average_cost: number;
+  final_value_usd: number;
+  return_usd: number;
+  return_pct: number;
+}
+
+export interface DcaSimulation {
+  symbol: string;
+  interval: string;
+  from_ms: number;
+  to_ms: number;
+  investment_usd: number;
+  every_bars: number;
+  fee_bps: number;
+  contributions: number;
+  total_invested_usd: number;
+  total_fees_usd: number;
+  units: number;
+  average_cost: number;
+  final_price: number;
+  final_ts_ms: number;
+  final_value_usd: number;
+  return_usd: number;
+  return_pct: number;
+  lump_sum: DcaLumpSum;
+  buys: DcaBuy[];
+  curve: DcaCurvePoint[];
+}
+
+export interface DcaSimulationRequest {
+  symbol: string;
+  interval?: string;
+  lookback_days?: number;
+  investment_usd: number;
+  every_bars?: number;
+  max_contributions?: number;
+  fee_bps?: number;
+  to_ms?: number;
+}
+
 /** One pair of the correlation matrix, upper triangle only. */
 export interface CorrelationPair {
   a: string;

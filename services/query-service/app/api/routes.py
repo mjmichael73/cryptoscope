@@ -47,6 +47,11 @@ from app.api.schemas import (
     CorrelationPairOut,
     DataQualityOut,
     DataQualityRowOut,
+    DcaBuyOut,
+    DcaCurvePointOut,
+    DcaLumpSumOut,
+    DcaSimulatorIn,
+    DcaSimulatorOut,
     DepthLevelOut,
     DepthOut,
     DepthSnapshotOut,
@@ -2345,6 +2350,72 @@ async def get_position_sizing(
         targets=[
             SizingTargetOut(r_multiple=t.r_multiple, price=t.price)
             for t in result.targets
+        ],
+    )
+
+
+@router.post("/dca-simulator", response_model=DcaSimulatorOut)
+async def post_dca_simulator(
+    request: Request,
+    body: DcaSimulatorIn,
+    tenant: Annotated[TenantIdentity, Depends(require_tenant)],
+) -> DcaSimulatorOut:
+    """Compare periodic DCA investing with an equal lump sum over stored candles."""
+    result = await _service(request).dca_simulator(
+        tenant.id,
+        symbol=body.symbol,
+        interval=body.interval,
+        lookback_days=body.lookback_days,
+        investment_usd=body.investment_usd,
+        every_bars=body.every_bars,
+        fee_bps=body.fee_bps,
+        max_contributions=body.max_contributions,
+        to_ms=body.to_ms,
+    )
+    return DcaSimulatorOut(
+        symbol=result.symbol,
+        interval=result.interval,
+        from_ms=result.from_ms,
+        to_ms=result.to_ms,
+        investment_usd=result.investment_usd,
+        every_bars=result.every_bars,
+        fee_bps=result.fee_bps,
+        contributions=result.contributions,
+        total_invested_usd=result.total_invested_usd,
+        total_fees_usd=result.total_fees_usd,
+        units=result.units,
+        average_cost=result.average_cost,
+        final_price=result.final_price,
+        final_ts_ms=result.final_ts_ms,
+        final_value_usd=result.final_value_usd,
+        return_usd=result.return_usd,
+        return_pct=result.return_pct,
+        lump_sum=DcaLumpSumOut(
+            invested_usd=result.lump_sum.invested_usd,
+            fee_usd=result.lump_sum.fee_usd,
+            units=result.lump_sum.units,
+            entry_price=result.lump_sum.entry_price,
+            average_cost=result.lump_sum.average_cost,
+            final_value_usd=result.lump_sum.final_value_usd,
+            return_usd=result.lump_sum.return_usd,
+            return_pct=result.lump_sum.return_pct,
+        ),
+        buys=[
+            DcaBuyOut(
+                index=buy.index,
+                ts_ms=buy.ts_ms,
+                price=buy.price,
+                investment_usd=buy.investment_usd,
+                fee_usd=buy.fee_usd,
+                units=buy.units,
+                cumulative_units=buy.cumulative_units,
+                cumulative_invested_usd=buy.cumulative_invested_usd,
+            )
+            for buy in result.buys
+        ],
+        curve=[
+            DcaCurvePointOut(ts_ms=point.ts_ms, invested_usd=point.invested_usd, value_usd=point.value_usd)
+            for point in result.curve
         ],
     )
 

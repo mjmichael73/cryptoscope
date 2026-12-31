@@ -1062,6 +1062,10 @@ export const client = {
     return api('/v1/position-sizing', { method: 'POST', body: JSON.stringify(input) });
   },
 
+  simulateDca(input: import('../types').DcaSimulationRequest): Promise<import('../types').DcaSimulation> {
+    return api('/v1/dca-simulator', { method: 'POST', body: JSON.stringify(input) });
+  },
+
   getMomentumRotation(interval = '1h', symbols?: string[]): Promise<MomentumRotationResponse> {
     const p = new URLSearchParams({ interval });
     if (symbols && symbols.length > 0) p.set('symbols', symbols.join(','));

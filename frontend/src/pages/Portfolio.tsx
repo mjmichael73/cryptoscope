@@ -3,6 +3,7 @@ import { client } from '../api/client';
 import RebalancePanel from '../components/RebalancePanel';
 import DriftPanel from '../components/DriftPanel';
 import StressTestPanel from '../components/StressTestPanel';
+import DcaPanel from '../components/DcaPanel';
 import { buildEquitySeries, type CandlePoint } from '../lib/portfolioSeries';
 import type {
   Portfolio,
@@ -841,6 +842,8 @@ export default function PortfolioPage() {
           </div>
         </section>
       )}
+
+      <DcaPanel />
     </div>
   );
 }

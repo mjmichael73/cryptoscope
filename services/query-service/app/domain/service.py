@@ -22,6 +22,7 @@ from app.domain import (
     compare,
     correlation,
     data_quality,
+    dca,
     divergence,
     entropy,
     fibonacci,
@@ -2035,6 +2036,55 @@ class QueryService:
             from_ms=start_ms,
             to_ms=end_ms,
             history_bars=history_bars,
+        )
+
+    async def dca_simulator(
+        self,
+        tenant_id: str,
+        *,
+        symbol: str,
+        interval: str = "1h",
+        lookback_days: int = 30,
+        investment_usd: float,
+        every_bars: int = dca.DEFAULT_EVERY_BARS,
+        fee_bps: float = 0.0,
+        max_contributions: int = dca.DEFAULT_CONTRIBUTIONS,
+        to_ms: int | None = None,
+    ) -> dca.DcaResult:
+        """Compare periodic DCA investing with an equal lump sum."""
+        self._check_interval(interval)
+        normalized_symbol = symbol.strip().upper()
+        if not normalized_symbol:
+            raise ValidationError("symbol is required")
+        if not isinstance(lookback_days, int) or isinstance(lookback_days, bool):
+            raise ValidationError("lookback_days must be an integer")
+        if lookback_days < 1 or lookback_days > dca.MAX_LOOKBACK_DAYS:
+            raise ValidationError(
+                f"lookback_days must be between 1 and {dca.MAX_LOOKBACK_DAYS}"
+            )
+        end_ms = to_ms if to_ms is not None else int(time.time() * 1000)
+        if end_ms < 0:
+            raise ValidationError("to_ms must not be negative")
+
+        interval_ms = screening.INTERVAL_MS[interval]
+        estimated_bars = lookback_days * 86_400_000 // interval_ms + 1
+        if estimated_bars > dca.MAX_BARS:
+            raise ValidationError(
+                f"the {lookback_days}-day {interval} window needs about {estimated_bars} bars; "
+                f"at most {dca.MAX_BARS} are supported, so use a coarser interval or shorter window"
+            )
+        start_ms = end_ms - lookback_days * 86_400_000 - interval_ms
+        candles = await self._repo.candles(
+            tenant_id, normalized_symbol, interval, start_ms, end_ms
+        )
+        return dca.simulate(
+            candles,
+            symbol=normalized_symbol,
+            interval=interval,
+            investment_usd=investment_usd,
+            every_bars=every_bars,
+            fee_bps=fee_bps,
+            max_contributions=max_contributions,
         )
 
     async def position_sizing(

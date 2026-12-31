@@ -410,6 +410,68 @@ class SentimentOut(BaseModel):
     rows: list[SentimentSymbolRowOut]
 
 
+class DcaSimulatorIn(BaseModel):
+    symbol: str = Field(min_length=1, max_length=32)
+    interval: str = "1h"
+    lookback_days: int = Field(default=30, ge=1, le=365)
+    investment_usd: float = Field(gt=0, le=1_000_000_000_000)
+    every_bars: int = Field(default=24, ge=1, le=1000)
+    max_contributions: int = Field(default=500, ge=1, le=500)
+    fee_bps: float = Field(default=0.0, ge=0, le=100)
+    to_ms: int | None = None
+
+
+class DcaBuyOut(BaseModel):
+    index: int
+    ts_ms: int
+    price: float
+    investment_usd: float
+    fee_usd: float
+    units: float
+    cumulative_units: float
+    cumulative_invested_usd: float
+
+
+class DcaCurvePointOut(BaseModel):
+    ts_ms: int
+    invested_usd: float
+    value_usd: float
+
+
+class DcaLumpSumOut(BaseModel):
+    invested_usd: float
+    fee_usd: float
+    units: float
+    entry_price: float
+    average_cost: float
+    final_value_usd: float
+    return_usd: float
+    return_pct: float
+
+
+class DcaSimulatorOut(BaseModel):
+    symbol: str
+    interval: str
+    from_ms: int
+    to_ms: int
+    investment_usd: float
+    every_bars: int
+    fee_bps: float
+    contributions: int
+    total_invested_usd: float
+    total_fees_usd: float
+    units: float
+    average_cost: float
+    final_price: float
+    final_ts_ms: int
+    final_value_usd: float
+    return_usd: float
+    return_pct: float
+    lump_sum: DcaLumpSumOut
+    buys: list[DcaBuyOut]
+    curve: list[DcaCurvePointOut]
+
+
 class ScreenerOut(BaseModel):
     """A screener snapshot; rows are ranked by 24-hour return, strongest first."""
 
