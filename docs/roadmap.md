@@ -23,6 +23,18 @@ This page lists only what is open. What is already delivered is inventoried in t
 
 Open phases are tracked in the tables below; each is independently shippable and ships with its own tests, docs, and commit.
 
+#### Market intelligence, planning & navigation (P96–P100, approved 2027-01-01)
+
+Five features that add a composite sentiment read, a DCA simulator, a visual market map, copilot usage analytics, and a global command palette. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below. The batch design is in `docs/superpowers/specs/2027-01-01-cool-features-p96-p100-design.md`.
+
+| Phase | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| P96 Market sentiment & Fear/Greed index | Planned | Composite 0–100 sentiment score from stored candles: momentum, trend, breadth, volatility, and taker-buy pressure, with component scores, a short history, and per-symbol rows. | `GET /v1/sentiment?interval=&lookback_days=&history_bars=&symbols=` returns a tenant-scoped bounded report (score/label/components/history/rows), the gateway proxies it, the Dashboard shows a Sentiment card, and pure/route/component tests pass. |
+| P97 DCA & lump-sum simulator | Planned | Stateless periodic-investing calculator comparing dollar-cost averaging with an equal lump sum, including fees, contribution ledger, and equity curve. | `POST /v1/dca-simulator` validates bounded inputs and returns contributions, fees, units, average cost, final value/return, a lump-sum benchmark, buys, and curve; the gateway proxies it; the Portfolio page offers a DCA panel; pure/route/component tests pass. |
+| P98 Market map treemap | Planned | Squarified treemap of tracked symbols sized by volume and colored by change, reusing the volume-leaders read. | A tested `lib/treemap.ts` layout and `MarketTreemap` component render on the Dashboard from `GET /v1/volume-leaders` (no new endpoint), with labels/tooltips and a selection detail strip; layout/component tests pass. |
+| P99 Copilot usage & cost analytics | Planned | Tenant-scoped read over the existing `llm_usage` daily ledger: totals, daily series, and budget usage. | `GET /v1/copilot/usage?days=` returns tenant-scoped daily rows and totals (bounded, cross-tenant safe), the gateway proxies it, the Copilot page shows a usage panel, and service/route/component tests pass. |
+| P100 Global command palette | Planned | Cmd/Ctrl+K palette with fuzzy search over pages, symbols, and the tenant's watchlists/rules/portfolios/strategies, with keyboard navigation. | A tested fuzzy matcher and `CommandPalette` mounted in the global layout open on Cmd/Ctrl+K and a button, support arrow/Enter/Esc, navigate correctly, and degrade when optional list calls fail; matcher/component tests pass. |
+
 #### Market snapshot & workspace cleanup (P91–P95, approved 2026-12-27)
 
 Five features that add quick market-glance endpoints and workspace cleanup controls. Same conventions: shipped independently, in order, each with tests, docs, and its own commit. Status moves `Planned` → `In progress` → `Delivered`; when a phase is delivered its row is also added to [capabilities.md](capabilities.md) and the delivered milestones below.
