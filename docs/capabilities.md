@@ -143,6 +143,8 @@ Tenant-owned conversations over the market-data tools, served by `command-servic
 | `/share/:token` | Shared View | Public signed snapshot |
 | `/login`, `/callback` | Auth | OIDC login flow |
 
+**Global command palette (Cmd/Ctrl+K).** The `CommandPalette` (mounted once in the app `Layout`, with a sidebar/mobile-header trigger) fuzzy-searches static pages and actions plus the tenant's symbols, watchlists, alert rules, portfolios, and strategies, with full arrow-key/Enter/Escape navigation. Symbol hits deep-link to `/market-data?symbol=…` (Market Data reads the parameter on mount and also listens for an in-app set-symbol event when already open). The scoring/grouping logic is pure in `frontend/src/lib/palette.ts`; the palette aggregates existing list endpoints and adds no backend route.
+
 ---
 
 ## Not implemented (checked December 21, 2026)

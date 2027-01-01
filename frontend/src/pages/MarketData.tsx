@@ -148,7 +148,22 @@ const descriptionButtonClass = "rounded border border-gray-700 px-2.5 py-1 text-
 
 export default function MarketData() {
   const [symbols, setSymbols] = useState<string[]>([]);
-  const [symbol, setSymbol] = useState("BTCUSDT");
+  const [symbol, setSymbol] = useState(() => {
+    // The command palette deep-links to /market-data?symbol=ETHUSDT.
+    const fromUrl = new URLSearchParams(window.location.search).get("symbol");
+    return fromUrl ? fromUrl.trim().toUpperCase() : "BTCUSDT";
+  });
+  // The palette can also switch the symbol while Market Data is already open.
+  useEffect(() => {
+    const onSetSymbol = (event: Event) => {
+      const next = (event as CustomEvent<string>).detail;
+      if (typeof next === "string" && next.trim()) {
+        setSymbol(next.trim().toUpperCase());
+      }
+    };
+    window.addEventListener("cryptoscope:set-symbol", onSetSymbol);
+    return () => window.removeEventListener("cryptoscope:set-symbol", onSetSymbol);
+  }, []);
   const [interval_, setInterval_] = useState("1m");
   const [loadingCandles, setLoadingCandles] = useState(false);
   const [initialCandles, setInitialCandles] = useState<Candle[]>([]);
