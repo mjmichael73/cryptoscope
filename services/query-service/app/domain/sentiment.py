@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from itertools import pairwise
 
 from app.domain.errors import ValidationError
 from app.domain.models import Candle
@@ -152,7 +153,7 @@ def _window_return_pct(candles: list[Candle]) -> float | None:
 
 def _bar_returns_pct(candles: list[Candle]) -> list[float]:
     returns: list[float] = []
-    for previous, current in zip(candles, candles[1:], strict=False):
+    for previous, current in pairwise(candles):
         if previous.close > 0:
             returns.append((current.close / previous.close - 1.0) * 100.0)
     return returns
@@ -268,10 +269,11 @@ def _evaluate(
             round(median_return, 4) if median_return is not None else None,
         )
     )
+    trend_score = _trend_score(trend_votes)
     trend = ComponentScore(
         "trend",
         "Trend",
-        round(_trend_score(trend_votes), 1) if trend_votes else None,
+        round(trend_score, 1) if trend_score is not None else None,
         W_TREND,
         round(sum(1 for v in trend_votes if v) / len(trend_votes), 4) if trend_votes else None,
     )

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, timedelta
+from typing import Any
 
 MIN_DAYS = 1
 MAX_DAYS = 90
@@ -46,7 +47,7 @@ def window_start(days: int, today: date) -> date:
 
 
 def build(
-    rows: list[object] | tuple[object, ...],
+    rows: list[Any] | tuple[Any, ...],
     *,
     days: int,
     today: date,
@@ -59,9 +60,9 @@ def build(
     ORM model or test doubles). Rows outside the window are ignored.
     """
     start = window_start(days, today)
-    by_day: dict[date, object] = {}
+    by_day: dict[date, Any] = {}
     for row in rows:
-        row_day = getattr(row, "day")
+        row_day = row.day
         if start <= row_day <= today:
             by_day[row_day] = row
 
@@ -72,8 +73,8 @@ def build(
     for offset in range(days):
         day = start + timedelta(days=offset)
         row = by_day.get(day)
-        tokens = int(getattr(row, "tokens", 0) or 0) if row is not None else 0
-        cost = round(float(getattr(row, "cost_usd", 0.0) or 0.0), 6) if row is not None else 0.0
+        tokens = int(row.tokens or 0) if row is not None else 0
+        cost = round(float(row.cost_usd or 0.0), 6) if row is not None else 0.0
         if tokens > 0 or cost > 0:
             active_days += 1
         total_tokens += tokens
@@ -81,11 +82,9 @@ def build(
         daily.append(UsageDay(day=day, tokens=tokens, cost_usd=cost))
 
     today_row = by_day.get(today)
-    today_tokens = int(getattr(today_row, "tokens", 0) or 0) if today_row is not None else 0
+    today_tokens = int(today_row.tokens or 0) if today_row is not None else 0
     today_cost = (
-        round(float(getattr(today_row, "cost_usd", 0.0) or 0.0), 6)
-        if today_row is not None
-        else 0.0
+        round(float(today_row.cost_usd or 0.0), 6) if today_row is not None else 0.0
     )
 
     tokens_remaining = (
